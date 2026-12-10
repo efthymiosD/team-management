@@ -31,5 +31,7 @@ jwt-private.pem
 ### Runtime output ###
 logs/
 uploads/
-/docs/tmp/
 /docs/ui/
+/docs/agents/
+.devflow/local/
+.devflow/runs/
