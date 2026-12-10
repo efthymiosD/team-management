@@ -1,0 +1,59 @@
+# DevFlow project configuration (team-wide, checked into Git)
+# Schema is illustrative for MVP; commands are trusted local project configuration.
+# Ask before executing any command source you did not write or review.
+
+schema_version: 1
+project_id: sample-project
+profile: developer-controlled      # developer-controlled | autonomous | custom
+
+approval:
+  planning: required               # never bypassable
+  subtask: manual                  # manual | automatic
+  ui_design: required_when_applicable
+
+progression: manual                # manual | automatic
+
+delivery: none                     # none | auto-pr | full-auto (full-auto gated on DV-16/17)
+
+review: skill-only                 # skill-only | hybrid
+
+retry:
+  enabled: true
+  max_corrections: 3
+
+verification:
+  limited_profile: true            # disclose NOT_CONFIGURED checks instead of failing them
+  commands:
+    build: "python -m compileall -q src"
+    test: "python -m pytest -q"
+  blocking_checks:
+    - build
+    - tests
+    - approved_behavior
+  optional_checks:
+    - maintainability
+    - architecture
+    - security
+    - reliability
+    - duplication
+
+publishing:
+  enabled: false
+  require_owner_approval: true
+
+# Git provider + MR/PR feedback (git-provider contract v1.1; core/git-provider-contract.md).
+# Delivery mode is configured above at `delivery` (single source of truth);
+# the design's git.delivery_mode is satisfied by that key.
+git:
+  provider: auto            # auto | gitlab | github
+  adapter: cli              # cli | api; mcp reserved for future
+  remote: origin
+  host: null                # optional self-hosted override — confirm with developer
+  feedback:
+    enabled: true
+    sync_trigger: manual    # MVP only — on-demand /df-sync-feedback, never polled
+    include_general_comments: true
+    include_inline_comments: true
+    include_review_summaries: true
+    require_change_approval: true
+    reply_on_completion: false

@@ -1,0 +1,112 @@
+# Skill Registry
+#
+# Static registry of DevFlow skills. Not a dynamic plugin engine. Skills add instructions
+# and verification requirements; they cannot override planning approvals, workflow state
+# rules, or human `Mark as Done` (core/approval-rules.md).
+
+schema_version: 1
+
+skills:
+  - id: init-project
+    description: One-time lightweight project onboarding; auto-discovers language, build/test commands, architecture files; asks only necessary questions.
+    capabilities: []
+    applicable_stages: [NEW]
+    required_project_tools: []
+    verification_ids: []
+    version: 1.0.0
+
+  - id: discovery
+    description: On-demand codebase and conventions inspection for a feature spec.
+    capabilities: []
+    applicable_stages: [DISCOVERY, PLANNING]
+    required_project_tools: []
+    verification_ids: []
+    version: 1.0.0
+
+  - id: estimate
+    description: Feature-level effort estimate with explicit assumptions and uncertainty; no false precision.
+    capabilities: []
+    applicable_stages: [PLANNING]
+    required_project_tools: []
+    verification_ids: []
+    version: 1.0.0
+
+  - id: backend
+    description: Capability skill for backend implementation tasks (API, domain, persistence).
+    capabilities: [backend]
+    applicable_stages: [IMPLEMENTING]
+    required_project_tools: []
+    verification_ids: [build, tests, approved_behavior]
+    version: 1.0.0
+
+  - id: frontend
+    description: Capability skill for frontend implementation tasks (UI, state, styling).
+    capabilities: [frontend]
+    applicable_stages: [IMPLEMENTING]
+    required_project_tools: []
+    verification_ids: [build, tests, approved_behavior]
+    version: 1.0.0
+
+  - id: testing
+    description: Deterministic test strategy; black-box module/public-API tests for approved scenarios; focused unit tests for complex invariants.
+    capabilities: [backend, frontend]
+    applicable_stages: [PLANNING, IMPLEMENTING, VERIFYING, FINAL_VERIFYING]
+    required_project_tools: []
+    verification_ids: [tests, approved_behavior]
+    version: 1.0.0
+
+  - id: review
+    description: Default diff review (correctness, regressions, conventions, test quality).
+    capabilities: [backend, frontend]
+    applicable_stages: [REVIEWING]
+    required_project_tools: []
+    verification_ids: []
+    version: 1.0.0
+
+  - id: quality-verification
+    description: Runs configured quality gates per core/quality-contract.md; produces result records with metadata.
+    capabilities: [backend, frontend]
+    applicable_stages: [VERIFYING, FINAL_VERIFYING]
+    required_project_tools: []
+    verification_ids: [build, tests, approved_behavior, maintainability, architecture, security, reliability, duplication]
+    version: 1.0.0
+
+  - id: delivery
+    description: Delivery-mode execution (none | auto-pr | full-auto) under operation-safety protocol.
+    capabilities: []
+    applicable_stages: [WAITING_COMMIT, FINAL_VERIFYING]
+    required_project_tools: [git]
+    verification_ids: []
+    version: 1.0.0
+
+  - id: feedback-sync
+    description: On-demand MR/PR feedback sync; untrusted-comment classification, proposed change set with owner approval, approved changes only.
+    capabilities: []
+    applicable_stages: [IMPLEMENTING, WAITING_SUBTASK_APPROVAL, WAITING_NEXT, AWAITING_FEATURE_ACCEPTANCE]
+    required_project_tools: [git]
+    verification_ids: []
+    version: 1.0.0
+
+  - id: reporting
+    description: Subtask briefs, feature technical report, optional product brief.
+    capabilities: []
+    applicable_stages: [WAITING_SUBTASK_APPROVAL, AWAITING_FEATURE_ACCEPTANCE, DONE]
+    required_project_tools: []
+    verification_ids: []
+    version: 1.0.0
+
+  - id: feature-documentation
+    description: Optional feature documentation; game-content documentation when the project enables it.
+    capabilities: []
+    applicable_stages: [AWAITING_FEATURE_ACCEPTANCE]
+    required_project_tools: []
+    verification_ids: []
+    version: 1.0.0
+
+  - id: publish
+    description: Optional publication to approved targets; draft → owner approval → publish → verify URL.
+    capabilities: []
+    applicable_stages: [DONE]
+    required_project_tools: []
+    verification_ids: []
+    version: 1.0.0
