@@ -1,6 +1,7 @@
 package com.decoupledx.teammanagement.match.adapter.web;
 
 import com.decoupledx.teammanagement.match.adapter.api.MatchInfo;
+import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
 import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
@@ -28,6 +29,7 @@ class MatchController {
     private final MatchCreationService matchCreation;
     private final MatchQueryService matchQuery;
     private final MatchBallotService matchBallots;
+    private final MatchAdministrationService matchAdministration;
 
     @PostMapping("/api/teams/{teamId}/matches")
     @ResponseStatus(HttpStatus.CREATED)
@@ -56,5 +58,17 @@ class MatchController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void optOut(@PathVariable UUID teamId, @PathVariable UUID matchId) {
         matchBallots.optOut(teamId, matchId);
+    }
+
+    /** House convention: POST action endpoints (no PATCH). */
+    @PostMapping("/api/teams/{teamId}/matches/{matchId}/confirm")
+    MatchInfo confirm(@PathVariable UUID teamId, @PathVariable UUID matchId) {
+        return matchAdministration.confirm(teamId, matchId);
+    }
+
+    @PostMapping("/api/teams/{teamId}/matches/{matchId}/team-size")
+    MatchInfo changeTeamSize(@PathVariable UUID teamId, @PathVariable UUID matchId,
+            @Valid @RequestBody MatchTeamSizeChangeRequest request) {
+        return matchAdministration.changeTeamSize(teamId, matchId, request.requiredTeamSize());
     }
 }

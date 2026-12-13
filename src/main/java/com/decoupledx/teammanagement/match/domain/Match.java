@@ -64,6 +64,31 @@ class Match {
                 null, null, createdBy, now, null);
     }
 
+    static Match from(MatchDataValue data) {
+        return new Match(data.id(), data.teamId(), data.label(), data.startsAt(),
+                data.votingClosesAt(), data.deadlineOverride(),
+                MatchTeamSize.of(data.requiredTeamSize()), data.confirmedAt(),
+                data.confirmationSource() == null ? null
+                        : MatchConfirmationSource.valueOf(data.confirmationSource()),
+                data.createdBy(), data.createdAt(), data.lockedAt());
+    }
+
+    /** Stamps the confirmation (D8 quorum or rule 8 manual) — never re-stamps. */
+    void confirm(MatchConfirmationSource source, Instant confirmedAt) {
+        this.confirmedAt = confirmedAt;
+        this.confirmationSource = source;
+    }
+
+    /** D7: the confirmation columns reset together, never partially. */
+    void deConfirm() {
+        this.confirmedAt = null;
+        this.confirmationSource = null;
+    }
+
+    void changeTeamSize(int teamSize) {
+        this.requiredTeamSize = MatchTeamSize.of(teamSize);
+    }
+
     MatchDataValue toData() {
         return MatchDataValue.builder()
                 .id(id)

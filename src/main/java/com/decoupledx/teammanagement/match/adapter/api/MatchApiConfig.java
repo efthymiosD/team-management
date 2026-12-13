@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.match.adapter.api;
 
+import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
 import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
@@ -11,7 +12,7 @@ class MatchApiConfig {
 
     @Bean
     MatchApi matchApi(MatchCreationService matchCreation, MatchQueryService matchQuery,
-            MatchBallotService matchBallots) {
-        return new MatchApiImpl(matchCreation, matchQuery, matchBallots);
+            MatchBallotService matchBallots, MatchAdministrationService matchAdministration) {
+        return new MatchApiImpl(matchCreation, matchQuery, matchBallots, matchAdministration);
     }
 }

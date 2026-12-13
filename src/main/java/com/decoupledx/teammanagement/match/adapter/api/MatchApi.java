@@ -37,4 +37,17 @@ public interface MatchApi {
      * de-confirms a confirmed match (D7).
      */
     void optOut(UUID teamId, UUID matchId);
+
+    /**
+     * Manual confirm (admin, rule 8): 200 + the post-state view; idempotent
+     * (DRV-4); 409 MATCH_KICKED_OFF after kick-off.
+     */
+    MatchInfo confirm(UUID teamId, UUID matchId);
+
+    /**
+     * Admin size change (D11): 200 + the post-change view; 409
+     * MATCH_TEAM_SIZE_BELOW_OPTINS below the opt-in count; 409
+     * MATCH_KICKED_OFF after kick-off.
+     */
+    MatchInfo changeTeamSize(UUID teamId, UUID matchId, int requiredTeamSize);
 }
