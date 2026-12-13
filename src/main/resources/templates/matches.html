@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${locale}" th:data-theme="${theme}">
+<head th:replace="~{fragments/navigation :: head(${teamName})}"></head>
+<body>
+<div th:replace="~{fragments/navigation :: navigation}"></div>
+<main class="container" id="main">
+  <div class="flash" th:if="${message != null}" role="status" th:text="${message}"></div>
+  <div class="flash flash-error" th:if="${error != null}" role="alert" th:text="${error}"></div>
+
+  <p class="crumb"><a th:href="@{/teams/{teamId}(teamId=${teamId})}">&larr;&nbsp;<span th:text="${teamName}">Team</span></a></p>
+  <div class="section-head">
+    <h1 th:text="#{matches.title}">Matches</h1>
+    <span class="count-pill" th:if="${upcomingCount > 0}"
+          th:text="#{match.upcomingCount(${upcomingCount})}">2 upcoming</span>
+  </div>
+
+  <!-- ONE admin creation form persisting the full visible state
+       (input-preservation rule): a failed submit re-renders the TYPED draft
+       with per-field hints — all-or-nothing validation. -->
+  <section class="card" id="match-form" th:if="${isAdmin}" style="margin-top:1rem">
+    <h2 th:text="#{match.create.title}">New match</h2>
+    <form th:action="@{/teams/{teamId}/matches(teamId=${teamId})}" method="post" data-match-form>
+      <fieldset class="size-radios">
+        <legend th:text="#{match.size.legend}">Required team size</legend>
+        <p class="hint" style="color:var(--danger-solid);font-weight:600;margin:-.15rem 0 .45rem"
+           th:if="${matchDraft?.fieldErrors?.get('size') != null}"
+           th:text="${matchDraft.fieldErrors['size']}">Choose a required team size.</p>
+        <label class="size-opt">
+          <input type="radio" name="requiredTeamSize" value="10"
+                 th:checked="${matchDraft?.requiredTeamSize == 10}">
+          <span class="size-text"><span class="size-name" th:text="#{match.size.opt.10}">5 v 5</span><span
+            class="size-num" th:text="#{match.size.opt.players(10)}">10 players</span></span>
+        </label>
+        <label class="size-opt">
+          <input type="radio" name="requiredTeamSize" value="12"
+                 th:checked="${matchDraft?.requiredTeamSize == 12}">
+          <span class="size-text"><span class="size-name" th:text="#{match.size.opt.12}">6 v 6</span><span
+            class="size-num" th:text="#{match.size.opt.players(12)}">12 players</span></span>
+        </label>
+        <label class="size-opt is-disabled" aria-disabled="true" tabindex="-1">
+          <input type="radio" name="requiredTeamSize" value="15" disabled>
+          <span class="size-text"><span class="size-name" th:text="#{match.size.opt.tournament}">Tournament format</span><span
+            class="format-badge" th:text="#{match.size.badge.comingLater}">Coming later</span><span
+            class="size-num" th:text="#{match.size.opt.players(15)}">15 players</span></span>
+          <span class="tip" role="tooltip" th:text="#{match.size.tip.comingSoon}">Tournament formats are coming soon.</span>
+          <span class="visually-hidden" th:text="#{match.size.tip.sr}">Coming soon — not selectable yet.</span>
+        </label>
+        <label class="size-opt is-disabled" aria-disabled="true" tabindex="-1">
+          <input type="radio" name="requiredTeamSize" value="18" disabled>
+          <span class="size-text"><span class="size-name" th:text="#{match.size.opt.tournament}">Tournament format</span><span
+            class="format-badge" th:text="#{match.size.badge.comingLater}">Coming later</span><span
+            class="size-num" th:text="#{match.size.opt.players(18)}">18 players</span></span>
+          <span class="tip" role="tooltip" th:text="#{match.size.tip.comingSoon}">Tournament formats are coming soon.</span>
+          <span class="visually-hidden" th:text="#{match.size.tip.sr}">Coming soon — not selectable yet.</span>
+        </label>
+      </fieldset>
+      <div class="ct-formgrid">
+        <div class="field">
+          <label for="matchKickOff" th:text="#{match.create.kickoff}">Kick-off</label>
+          <input class="input" id="matchKickOff" name="startsAt" type="datetime-local" required
+                 th:value="${matchDraft?.startsAt}"
+                 th:aria-invalid="${matchDraft?.fieldErrors?.get('startsAt') != null} ? 'true' : null">
+          <p class="hint" th:if="${matchDraft?.fieldErrors?.get('startsAt') != null}"
+             style="color:var(--danger-solid);font-weight:600"
+             th:text="${matchDraft.fieldErrors['startsAt']}">Kick-off is required.</p>
+          <p class="hint" th:if="${matchDraft?.fieldErrors?.get('startsAt') == null}"
+             th:text="#{match.create.kickoff.hint}">Date and time when the match starts.</p>
+        </div>
+        <div class="field">
+          <label for="matchClosesAt"><span th:text="#{match.create.closesAt}">Voting closes</span>
+            <span class="muted" th:text="#{match.create.closesAt.optional}">(optional)</span></label>
+          <input class="input" id="matchClosesAt" name="closesAt" type="datetime-local"
+                 th:value="${matchDraft?.closesAt}"
+                 th:aria-invalid="${matchDraft?.fieldErrors?.get('closesAt') != null} ? 'true' : null">
+          <p class="hint" th:if="${matchDraft?.fieldErrors?.get('closesAt') != null}"
+             style="color:var(--danger-solid);font-weight:600"
+             th:text="${matchDraft.fieldErrors['closesAt']}">Must be before the match starts.</p>
+          <p class="hint" th:if="${matchDraft?.fieldErrors?.get('closesAt') == null}"
+             th:text="#{match.create.closesAt.hint}">Optional — leave blank to close at kick-off. Must be before the match starts.</p>
+        </div>
+      </div>
+      <div class="field">
+        <label for="matchLabel"><span th:text="#{match.create.label}">Label</span>
+          <span class="muted" th:text="#{match.create.closesAt.optional}">(optional)</span></label>
+        <input class="input" id="matchLabel" name="label" type="text" maxlength="60"
+               placeholder="Match" th:placeholder="#{match.create.label.placeholder}"
+               th:value="${matchDraft?.label}">
+        <p class="hint" style="color:var(--danger-solid);font-weight:600"
+           th:if="${matchDraft?.fieldErrors?.get('label') != null}"
+           th:text="${matchDraft.fieldErrors['label']}">The label is too long.</p>
+      </div>
+      <button type="submit" class="btn btn-primary" th:text="#{match.create.submit}">Create match</button>
+    </form>
+  </section>
+
+  <!-- One empty state, one role-specific affordance (v1 D6): members get an
+       explanatory line; admins an anchor to the creation form (no-JS safe). -->
+  <div class="card empty-state" style="margin-top:1rem" th:if="${#lists.isEmpty(matches)}">
+    <div class="empty-glyph" aria-hidden="true">🗓️</div>
+    <h3 style="margin:0" th:text="#{matches.empty.title}">No matches yet</h3>
+    <p class="ct-sub muted" style="margin:.15rem 0 0" th:unless="${isAdmin}"
+       th:text="#{matches.empty.member}">When an admin schedules a match, you'll vote for it here.</p>
+    <p class="ct-sub muted" style="margin:.15rem 0 1.1rem" th:if="${isAdmin}"
+       th:text="#{matches.empty.admin}">Schedule the first match and your players can vote whether they're in.</p>
+    <a class="btn btn-primary" href="#match-form" th:if="${isAdmin}"
+       th:text="#{matches.empty.admin.cta}">Create the first match</a>
+  </div>
+
+  <ul class="match-list" style="margin-top:1rem" th:unless="${#lists.isEmpty(matches)}">
+    <li class="match-card" th:each="card : ${matches}">
+      <div class="match-head">
+        <h3 class="match-title" th:text="${card.title}">Match</h3>
+        <span class="status-pill" th:classappend="${card.statusClass}" th:text="${card.statusText}">Open</span>
+        <span class="count-pill" th:text="${card.countText}">7 / 10 in</span>
+        <span class="side-chip" th:text="${card.sideText}">5 v 5</span>
+        <span class="you-pill" style="margin-left:auto" th:if="${card.myBallot}"
+              th:text="#{match.youPill}">You're in</span>
+      </div>
+      <div class="match-meta">
+        <span><span th:text="#{match.kickoff}">Kick-off</span>
+          <time th:datetime="${card.kickOff.iso}" th:text="${card.kickOff.display}">Sat 20 Dec 2026, 18:00 UTC</time></span>
+        <span th:if="${card.closesAtKickOff and !card.pastClose}"
+              th:text="#{match.voting.closesAtKickoff}">Voting closes at kick-off</span>
+        <span th:if="${!card.closesAtKickOff and !card.pastClose}">
+          <span th:text="#{match.votingCloses}">Voting closes</span>
+          <time th:datetime="${card.votingCloses.iso}" th:text="${card.votingCloses.display}">Fri 18 Dec 2026, 09:00 UTC</time></span>
+        <span th:if="${card.pastClose and !card.kickedOff}">
+          <span th:text="#{match.votingClosed}">Voting closed</span>
+          <time th:datetime="${card.votingCloses.iso}" th:text="${card.votingCloses.display}">Fri 18 Dec 2026, 09:00 UTC</time></span>
+        <span th:if="${card.kickedOff}">
+          <span th:text="#{match.kickedOff.label}">Kicked off</span>
+          <time th:datetime="${card.kickOff.iso}" th:text="${card.kickOff.display}">Sun 6 Dec 2026, 15:00 UTC</time></span>
+      </div>
+      <p class="action-hint" th:if="${card.confirmed and card.windowOpen}"
+         th:text="#{match.confirmed.youHint}">Opting out reopens voting for this match.</p>
+
+      <!-- Frozen chips post-kick-off (v1 §5 pattern): no photos, no targets. -->
+      <ul class="participants" th:if="${card.participants != null}">
+        <li class="pm-chip" th:each="chip, iter : ${card.participants}" th:if="${iter.index < 4}">
+          <span class="who" th:text="${chip.fullName}">Name</span><span class="when" th:text="${chip.votedOn}">voted 3 Dec</span>
+        </li>
+        <li class="pm-chip" th:if="${card.moreParticipants != null}">
+          <span class="who" th:text="#{match.participants.more(${card.moreParticipants})}">+7 more</span>
+        </li>
+      </ul>
+      <p class="action-hint" th:if="${card.participants != null}"
+         th:text="#{match.participants.frozenNote}">Roster frozen at kick-off.</p>
+
+      <!-- Vote affordances: nonexistent affordances are simply absent — open
+           + not voted → green I'm in; open + voted → You're in pill + ghost
+           opt-out; confirmed → no opt-in (de-confirm hint above); past close
+           or kick-off → none at all (design D3/D-C). -->
+      <div class="match-actions" th:if="${card.windowOpen and !card.confirmed and !card.myBallot}">
+        <form th:action="@{/teams/{teamId}/matches/{matchId}/vote(teamId=${teamId}, matchId=${card.id})}" method="post">
+          <button type="submit" class="btn btn-primary" th:text="#{match.vote.in}">I'm in</button>
+        </form>
+      </div>
+      <div class="match-actions" th:if="${card.windowOpen and card.myBallot and !card.confirmed}">
+        <form th:action="@{/teams/{teamId}/matches/{matchId}/opt-out(teamId=${teamId}, matchId=${card.id})}" method="post">
+          <button type="submit" class="btn btn-ghost" th:text="#{match.vote.out}">Opt out</button>
+        </form>
+      </div>
+      <div class="match-actions" th:if="${card.windowOpen and card.confirmed and card.myBallot}">
+        <form th:action="@{/teams/{teamId}/matches/{matchId}/opt-out(teamId=${teamId}, matchId=${card.id})}" method="post">
+          <button type="submit" class="btn btn-ghost" th:text="#{match.vote.out}">Opt out</button>
+        </form>
+      </div>
+
+      <!-- Admin controls: size-change disclosure + manual confirm — rendered
+           only for admins, never post-kick-off; the confirm control is
+           ABSENT once confirmed (already-satisfied affordance, design D-D2). -->
+      <div class="adminctl" th:if="${isAdmin and !card.kickedOff}">
+        <details th:open="${sizeChangeFor != null and sizeChangeFor == card.id.toString()}">
+          <summary th:text="#{match.admin.changeSize}">Change size</summary>
+          <form th:action="@{/teams/{teamId}/matches/{matchId}/team-size(teamId=${teamId}, matchId=${card.id})}" method="post">
+            <fieldset class="size-radios">
+              <legend th:text="#{match.size.legend}">Required team size</legend>
+              <p class="hint" style="color:var(--danger-solid);font-weight:600;margin:.1rem 0 .55rem"
+                 th:if="${sizeChangeFor != null and sizeChangeFor == card.id.toString()}"
+                 th:text="${sizeChangeError}">Cannot lower the required size below the opt-in count.</p>
+              <label class="size-opt"
+                     th:classappend="${sizeChangeFor != null and sizeChangeFor == card.id.toString() and card.checkedSize == 10 and card.checkedSize != card.requiredTeamSize} ? 'err' : null">
+                <input type="radio" name="size" value="10" th:checked="${card.checkedSize == 10}">
+                <span class="size-text"><span class="size-name" th:text="#{match.size.opt.10}">5 v 5</span><span
+                  class="size-num" th:text="#{match.size.opt.players(10)}">10 players</span></span>
+              </label>
+              <label class="size-opt"
+                     th:classappend="${sizeChangeFor != null and sizeChangeFor == card.id.toString() and card.checkedSize == 12 and card.checkedSize != card.requiredTeamSize} ? 'err' : null">
+                <input type="radio" name="size" value="12" th:checked="${card.checkedSize == 12}">
+                <span class="size-text"><span class="size-name" th:text="#{match.size.opt.12}">6 v 6</span><span
+                  class="size-num" th:text="#{match.size.opt.players(12)}">12 players</span></span>
+              </label>
+              <label class="size-opt is-disabled" aria-disabled="true" tabindex="-1">
+                <input type="radio" name="size" value="15" disabled>
+                <span class="size-text"><span class="size-name" th:text="#{match.size.opt.tournament}">Tournament format</span><span
+                  class="format-badge" th:text="#{match.size.badge.comingLater}">Coming later</span><span
+                  class="size-num" th:text="#{match.size.opt.players(15)}">15 players</span></span>
+                <span class="tip" role="tooltip" th:text="#{match.size.tip.comingSoon}">Tournament formats are coming soon.</span>
+                <span class="visually-hidden" th:text="#{match.size.tip.sr}">Coming soon — not selectable yet.</span>
+              </label>
+              <label class="size-opt is-disabled" aria-disabled="true" tabindex="-1">
+                <input type="radio" name="size" value="18" disabled>
+                <span class="size-text"><span class="size-name" th:text="#{match.size.opt.tournament}">Tournament format</span><span
+                  class="format-badge" th:text="#{match.size.badge.comingLater}">Coming later</span><span
+                  class="size-num" th:text="#{match.size.opt.players(18)}">18 players</span></span>
+                <span class="tip" role="tooltip" th:text="#{match.size.tip.comingSoon}">Tournament formats are coming soon.</span>
+                <span class="visually-hidden" th:text="#{match.size.tip.sr}">Coming soon — not selectable yet.</span>
+              </label>
+            </fieldset>
+            <button type="submit" class="btn btn-primary btn-sm" th:text="#{match.admin.applySize}">Apply</button>
+          </form>
+        </details>
+        <form th:if="${card.confirmLabel != null}"
+              th:action="@{/teams/{teamId}/matches/{matchId}/confirm(teamId=${teamId}, matchId=${card.id})}"
+              method="post" style="margin-top:.7rem">
+          <button type="submit" class="btn btn-primary btn-sm" th:text="${card.confirmLabel}">Confirm match (6 / 10)</button>
+        </form>
+      </div>
+    </li>
+  </ul>
+</main>
+<script src="/js/app.js" defer></script>
+</body>
+</html>

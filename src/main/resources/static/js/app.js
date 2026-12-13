@@ -87,4 +87,57 @@
       });
     });
   });
+
+  // Matches page: datetime-local values post as OFFSET-BEARING ISO instants
+  // (design D): a hidden field carries the instant and the visible control
+  // loses its name — browsers sanitize non-conforming datetime-local values
+  // at submission, so mutating the visible value posts EMPTY. Without JS the
+  // offset-less value posts as-is and is interpreted as UTC server-side.
+  document.querySelectorAll("form[data-match-form]").forEach(function (form) {
+    form.addEventListener("submit", function () {
+      form.querySelectorAll("input[type=datetime-local]").forEach(function (input) {
+        if (!input.name || form.querySelector(
+            'input[type=hidden][name="' + input.name + '"]')) {
+          return; // unnamed control or already converted (idempotent)
+        }
+        if (!input.value) {
+          return;
+        }
+        var date = new Date(input.value);
+        if (isNaN(date)) {
+          return; // unparseable: the raw value submits, the server reports it
+        }
+        var offsetMinutes = -date.getTimezoneOffset();
+        var sign = offsetMinutes >= 0 ? "+" : "-";
+        var absolute = Math.abs(offsetMinutes);
+        var pad = function (value) { return String(value).padStart(2, "0"); };
+        var localWallClock = new Date(date.getTime() - offsetMinutes * 60000);
+        var instant = localWallClock.toISOString().slice(0, 19) + sign
+          + pad(Math.floor(absolute / 60)) + ":" + pad(absolute % 60);
+        var hidden = document.createElement("input");
+        hidden.type = "hidden";
+        hidden.name = input.name;
+        hidden.value = instant;
+        form.appendChild(hidden);
+        input.removeAttribute("name");
+      });
+    });
+  });
+
+  // Truthful UTC server render, progressive local rewrite (carried from the
+  // approved mockups): the text becomes browser-local, the datetime
+  // attribute stays canonical, the original UTC text moves into the title.
+  var timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  document.querySelectorAll("time[datetime]").forEach(function (time) {
+    var date = new Date(time.getAttribute("datetime"));
+    if (isNaN(date)) {
+      return;
+    }
+    var local = date.toLocaleString(undefined, {
+      weekday: "short", year: "numeric", month: "short", day: "numeric",
+      hour: "2-digit", minute: "2-digit"
+    });
+    time.setAttribute("title", time.textContent);
+    time.textContent = local + " (" + timezone + ")";
+  });
 })();
