@@ -348,6 +348,90 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         !page.contains("/opt-out")
     }
 
+    def "a missing kick-off renders the visible field hint with the typed draft"() {
+        given: "an admin submits a draft with NO kick-off"
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+        def failedPost = mvc.perform(post("/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("admin-1")).with(csrf())
+                .param("label", "Boxing day friendly")
+                .param("requiredTeamSize", "10"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error", "The match could not be created."))
+                .andReturn()
+        when: "the page re-renders the draft"
+        def page = mvc.perform(get("/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("admin-1"))
+                .session((MockHttpSession) failedPost.getRequest().getSession()))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "the kick-off field carries the visible reason (the generic flash"
+        page.contains("Kick-off is required.")
+        and: "the typed draft is preserved and nothing was created"
+        page.contains('value="Boxing day friendly"')
+        page.contains('name="requiredTeamSize" value="10" checked')
+        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
+    }
+
+    def "kick-off granularity: whole or half hours only (webui input bound)"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+
+        when: "a quarter-past kick-off"
+        def rejected = mvc.perform(post("/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("admin-1")).with(csrf())
+                .param("startsAt", "2026-09-05T18:15")
+                .param("label", "Friday game")
+                .param("requiredTeamSize", "10"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn()
+        def page = mvc.perform(get("/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("admin-1"))
+                .session((MockHttpSession) rejected.getRequest().getSession()))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "the granularity hint renders with the typed draft, nothing created"
+        page.contains("Kick-off must be on the hour or half past the hour.")
+        page.contains('value="2026-09-05T18:15"')
+        page.contains('value="Friday game"')
+        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
+
+        when: "a half-past kick-off is accepted"
+        mvc.perform(post("/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("admin-1")).with(csrf())
+                .param("startsAt", "2026-09-05T18:30")
+                .param("requiredTeamSize", "10"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("message", "Match created."))
+        then: "created and interpreted as UTC"
+        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 1
+        jdbc.queryForObject("SELECT voting_closes_at FROM matches", OffsetDateTime.class)
+                .toInstant().toString() == "2026-09-05T18:30:00Z"
+    }
+
+    def "an offset-bearing kick-off (what the JS posts) creates the exact UTC instant"() {
+        // MockMvc cannot execute JS — this is the SERVER half of the design's
+        // hidden-offset-field contract: the JS converts the wall-clock pick
+        // to e.g. "2026-09-05T20:00:00+02:00"; the client-side conversion
+        // itself is verified by owner manual QA only.
+        given:
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+
+        when: "the JS-shaped submit lands (20:00+02:00 = 18:00Z)"
+        mvc.perform(post("/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("admin-1")).with(csrf())
+                .param("startsAt", "2026-09-05T20:00:00+02:00")
+                .param("requiredTeamSize", "10"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("message", "Match created."))
+        then: "the offset is resolved — the row carries the exact UTC instant"
+        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 1
+        jdbc.queryForObject("SELECT starts_at FROM matches", OffsetDateTime.class)
+                .toInstant().toString() == "2026-09-05T18:00:00Z"
+        and: "the default close rides the same resolved instant (18:00Z)"
+        jdbc.queryForObject("SELECT voting_closes_at FROM matches", OffsetDateTime.class)
+                .toInstant().toString() == "2026-09-05T18:00:00Z"
+    }
+
     // --- fixtures ----------------------------------------------------------
 
     void addMember(String adminAccount, String memberAccount, String teamId) {

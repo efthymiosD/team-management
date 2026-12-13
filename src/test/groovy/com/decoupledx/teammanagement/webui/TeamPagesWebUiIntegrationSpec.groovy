@@ -34,7 +34,8 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
     tools.jackson.databind.ObjectMapper json
 
     def cleanup() {
-        truncate("team_invites", "team_memberships", "player_profiles", "teams")
+        truncate("matches", "match_ballots", "match_participant_snapshots",
+                "team_invites", "team_memberships", "player_profiles", "teams")
     }
 
     // --- helpers -----------------------------------------------------------
