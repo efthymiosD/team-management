@@ -24,4 +24,6 @@ interface MatchBallotJpaRepository extends JpaRepository<MatchBallotEntity, Matc
             """)
     List<UUID> matchIdsWithBallot(@Param("matchIds") Collection<UUID> matchIds,
             @Param("profileId") UUID profileId);
+
+    long deleteByMatchIdAndProfileId(UUID matchId, UUID profileId);
 }

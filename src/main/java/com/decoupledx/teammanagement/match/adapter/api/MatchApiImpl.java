@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.match.adapter.api;
 
+import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
 import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
 import java.time.Instant;
@@ -16,6 +17,7 @@ class MatchApiImpl implements MatchApi {
 
     private final MatchCreationService matchCreation;
     private final MatchQueryService matchQuery;
+    private final MatchBallotService matchBallots;
 
     @Override
     public MatchInfo create(UUID teamId, Instant startsAt, Instant closesAt, String label,
@@ -31,5 +33,15 @@ class MatchApiImpl implements MatchApi {
     @Override
     public MatchInfo detail(UUID teamId, UUID matchId) {
         return matchQuery.detail(teamId, matchId);
+    }
+
+    @Override
+    public MatchInfo optIn(UUID teamId, UUID matchId) {
+        return matchBallots.optIn(teamId, matchId);
+    }
+
+    @Override
+    public void optOut(UUID teamId, UUID matchId) {
+        matchBallots.optOut(teamId, matchId);
     }
 }

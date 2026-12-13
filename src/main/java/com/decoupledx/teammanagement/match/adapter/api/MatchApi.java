@@ -25,4 +25,16 @@ public interface MatchApi {
 
     /** One match's full view (members only); unknown id → MATCH_NOT_FOUND. */
     MatchInfo detail(UUID teamId, UUID matchId);
+
+    /**
+     * Opts the acting member in while voting is open (201 + the
+     * post-mutation view); a duplicate ballot is a 409.
+     */
+    MatchInfo optIn(UUID teamId, UUID matchId);
+
+    /**
+     * Retracts the acting member's ballot (204) while the window is open;
+     * de-confirms a confirmed match (D7).
+     */
+    void optOut(UUID teamId, UUID matchId);
 }

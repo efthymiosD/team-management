@@ -6,7 +6,6 @@ import com.decoupledx.teammanagement.match.domain.port.MatchRepository;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -17,7 +16,6 @@ import org.springframework.stereotype.Component;
 class MatchPersistenceAdapter implements MatchRepository {
 
     private final MatchJpaRepository matches;
-    private final MatchBallotJpaRepository ballots;
     private final MatchParticipantSnapshotJpaRepository snapshots;
 
     @Override
@@ -34,27 +32,19 @@ class MatchPersistenceAdapter implements MatchRepository {
     }
 
     @Override
+    public MatchDataValue lock(UUID matchId) {
+        return matches.lockById(matchId).map(MatchEntity::toData).orElse(null);
+    }
+
+    @Override
     public List<MatchDataValue> findByTeam(UUID teamId) {
         return matches.findByTeamIdOrderByStartsAtAscIdAsc(teamId).stream()
                 .map(MatchEntity::toData).toList();
     }
 
     @Override
-    public Map<UUID, Integer> ballotCounts(Collection<UUID> matchIds) {
-        if (matchIds.isEmpty()) {
-            return Map.of();
-        }
-        return ballots.countsByMatch(matchIds).stream()
-                .collect(Collectors.toMap(MatchBallotCountView::getMatchId,
-                        row -> Math.toIntExact(row.getTotal())));
-    }
-
-    @Override
-    public Set<UUID> ballotMatchIdsOf(Collection<UUID> matchIds, UUID profileId) {
-        if (matchIds.isEmpty()) {
-            return Set.of();
-        }
-        return Set.copyOf(ballots.matchIdsWithBallot(matchIds, profileId));
+    public void deConfirm(UUID matchId) {
+        matches.deConfirm(matchId);
     }
 
     @Override

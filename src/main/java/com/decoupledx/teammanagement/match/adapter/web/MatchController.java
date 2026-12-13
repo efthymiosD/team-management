@@ -1,6 +1,7 @@
 package com.decoupledx.teammanagement.match.adapter.web;
 
 import com.decoupledx.teammanagement.match.adapter.api.MatchInfo;
+import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
 import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
 import jakarta.validation.Valid;
@@ -8,6 +9,7 @@ import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,6 +27,7 @@ class MatchController {
 
     private final MatchCreationService matchCreation;
     private final MatchQueryService matchQuery;
+    private final MatchBallotService matchBallots;
 
     @PostMapping("/api/teams/{teamId}/matches")
     @ResponseStatus(HttpStatus.CREATED)
@@ -41,5 +44,17 @@ class MatchController {
     @GetMapping("/api/teams/{teamId}/matches/{matchId}")
     MatchInfo detail(@PathVariable UUID teamId, @PathVariable UUID matchId) {
         return matchQuery.detail(teamId, matchId);
+    }
+
+    @PostMapping("/api/teams/{teamId}/matches/{matchId}/ballot")
+    @ResponseStatus(HttpStatus.CREATED)
+    MatchInfo optIn(@PathVariable UUID teamId, @PathVariable UUID matchId) {
+        return matchBallots.optIn(teamId, matchId);
+    }
+
+    @DeleteMapping("/api/teams/{teamId}/matches/{matchId}/ballot")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void optOut(@PathVariable UUID teamId, @PathVariable UUID matchId) {
+        matchBallots.optOut(teamId, matchId);
     }
 }

@@ -1,6 +1,8 @@
 package com.decoupledx.teammanagement.match.domain;
 
 import com.decoupledx.common.transaction.TransactionRunner;
+import com.decoupledx.teammanagement.match.domain.port.MatchBallotRepository;
+import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
 import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
 import com.decoupledx.teammanagement.match.domain.port.MatchRepository;
@@ -34,7 +36,15 @@ class MatchDomainConfig {
 
     @Bean
     MatchQueryService matchQueryService(MatchPermissionsService permissions,
-            MatchRepository matches, MatchViewsService views, Clock clock) {
-        return new MatchQueryServiceImpl(permissions, matches, views, clock);
+            MatchRepository matches, MatchBallotRepository ballots, MatchViewsService views,
+            Clock clock) {
+        return new MatchQueryServiceImpl(permissions, matches, ballots, views, clock);
+    }
+
+    @Bean
+    MatchBallotService matchBallotService(MatchPermissionsService permissions,
+            MatchRepository matches, MatchBallotRepository ballots, MatchViewsService views,
+            Clock clock, TransactionRunner tx) {
+        return new MatchBallotServiceImpl(permissions, matches, ballots, views, clock, tx);
     }
 }
