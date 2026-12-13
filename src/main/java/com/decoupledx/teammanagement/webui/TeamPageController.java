@@ -5,11 +5,13 @@ import com.decoupledx.common.i18n.Countries;
 import com.decoupledx.common.i18n.WebMessages;
 import com.decoupledx.common.web.Uploads;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
+import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.time.format.FormatStyle;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -56,7 +58,7 @@ class TeamPageController {
             model.addAttribute("team", team);
             model.addAttribute("countries", countries);
             model.addAttribute("adminCount",
-                    team.members().stream().filter(m -> m.admin()).count());
+                    team.members().stream().filter(TeamMemberInfo::admin).count());
             // Birthday cake (owner feedback): members whose BIRTHDAY is today
             var today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
             var birthdayIds = team.members().stream()
@@ -271,7 +273,7 @@ class TeamPageController {
                     .ofLocalizedDate(FormatStyle.MEDIUM)
                     .withLocale(org.springframework.context.i18n.LocaleContextHolder.getLocale())
                     .format(LocalDate.parse(isoDate));
-        } catch (java.time.format.DateTimeParseException malformed) {
+        } catch (DateTimeParseException malformed) {
             return isoDate;
         }
     }
@@ -285,7 +287,7 @@ class TeamPageController {
             var birth = LocalDate.parse(isoBirthDate);
             return birth.getMonth() == today.getMonth()
                     && birth.getDayOfMonth() == today.getDayOfMonth();
-        } catch (java.time.format.DateTimeParseException malformed) {
+        } catch (DateTimeParseException malformed) {
             return false;
         }
     }
