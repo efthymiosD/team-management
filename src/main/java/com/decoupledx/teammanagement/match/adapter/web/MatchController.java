@@ -1,0 +1,45 @@
+package com.decoupledx.teammanagement.match.adapter.web;
+
+import com.decoupledx.teammanagement.match.adapter.api.MatchInfo;
+import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
+import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
+import jakarta.validation.Valid;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Pure delegation: request DTO → inbound port call (ADR-0002 — controllers
+ * never resolve the acting account, the domain does).
+ */
+@RestController
+@RequiredArgsConstructor
+class MatchController {
+
+    private final MatchCreationService matchCreation;
+    private final MatchQueryService matchQuery;
+
+    @PostMapping("/api/teams/{teamId}/matches")
+    @ResponseStatus(HttpStatus.CREATED)
+    MatchInfo create(@PathVariable UUID teamId, @Valid @RequestBody MatchCreateRequest request) {
+        return matchCreation.create(teamId, request.startsAt(), request.closesAt(),
+                request.label(), request.requiredTeamSize());
+    }
+
+    @GetMapping("/api/teams/{teamId}/matches")
+    List<MatchInfo> list(@PathVariable UUID teamId) {
+        return matchQuery.list(teamId);
+    }
+
+    @GetMapping("/api/teams/{teamId}/matches/{matchId}")
+    MatchInfo detail(@PathVariable UUID teamId, @PathVariable UUID matchId) {
+        return matchQuery.detail(teamId, matchId);
+    }
+}

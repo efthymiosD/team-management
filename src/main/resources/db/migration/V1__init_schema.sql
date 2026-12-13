@@ -105,3 +105,64 @@ CREATE TABLE team_memberships
     CONSTRAINT team_memberships_unique_per_team UNIQUE (team_id, profile_id)
 );
 CREATE INDEX team_memberships_profile_idx ON team_memberships (profile_id);
+
+-- ---------------------------------------------------------------------------
+-- Matches: announced games for a team with a participation vote (Phase 3).
+-- Voting opens immediately at creation and closes at `voting_closes_at` =
+-- `deadline_override` (the admin's exact close time, ≤ start) or — when NULL —
+-- at `starts_at` (the default). Ballots freeze at the close time in ALL cases.
+-- `required_team_size` is one of the predefined options {10, 12, 15, 18};
+-- the match is confirmed (lazily at quorum, or manually by an admin) once
+-- opt-ins ≥ required_team_size — `confirmed_at` + `confirmation_source` are
+-- both NULL while unconfirmed and are reset together on de-confirm.
+-- `locked_at` is the kick-off finalization marker: the first access at/after
+-- start writes the final participant snapshot (confirmation-independent).
+-- ---------------------------------------------------------------------------
+CREATE TABLE matches
+(
+    id                  UUID         NOT NULL PRIMARY KEY,
+    team_id             UUID         NOT NULL REFERENCES teams (id),
+    label               VARCHAR(200) NULL,
+    starts_at           TIMESTAMPTZ  NOT NULL,
+    voting_closes_at    TIMESTAMPTZ  NOT NULL,
+    deadline_override   TIMESTAMPTZ  NULL,
+    required_team_size  INT          NOT NULL,
+    confirmed_at        TIMESTAMPTZ  NULL,
+    confirmation_source VARCHAR(16)  NULL,
+    created_by          UUID         NOT NULL REFERENCES player_profiles (id),
+    created_at          TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    locked_at           TIMESTAMPTZ  NULL,
+    CONSTRAINT matches_label_length CHECK (label IS NULL OR char_length(label) BETWEEN 1 AND 200),
+    CONSTRAINT matches_required_team_size_check CHECK (required_team_size IN (10, 12, 15, 18)),
+    CONSTRAINT matches_confirmation_source_check CHECK (confirmation_source IN ('QUORUM', 'MANUAL'))
+);
+CREATE INDEX matches_team_idx ON matches (team_id);
+
+-- ---------------------------------------------------------------------------
+-- Ballots: a member's current opt-in state per match, one row per (match,
+-- member). Opting in inserts, opting out deletes — the PK is the duplicate /
+-- unknown-ballot guard. Rows cascade on match deletion and on profile
+-- deletion (a removed member's ballot is retracted with them).
+-- ---------------------------------------------------------------------------
+CREATE TABLE match_ballots
+(
+    match_id   UUID        NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+    profile_id UUID        NOT NULL REFERENCES player_profiles (id) ON DELETE CASCADE,
+    voted_at   TIMESTAMPTZ NOT NULL,
+    CONSTRAINT match_ballots_pk PRIMARY KEY (match_id, profile_id)
+);
+
+-- ---------------------------------------------------------------------------
+-- Final participant snapshots, written lazily at first post-kick-off access
+-- and never mutated afterwards. `full_name` is denormalized at snapshot time
+-- so history survives profile edits and profile deletion (no profile FK by
+-- design); `profile_id` stays stable for cross-referencing.
+-- ---------------------------------------------------------------------------
+CREATE TABLE match_participant_snapshots
+(
+    match_id   UUID         NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+    profile_id UUID         NOT NULL,
+    full_name  VARCHAR(200) NOT NULL,
+    voted_at   TIMESTAMPTZ  NOT NULL,
+    CONSTRAINT match_participant_snapshots_pk PRIMARY KEY (match_id, profile_id)
+);
