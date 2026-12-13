@@ -1,6 +1,7 @@
 package com.decoupledx.teammanagement.match.adapter.persistence;
 
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,4 +25,10 @@ interface MatchJpaRepository extends JpaRepository<MatchEntity, UUID> {
     @Query("update MatchEntity m set m.confirmedAt = null, m.confirmationSource = null "
             + "where m.id = :matchId and m.confirmedAt is not null")
     int deConfirm(@Param("matchId") UUID matchId);
+
+    /** The finalization race decider (D-P02): the FIRST caller locks kick-off. */
+    @Modifying
+    @Query("update MatchEntity m set m.lockedAt = :lockedAt "
+            + "where m.id = :matchId and m.lockedAt is null")
+    int lockKickOff(@Param("matchId") UUID matchId, @Param("lockedAt") Instant lockedAt);
 }

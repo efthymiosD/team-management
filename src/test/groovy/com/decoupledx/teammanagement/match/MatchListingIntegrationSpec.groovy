@@ -220,13 +220,16 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         def petrProfileId = registerMember("admin-1", teamId, "Petr Novak")
         def matchId = createdMatchId("admin-1", teamId,
                 '{"startsAt":"2026-08-30T18:00:00Z","requiredTeamSize":10}')
-        and: "seeded ballots + the frozen snapshot rows (the finalization writes them lazily)"
+        and: "seeded ballots + the frozen snapshot rows (the finalization writes them lazily —\n        with the locked_at marker the same tx sets, since a persisted snapshot\n        implies a locked match)"
         jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) VALUES (?, ?, ?)",
                 UUID.fromString(matchId), UUID.fromString(petrProfileId),
                 OffsetDateTime.ofInstant(Instant.parse("2026-08-30T10:00:00Z"), ZoneOffset.UTC))
         jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) VALUES (?, ?, ?)",
                 UUID.fromString(matchId), UUID.fromString(viewerProfileId),
                 OffsetDateTime.ofInstant(Instant.parse("2026-08-30T11:00:00Z"), ZoneOffset.UTC))
+        jdbc.update("UPDATE matches SET locked_at = ? WHERE id = ?",
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-30T18:00:00Z"), ZoneOffset.UTC),
+                UUID.fromString(matchId))
         jdbc.update("INSERT INTO match_participant_snapshots "
                 + "(match_id, profile_id, full_name, voted_at) VALUES (?, ?, ?, ?)",
                 UUID.fromString(matchId), UUID.fromString(petrProfileId), "Petr Novak",

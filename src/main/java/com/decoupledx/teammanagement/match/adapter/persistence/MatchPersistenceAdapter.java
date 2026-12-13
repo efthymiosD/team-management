@@ -1,14 +1,17 @@
 package com.decoupledx.teammanagement.match.adapter.persistence;
 
+import com.decoupledx.common.transaction.TransactionRunner;
 import com.decoupledx.teammanagement.match.domain.port.MatchDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchParticipantDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchRepository;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -17,6 +20,7 @@ class MatchPersistenceAdapter implements MatchRepository {
 
     private final MatchJpaRepository matches;
     private final MatchParticipantSnapshotJpaRepository snapshots;
+    private final TransactionRunner tx;
 
     @Override
     public MatchDataValue save(MatchDataValue match) {
@@ -45,6 +49,29 @@ class MatchPersistenceAdapter implements MatchRepository {
     @Override
     public void deConfirm(UUID matchId) {
         matches.deConfirm(matchId);
+    }
+
+    @Override
+    public void finalizeKickOff(UUID matchId, Instant lockedAt) {
+        try {
+            finalizeOnce(matchId, lockedAt);
+        } catch (ConcurrencyFailureException lostRace) {
+            // 40P01 aborted THIS tx (AGENTS.md aborted-transaction rule): the
+            // recovery re-runs the whole idempotent finalize as its OWN unit —
+            // the one place the invite-precedent retry genuinely applies
+            // (plan D-P02).
+            finalizeOnce(matchId, lockedAt);
+        }
+    }
+
+    private void finalizeOnce(UUID matchId, Instant lockedAt) {
+        tx.run(() -> {
+            boolean winner = matches.lockKickOff(matchId, lockedAt) == 1;
+            if (winner) {
+                snapshots.insertFromBallots(matchId);
+            }
+            return null;
+        });
     }
 
     @Override

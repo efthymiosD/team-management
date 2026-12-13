@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.match.domain.port;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +33,17 @@ public interface MatchRepository {
      * are set — runs in the SAME tx as the retraction that de-confirms.
      */
     void deConfirm(UUID matchId);
+
+    /**
+     * The kick-off finalization unit (D-P02): the guarded locked_at UPDATE is
+     * the race decider — rowcount 1 = THIS caller finalizes and writes the
+     * snapshot rows in the same tx; rowcount 0 = a parallel finalizer won and
+     * its commit already happened (this UPDATE unblocked only after it), so
+     * the persisted snapshot is readable — idempotent, never a 409. A 40P01
+     * aborts the tx; the adapter's recovery re-runs the whole idempotent
+     * finalize as its OWN unit (AGENTS.md aborted-transaction rule).
+     */
+    void finalizeKickOff(UUID matchId, Instant lockedAt);
 
     /** The frozen participant snapshots, grouped per match (only rows exist). */
     Map<UUID, List<MatchParticipantDataValue>> snapshotsByMatches(Collection<UUID> matchIds);
