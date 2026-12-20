@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.match.adapter.api;
 
+import com.decoupledx.teammanagement.match.adapter.config.MatchVenueProperties;
 import com.decoupledx.teammanagement.match.domain.KickOffSlotRules;
 import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
@@ -14,8 +15,8 @@ class MatchApiConfig {
     @Bean
     MatchApi matchApi(MatchCreationService matchCreation, MatchQueryService matchQuery,
             MatchBallotService matchBallots, MatchAdministrationService matchAdministration,
-            KickOffSlotRules kickOffSlots) {
+            KickOffSlotRules kickOffSlots, MatchVenueProperties venue) {
         return new MatchApiImpl(matchCreation, matchQuery, matchBallots, matchAdministration,
-                kickOffSlots);
+                kickOffSlots, venue);
     }
 }

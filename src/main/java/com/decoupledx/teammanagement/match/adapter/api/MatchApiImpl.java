@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.match.adapter.api;
 
+import com.decoupledx.teammanagement.match.adapter.config.MatchVenueProperties;
 import com.decoupledx.teammanagement.match.domain.KickOffSlotRules;
 import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
@@ -22,6 +23,7 @@ class MatchApiImpl implements MatchApi {
     private final MatchBallotService matchBallots;
     private final MatchAdministrationService matchAdministration;
     private final KickOffSlotRules kickOffSlots;
+    private final MatchVenueProperties venue;
 
     @Override
     public MatchInfo create(UUID teamId, Instant startsAt, String closesPreset, String label,
@@ -66,7 +68,8 @@ class MatchApiImpl implements MatchApi {
 
     @Override
     public KickOffSlotInfo kickOffSlots() {
-        return new KickOffSlotInfo(kickOffSlots.slotTimes(), kickOffSlots.zone().getId());
+        return new KickOffSlotInfo(kickOffSlots.slotTimes(), kickOffSlots.zone().getId(),
+                venue.slotDaysAhead());
     }
 
     @Override

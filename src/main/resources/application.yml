@@ -107,6 +107,9 @@ app:
       opens-at: "10:00"
       closes-at: "22:00"
       timezone: ${APP_VENUE_TIMEZONE:Europe/Warsaw}
+      # The webui's enforced day-select horizon (presentation-only; plan-v5 §4):
+      # two months covers rolling league-season scheduling.
+      slot-days-ahead: ${APP_VENUE_SLOT_DAYS_AHEAD:60}
 
 springdoc:
   swagger-ui:

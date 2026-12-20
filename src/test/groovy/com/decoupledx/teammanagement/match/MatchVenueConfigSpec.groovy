@@ -14,7 +14,7 @@ class MatchVenueConfigSpec extends Specification {
     def "valid properties bind"() {
         expect:
         def venue = new MatchVenueProperties(LocalTime.of(10, 0), LocalTime.of(22, 0),
-                "Europe/Warsaw")
+                "Europe/Warsaw", 60)
         venue.opensAt() == LocalTime.of(10, 0)
         venue.closesAt() == LocalTime.of(22, 0)
         venue.timezone() == "Europe/Warsaw"
@@ -22,28 +22,28 @@ class MatchVenueConfigSpec extends Specification {
 
     def "an inverted window fails fast"() {
         when:
-        new MatchVenueProperties(LocalTime.of(22, 0), LocalTime.of(10, 0), "Europe/Warsaw")
+        new MatchVenueProperties(LocalTime.of(22, 0), LocalTime.of(10, 0), "Europe/Warsaw", 60)
         then:
         thrown(IllegalStateException)
     }
 
     def "an equal window fails fast (overnight windows OUT — ack 3)"() {
         when:
-        new MatchVenueProperties(LocalTime.of(10, 0), LocalTime.of(10, 0), "Europe/Warsaw")
+        new MatchVenueProperties(LocalTime.of(10, 0), LocalTime.of(10, 0), "Europe/Warsaw", 60)
         then:
         thrown(IllegalStateException)
     }
 
     def "an invalid IANA zone id fails fast"() {
         when:
-        new MatchVenueProperties(LocalTime.of(10, 0), LocalTime.of(22, 0), "Mars/Olympus")
+        new MatchVenueProperties(LocalTime.of(10, 0), LocalTime.of(22, 0), "Mars/Olympus", 60)
         then:
         thrown(IllegalStateException)
     }
 
     def "missing bounds fail fast"() {
         when:
-        new MatchVenueProperties(null, LocalTime.of(22, 0), "Europe/Warsaw")
+        new MatchVenueProperties(null, LocalTime.of(22, 0), "Europe/Warsaw", 60)
         then:
         thrown(IllegalStateException)
     }

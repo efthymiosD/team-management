@@ -20,10 +20,17 @@
         <span th:text="#{app.name}">Team Management</span>
       </a>
       <div class="nav-right">
+        <!-- Plan-v5 D2: brand → teams home; "Matches" is the primary link
+             (aria-current on the main page), "Teams" secondary (create and
+             manage live on the teams home, `/`). -->
+        <a class="nav-link" th:if="${currentUser.authenticated}" th:href="@{/matches}"
+           th:attr="aria-current=${currentPath == '/matches'} ? 'page' : null"
+           th:text="#{nav.matches}">Matches</a>
         <a class="nav-link" th:unless="${currentUser.authenticated}" th:href="@{/}"
            th:text="#{nav.home}">Home</a>
         <a class="nav-link" th:if="${currentUser.authenticated}" th:href="@{/}"
-           th:attr="aria-current='page'" th:text="#{nav.myTeams}">My teams</a>
+           th:attr="aria-current=${currentPath != '/matches'} ? 'page' : null"
+           th:text="#{nav.teams}">Teams</a>
         <a class="nav-link" th:if="${currentUser.authenticated}" th:href="@{/players/me}"
            th:text="#{nav.myProfile}">My profile</a>
         <span class="nav-user" th:if="${currentUser.authenticated}">

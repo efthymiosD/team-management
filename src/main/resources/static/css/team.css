@@ -1464,3 +1464,275 @@ a:hover { text-underline-offset: 2px; }
 .size-opt:focus-within .tip {
   display: block;
 }
+
+/* --------------------------------------------------------------------------
+   Matches aggregate (plan-v5, approved Alternative C): top-bar nav links,
+   filter chips, hero card, compact rows, summary strip, segmented preset
+   control. Token-based only — they adapt to the [data-theme] overrides above.
+   -------------------------------------------------------------------------- */
+
+.nav-links {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.btn-lg {
+  padding: 0.7rem 1.4rem;
+  font-size: 1rem;
+  border-radius: 0.55rem;
+}
+
+.group-head {
+  margin: 1.25rem 0 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.25rem;
+  align-items: center;
+  margin: 0.25rem 0 1rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.summary-strip b { color: var(--text); }
+
+.summary-strip .dot { color: var(--crest-text); }
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.75rem 0 0.25rem;
+}
+
+@media (max-width: 36em) {
+  .filter-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.chip:hover { border-color: var(--accent); }
+
+.chip[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.team-attr {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.crest {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.375rem;
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  color: var(--crest-text);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.crest-sm {
+  width: 1.35rem;
+  height: 1.35rem;
+  font-size: 0.62rem;
+  border-radius: 0.3rem;
+}
+
+.count-pill-plain {
+  border: 1px solid var(--border);
+  color: var(--muted);
+  background: var(--card);
+}
+
+.hero-card {
+  background: linear-gradient(160deg, var(--accent-soft) 0%, var(--card) 62%);
+  border: 1px solid var(--accent);
+  border-radius: 1rem;
+  padding: 1.5rem 1.4rem;
+  box-shadow: var(--shadow);
+}
+
+.hero-when {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--heading);
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.meter {
+  margin-top: 0.9rem;
+  background: var(--nav-hover-bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  height: 0.7rem;
+  overflow: hidden;
+}
+
+.meter i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+.meter-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-top: 0.25rem;
+}
+
+.compact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.compact-row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  padding: 0.7rem 0.9rem;
+  box-shadow: var(--shadow);
+  flex-wrap: wrap;
+}
+
+.compact-row .btn { min-height: 44px; }
+
+.datebox {
+  flex: none;
+  width: 3.1rem;
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--nav-hover-bg);
+  padding: 0.3rem 0;
+  line-height: 1.15;
+}
+
+.datebox .d {
+  display: block;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--heading);
+}
+
+.datebox .m {
+  display: block;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.cr-body { flex: 1; min-width: 12rem; }
+
+.cr-title {
+  font-weight: 600;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.cr-sub { font-size: 0.8rem; color: var(--muted); }
+
+.cr-side {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* The duration-preset segmented radiogroup (plan-v5 D6): one tabbable radio
+   per option, arrow-key navigation for free; checked = filled. */
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--nav-hover-bg);
+  width: 100%;
+}
+
+.seg label {
+  flex: 1 1 auto;
+  position: relative;
+  display: inline-flex;
+}
+
+.seg input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+
+.seg span {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.375rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--nav-muted);
+  white-space: nowrap;
+  width: 100%;
+}
+
+.seg input:checked + span {
+  background: var(--card);
+  color: var(--nav-text);
+  box-shadow: var(--shadow), 0 0 0 1px var(--border);
+}
+
+.seg input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
