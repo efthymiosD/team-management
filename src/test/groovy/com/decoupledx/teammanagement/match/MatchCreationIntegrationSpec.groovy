@@ -66,6 +66,72 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
                 .content(body))
     }
 
+    // --- kick-off slot rules (plan-v4 delta, BV-033…036): the venue-zone
+    // wall clock is authoritative — default config 10:00–22:00 Europe/Warsaw.
+
+    def "a kick-off on the venue-zone grid inside the window is accepted (BV-033)"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+
+        expect: "15:00Z = 17:00 CEST — on-grid, inside 10:00–22:00"
+        performCreate("admin-1", teamId,
+                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10}')
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath('$.startsAt').value("2026-09-05T15:00:00Z"))
+        jdbc.queryForObject("SELECT starts_at FROM matches", OffsetDateTime.class)
+                .toInstant().toString() == "2026-09-05T15:00:00Z"
+    }
+
+    def "a venue-zone off-grid kick-off is MATCH_KICK_OFF_NOT_ON_GRID (BV-034)"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+
+        when: "16:15Z = 18:15 CEST — inside the window, off-grid"
+        performCreate("admin-1", teamId,
+                '{"startsAt":"2026-09-05T16:15:00Z","requiredTeamSize":10}')
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath('$.title').value("MATCH_KICK_OFF_NOT_ON_GRID"))
+        then: "no match row"
+        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
+    }
+
+    def "an on-grid kick-off outside the window is MATCH_KICK_OFF_OUTSIDE_OPENING (BV-035)"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+
+        when: "05:00Z = 07:00 CEST — on-grid, before the 10:00 opening"
+        performCreate("admin-1", teamId,
+                '{"startsAt":"2026-09-05T05:00:00Z","requiredTeamSize":10}')
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath('$.title').value("MATCH_KICK_OFF_OUTSIDE_OPENING"))
+        then: "no match row"
+        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
+    }
+
+    def "the window edges are inclusive/exclusive in venue-zone wall clock (BV-036)"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+
+        expect: "start == opensAt (10:00 CEST) is INCLUSIVE"
+        performCreate("admin-1", teamId,
+                '{"startsAt":"2026-09-05T08:00:00Z","requiredTeamSize":10}')
+                .andExpect(status().isCreated())
+        and: "start == closesAt (22:00 CEST) is EXCLUSIVE"
+        performCreate("admin-1", teamId,
+                '{"startsAt":"2026-09-05T20:00:00Z","requiredTeamSize":10}')
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath('$.title').value("MATCH_KICK_OFF_OUTSIDE_OPENING"))
+        and: "beyond the window likewise"
+        performCreate("admin-1", teamId,
+                '{"startsAt":"2026-09-05T21:00:00Z","requiredTeamSize":10}')
+                .andExpect(status().isBadRequest())
+        and: "the winter offset resolves the same wall clock one zone-hour later (DST correctness)"
+        performCreate("admin-1", teamId,
+                '{"startsAt":"2026-12-05T16:00:00Z","requiredTeamSize":10}')
+                .andExpect(status().isCreated())
+        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 2
+    }
+
     // --- scenarios ---------------------------------------------------------
 
     def "an admin creates a match whose vote closes at match start by default (BV-001)"() {
@@ -74,10 +140,10 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         when:
         def response = performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","closesAt":null,"label":null,"requiredTeamSize":12}')
+                '{"startsAt":"2026-09-05T18:00:00Z","label":null,"requiredTeamSize":12}')
                 .andExpect(status().isCreated())
 
-        then: "the default close == the start, as exact UTC instants"
+        then: "the KICKOFF preset default: close == the start, exact UTC instants"
         response.andExpect(jsonPath('$.id').isNotEmpty())
                 .andExpect(jsonPath('$.startsAt').value("2026-09-05T18:00:00Z"))
                 .andExpect(jsonPath('$.votingClosesAt').value("2026-09-05T18:00:00Z"))
@@ -89,19 +155,19 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(jsonPath('$.confirmationSource').value(null))
                 .andExpect(jsonPath('$.sideStructure').value("6 v 6"))
                 .andExpect(jsonPath('$.requiredTeamSize').value(12))
-        and: "the row is persisted unconfirmed, unlocked, without an override"
+        and: "the row is persisted unconfirmed, unlocked, with the KICKOFF preset"
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 1
         jdbc.queryForObject("SELECT confirmed_at IS NULL AND locked_at IS NULL "
-                + "AND deadline_override IS NULL FROM matches", Boolean.class)
+                + "AND closes_preset = 'KICKOFF' FROM matches", Boolean.class)
     }
 
     def "voting is live immediately even when kick-off is close (BV-004)"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
-        expect: "created at 10:00 for a 12:00 kick-off — the default window is open"
+        expect: "created at 10:00 for a 12:00 kick-off — the KICKOFF preset default window is open"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-01T12:00:00Z","closesAt":null,"requiredTeamSize":12}')
+                '{"startsAt":"2026-09-01T12:00:00Z","requiredTeamSize":12}')
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath('$.votingClosesAt').value("2026-09-01T12:00:00Z"))
                 .andExpect(jsonPath('$.votingOpen').value(true))
@@ -132,34 +198,76 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
     }
 
-    def "an exact close override is honored; == start is the default; after start is rejected (BV-003)"() {
+    def "each close preset resolves exactly and persists (BV-042)"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
-        when: "an override before the start"
-        def response = performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","closesAt":"2026-09-04T09:00:00Z","requiredTeamSize":10}')
-                .andExpect(status().isCreated())
-        then: "the exact instant is stored AND kept as the audit override"
-        response.andExpect(jsonPath('$.votingClosesAt').value("2026-09-04T09:00:00Z"))
-        jdbc.queryForObject("SELECT deadline_override FROM matches", OffsetDateTime.class)
-                .toInstant() == Instant.parse("2026-09-04T09:00:00Z")
-
-        when: "an override equal to the start (DRV-6)"
+        when: "each preset — the server resolves close = startsAt − duration"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","closesAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","closesPreset":"' + preset + '","requiredTeamSize":10}')
+                .andExpect(status().isCreated())
+        then: "the resolved instant is exact and the preset is the persisted audit"
+        jdbc.queryForObject(
+                "SELECT count(*) FROM matches WHERE closes_preset = ? AND voting_closes_at = ?",
+                Integer.class, preset,
+                OffsetDateTime.ofInstant(Instant.parse(closes), ZoneOffset.UTC)) == 1
+
+        where:
+        preset              || closes
+        "KICKOFF"           || "2026-09-05T18:00:00Z"
+        "ONE_HOUR"          || "2026-09-05T17:00:00Z"
+        "TWO_HOURS"         || "2026-09-05T16:00:00Z"
+        "SIX_HOURS"         || "2026-09-05T12:00:00Z"
+        "TWENTY_FOUR_HOURS" || "2026-09-04T18:00:00Z"
+    }
+
+    def "an absent preset defaults to KICKOFF and an unknown one is 400 VALIDATION_FAILED (BV-042)"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+
+        expect: "absent preset → the KICKOFF default"
+        performCreate("admin-1", teamId,
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath('$.votingClosesAt').value("2026-09-05T18:00:00Z"))
-        then:
-        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 2
+        jdbc.queryForObject("SELECT closes_preset FROM matches", String.class) == "KICKOFF"
 
-        when: "an override AFTER the start"
+        when: "an unknown preset value"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","closesAt":"2026-09-05T18:00:01Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","closesPreset":"YESTERDAY","requiredTeamSize":10}')
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath('$.title').value("MATCH_DEADLINE_INVALID"))
-        then: "the rejected request created no row"
-        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 2
+                .andExpect(jsonPath('$.title').value("VALIDATION_FAILED"))
+        then: "nothing created"
+        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 1
+    }
+
+    def "a kick-off at or before the server clock is MATCH_KICKOFF_IN_PAST (BV-043)"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+        // Fixed clock: 2026-09-01T10:00:00Z.
+
+        when: "strictly in the past"
+        performCreate("admin-1", teamId,
+                '{"startsAt":"2026-09-01T09:00:00Z","requiredTeamSize":10}')
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath('$.title').value("MATCH_KICKOFF_IN_PAST"))
+        then: "no match row"
+        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
+
+        when: "exactly now — equality rejects (de facto unselectable, REQ-21)"
+        performCreate("admin-1", teamId,
+                '{"startsAt":"2026-09-01T10:00:00Z","requiredTeamSize":10}')
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath('$.title').value("MATCH_KICKOFF_IN_PAST"))
+        then:
+        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
+
+        when: "one second past the clock is accepted"
+        performCreate("admin-1", teamId,
+                '{"startsAt":"2026-09-01T10:00:01Z","requiredTeamSize":10}')
+                .andExpect(status().isCreated())
+        then:
+        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 1
     }
 
     def "each of the four predefined sizes is accepted and echoed (BV-019)"() {

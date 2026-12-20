@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -34,7 +35,7 @@ class MatchController {
     @PostMapping("/api/teams/{teamId}/matches")
     @ResponseStatus(HttpStatus.CREATED)
     MatchInfo create(@PathVariable UUID teamId, @Valid @RequestBody MatchCreateRequest request) {
-        return matchCreation.create(teamId, request.startsAt(), request.closesAt(),
+        return matchCreation.create(teamId, request.startsAt(), request.closesPreset(),
                 request.label(), request.requiredTeamSize());
     }
 
@@ -46,6 +47,13 @@ class MatchController {
     @GetMapping("/api/teams/{teamId}/matches/{matchId}")
     MatchInfo detail(@PathVariable UUID teamId, @PathVariable UUID matchId) {
         return matchQuery.detail(teamId, matchId);
+    }
+
+    /** REQ-22: the remaining slots for a date — a bare JSON array of HH:mm strings. */
+    @GetMapping("/api/teams/{teamId}/kick-off-slots")
+    List<String> kickOffSlots(@PathVariable UUID teamId,
+            @RequestParam(required = false) String date) {
+        return matchQuery.remainingSlots(teamId, date);
     }
 
     @PostMapping("/api/teams/{teamId}/matches/{matchId}/ballot")

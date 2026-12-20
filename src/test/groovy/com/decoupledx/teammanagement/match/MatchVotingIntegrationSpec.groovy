@@ -201,7 +201,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
         addMember("admin-1", "member-1", teamId)
         addMember("admin-1", "member-2", teamId)
         def closedMatchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","closesAt":"2026-09-01T10:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-01T16:00:00Z","closesPreset":"TWENTY_FOUR_HOURS","requiredTeamSize":10}')
 
         expect: "the close is INCLUSIVE: an opt-in AT the close instant is rejected"
         optIn("member-1", teamId, closedMatchId)

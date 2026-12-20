@@ -5,13 +5,14 @@ import jakarta.validation.constraints.Size;
 import java.time.Instant;
 
 /**
- * The creation payload (D-P04): {@code closesAt} NULL/omitted = close at the
- * match start (D12 default); a close after the start is a DOMAIN rejection
- * (400 MATCH_DEADLINE_INVALID — cross-field, beyond bean validation).
+ * The creation payload (plan-v5 D-P04 rev): the close is a duration PRESET —
+ * optional, the KICKOFF default; the server resolves the instant
+ * (starts_at − duration). An unknown preset string is a DOMAIN rejection
+ * (400 VALIDATION_FAILED — BV-042). Missing size → 422 (bean validation).
  */
 record MatchCreateRequest(
         @NotNull Instant startsAt,
-        Instant closesAt,
+        String closesPreset,
         @Size(max = 200) String label,
         @NotNull Integer requiredTeamSize) {
 }

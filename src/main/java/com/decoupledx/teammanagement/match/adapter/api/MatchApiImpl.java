@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.match.adapter.api;
 
+import com.decoupledx.teammanagement.match.domain.KickOffSlotRules;
 import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
 import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
@@ -20,11 +21,12 @@ class MatchApiImpl implements MatchApi {
     private final MatchQueryService matchQuery;
     private final MatchBallotService matchBallots;
     private final MatchAdministrationService matchAdministration;
+    private final KickOffSlotRules kickOffSlots;
 
     @Override
-    public MatchInfo create(UUID teamId, Instant startsAt, Instant closesAt, String label,
+    public MatchInfo create(UUID teamId, Instant startsAt, String closesPreset, String label,
             int requiredTeamSize) {
-        return matchCreation.create(teamId, startsAt, closesAt, label, requiredTeamSize);
+        return matchCreation.create(teamId, startsAt, closesPreset, label, requiredTeamSize);
     }
 
     @Override
@@ -35,6 +37,11 @@ class MatchApiImpl implements MatchApi {
     @Override
     public MatchInfo detail(UUID teamId, UUID matchId) {
         return matchQuery.detail(teamId, matchId);
+    }
+
+    @Override
+    public MyMatchesInfo listMyMatches(List<UUID> teamIds) {
+        return matchQuery.listMyMatches(teamIds);
     }
 
     @Override
@@ -55,5 +62,15 @@ class MatchApiImpl implements MatchApi {
     @Override
     public MatchInfo changeTeamSize(UUID teamId, UUID matchId, int requiredTeamSize) {
         return matchAdministration.changeTeamSize(teamId, matchId, requiredTeamSize);
+    }
+
+    @Override
+    public KickOffSlotInfo kickOffSlots() {
+        return new KickOffSlotInfo(kickOffSlots.slotTimes(), kickOffSlots.zone().getId());
+    }
+
+    @Override
+    public List<String> remainingKickOffSlots(UUID teamId, String date) {
+        return matchQuery.remainingSlots(teamId, date);
     }
 }

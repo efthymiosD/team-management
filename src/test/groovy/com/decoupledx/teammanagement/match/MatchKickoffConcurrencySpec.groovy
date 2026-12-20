@@ -51,9 +51,13 @@ class MatchKickoffConcurrencySpec extends PostgresIntegrationSpec {
         def matchId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
                 .with(JwtSupport.account("admin-1"))
                 .contentType("application/json")
-                .content('{"startsAt":"2026-08-30T18:00:00Z","requiredTeamSize":10}'))
+                .content('{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString).get("id").textValue()
+        jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-30T18:00:00Z"), ZoneOffset.UTC),
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-30T17:00:00Z"), ZoneOffset.UTC),
+                UUID.fromString(matchId))
         for (int i in 1..3) {
             def profileId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/members")
                     .with(JwtSupport.account("admin-1"))

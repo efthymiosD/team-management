@@ -14,10 +14,10 @@ public interface MatchApi {
 
     /**
      * Announces a match for a team (team admins only): voting opens
-     * immediately and closes at the admin's override (≤ start) or at the
-     * match start (D12 default).
+     * immediately and closes at kick-off minus the creator's duration
+     * preset (REQ-20, server-resolved; the KICKOFF default).
      */
-    MatchInfo create(UUID teamId, Instant startsAt, Instant closesAt, String label,
+    MatchInfo create(UUID teamId, Instant startsAt, String closesPreset, String label,
             int requiredTeamSize);
 
     /** The team's matches (members only), closest kick-off first. */
@@ -50,4 +50,22 @@ public interface MatchApi {
      * MATCH_KICKED_OFF after kick-off.
      */
     MatchInfo changeTeamSize(UUID teamId, UUID matchId, int requiredTeamSize);
+
+    /** The configured kick-off slots + venue zone (the webui form enforces them). */
+    KickOffSlotInfo kickOffSlots();
+
+    /**
+     * The aggregate across the viewer's CURRENT teams (plan-v5 REQ-19): the
+     * optional teamIds filter is intersected with the membership (unknown or
+     * foreign ids ignored) — attribution, admin flags, myBallot, the
+     * needs-vote count and the hero, kick-off ascending.
+     */
+    MyMatchesInfo listMyMatches(List<UUID> teamIds);
+
+    /**
+     * The remaining kick-off slots for a date (REQ-22, member-gated): a bare
+     * array of venue-zone HH:mm strings — today only the remaining ones,
+     * past dates empty; an absent/unparseable date → 400 VALIDATION_FAILED.
+     */
+    List<String> remainingKickOffSlots(UUID teamId, String date);
 }

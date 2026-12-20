@@ -2,6 +2,7 @@ package com.decoupledx.teammanagement.match.adapter.persistence;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,6 +15,8 @@ import org.springframework.data.repository.query.Param;
 interface MatchJpaRepository extends JpaRepository<MatchEntity, UUID> {
 
     List<MatchEntity> findByTeamIdOrderByStartsAtAscIdAsc(UUID teamId);
+
+    List<MatchEntity> findByTeamIdInOrderByStartsAtAscIdAsc(Collection<UUID> teamIds);
 
     /** The mutations' serialization point (plan §4): row lock taken FIRST. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

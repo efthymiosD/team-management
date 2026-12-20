@@ -219,7 +219,11 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         def viewerProfileId = viewer.get("profileId").textValue()
         def petrProfileId = registerMember("admin-1", teamId, "Petr Novak")
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-08-30T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}')
+        jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-30T18:00:00Z"), ZoneOffset.UTC),
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-30T17:00:00Z"), ZoneOffset.UTC),
+                UUID.fromString(matchId))
         and: "seeded ballots + the frozen snapshot rows (the finalization writes them lazily —\n        with the locked_at marker the same tx sets, since a persisted snapshot\n        implies a locked match)"
         jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) VALUES (?, ?, ?)",
                 UUID.fromString(matchId), UUID.fromString(petrProfileId),

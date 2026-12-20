@@ -109,8 +109,9 @@ CREATE INDEX team_memberships_profile_idx ON team_memberships (profile_id);
 -- ---------------------------------------------------------------------------
 -- Matches: announced games for a team with a participation vote (Phase 3).
 -- Voting opens immediately at creation and closes at `voting_closes_at` =
--- `deadline_override` (the admin's exact close time, ≤ start) or — when NULL —
--- at `starts_at` (the default). Ballots freeze at the close time in ALL cases.
+-- `starts_at` minus the creator's duration preset (`closes_preset` — the
+-- audit of the choice; KICKOFF closes at kick-off itself). Ballots freeze at
+-- the close time in ALL cases.
 -- `required_team_size` is one of the predefined options {10, 12, 15, 18};
 -- the match is confirmed (lazily at quorum, or manually by an admin) once
 -- opt-ins ≥ required_team_size — `confirmed_at` + `confirmation_source` are
@@ -125,7 +126,7 @@ CREATE TABLE matches
     label               VARCHAR(200) NULL,
     starts_at           TIMESTAMPTZ  NOT NULL,
     voting_closes_at    TIMESTAMPTZ  NOT NULL,
-    deadline_override   TIMESTAMPTZ  NULL,
+    closes_preset       VARCHAR(24)  NOT NULL DEFAULT 'KICKOFF',
     required_team_size  INT          NOT NULL,
     confirmed_at        TIMESTAMPTZ  NULL,
     confirmation_source VARCHAR(16)  NULL,
@@ -133,6 +134,8 @@ CREATE TABLE matches
     created_at          TIMESTAMPTZ  NOT NULL DEFAULT now(),
     locked_at           TIMESTAMPTZ  NULL,
     CONSTRAINT matches_label_length CHECK (label IS NULL OR char_length(label) BETWEEN 1 AND 200),
+    CONSTRAINT matches_closes_preset_check
+        CHECK (closes_preset IN ('KICKOFF', 'ONE_HOUR', 'TWO_HOURS', 'SIX_HOURS', 'TWENTY_FOUR_HOURS')),
     CONSTRAINT matches_required_team_size_check CHECK (required_team_size IN (10, 12, 15, 18)),
     CONSTRAINT matches_confirmation_source_check CHECK (confirmation_source IN ('QUORUM', 'MANUAL'))
 );

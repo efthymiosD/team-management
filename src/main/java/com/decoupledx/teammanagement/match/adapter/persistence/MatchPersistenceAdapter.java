@@ -47,6 +47,15 @@ class MatchPersistenceAdapter implements MatchRepository {
     }
 
     @Override
+    public List<MatchDataValue> findByTeams(Collection<UUID> teamIds) {
+        if (teamIds.isEmpty()) {
+            return List.of();
+        }
+        return matches.findByTeamIdInOrderByStartsAtAscIdAsc(teamIds).stream()
+                .map(MatchEntity::toData).toList();
+    }
+
+    @Override
     public void deConfirm(UUID matchId) {
         matches.deConfirm(matchId);
     }

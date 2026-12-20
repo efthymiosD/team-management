@@ -88,13 +88,63 @@
     });
   });
 
-  // Matches page: datetime-local values post as OFFSET-BEARING ISO instants
-  // (design D): a hidden field carries the instant and the visible control
-  // loses its name — browsers sanitize non-conforming datetime-local values
-  // at submission, so mutating the visible value posts EMPTY. Without JS the
-  // offset-less value posts as-is and is interpreted as UTC server-side.
+  // Matches page (plan-v4 delta §5): the JS fills hidden offset-bearing
+  // instants on submit; the visible controls keep their wall-clock display.
+  // The offset is the VENUE ZONE's for the picked date (DST-correct via
+  // Intl longOffset) — never the browser's local offset. Without JS the
+  // offset-less values post as-is and the server interprets them in the
+  // venue zone (same result by construction).
+  function venueOffsetSuffix(dateString, zone) {
+    try {
+      // Noon UTC avoids the DST-transition hours when resolving the offset.
+      var noonUtc = new Date(dateString + "T12:00:00Z");
+      if (isNaN(noonUtc)) {
+        return null;
+      }
+      var parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: zone, timeZoneName: "longOffset"
+      }).formatToParts(noonUtc);
+      var zonePart = parts.find(function (part) { return part.type === "timeZoneName"; });
+      if (!zonePart || !zonePart.value) {
+        return null;
+      }
+      var suffix = zonePart.value.replace("GMT", "");
+      if (suffix === "") {
+        return "+00:00";
+      }
+      return suffix.indexOf(":") === -1 ? suffix + ":00" : suffix;
+    } catch (unresolvable) {
+      return null;
+    }
+  }
+
+  function appendHiddenInstant(form, name, instant) {
+    var hidden = document.createElement("input");
+    hidden.type = "hidden";
+    hidden.name = name;
+    hidden.value = instant;
+    form.appendChild(hidden);
+  }
+
   document.querySelectorAll("form[data-match-form]").forEach(function (form) {
+    var zone = form.getAttribute("data-venue-zone") || "UTC";
     form.addEventListener("submit", function () {
+      // Kick-off: date + slot select → hidden startsAtInstant; if Intl
+      // cannot resolve the offset, the hidden field stays empty and the
+      // offset-less venue-zone fallback applies (same result).
+      var startDate = form.querySelector('input[name="startDate"]');
+      var startTime = form.querySelector('select[name="startTime"]');
+      if (startDate && startTime && startDate.value && startTime.value
+          && !form.querySelector('input[name="startsAtInstant"]')) {
+        var startSuffix = venueOffsetSuffix(startDate.value, zone);
+        if (startSuffix !== null) {
+          appendHiddenInstant(form, "startsAtInstant",
+              startDate.value + "T" + startTime.value + ":00" + startSuffix);
+        }
+      }
+      // closesAt: the free datetime-local → venue-zone offset-bearing
+      // instant (hidden field carries the name; the visible control keeps
+      // its wall-clock display).
       form.querySelectorAll("input[type=datetime-local]").forEach(function (input) {
         if (!input.name || form.querySelector(
             'input[type=hidden][name="' + input.name + '"]')) {
@@ -103,22 +153,11 @@
         if (!input.value) {
           return;
         }
-        var date = new Date(input.value);
-        if (isNaN(date)) {
-          return; // unparseable: the raw value submits, the server reports it
+        var suffix = venueOffsetSuffix(input.value.slice(0, 10), zone);
+        if (suffix === null) {
+          return; // the raw offset-less value submits, the server falls back
         }
-        var offsetMinutes = -date.getTimezoneOffset();
-        var sign = offsetMinutes >= 0 ? "+" : "-";
-        var absolute = Math.abs(offsetMinutes);
-        var pad = function (value) { return String(value).padStart(2, "0"); };
-        var localWallClock = new Date(date.getTime() - offsetMinutes * 60000);
-        var instant = localWallClock.toISOString().slice(0, 19) + sign
-          + pad(Math.floor(absolute / 60)) + ":" + pad(absolute % 60);
-        var hidden = document.createElement("input");
-        hidden.type = "hidden";
-        hidden.name = input.name;
-        hidden.value = instant;
-        form.appendChild(hidden);
+        appendHiddenInstant(form, input.name, input.value + ":00" + suffix);
         input.removeAttribute("name");
       });
     });

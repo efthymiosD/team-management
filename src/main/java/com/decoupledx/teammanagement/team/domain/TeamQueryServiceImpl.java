@@ -1,6 +1,7 @@
 package com.decoupledx.teammanagement.team.domain;
 import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.teammanagement.shared.ErrorCode;
+import com.decoupledx.teammanagement.team.adapter.api.TeamDirectoryInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamWithMembersInfo;
@@ -107,6 +108,29 @@ class TeamQueryServiceImpl implements TeamQueryService {
                 .map(membership -> teamsById.get(membership.teamId()))
                 .filter(team -> team != null)
                 .map(team -> new TeamInfo(team.id(), team.name(), team.logoPath()))
+                .toList();
+    }
+
+    @Override
+    public List<TeamDirectoryInfo> myTeamsDirectory() {
+        UUID viewerProfileId = permissions.viewerProfileIdOrNull();
+        if (viewerProfileId == null) {
+            return List.of();
+        }
+        // ONE membership query + ONE batched team lookup (plan-v5 D-P01 rev):
+        // attribution + admin flags for the caller's current teams — removed
+        // teams are excluded by construction (hard membership delete).
+        List<TeamMembershipDataValue> myMemberships = memberships.findByProfile(viewerProfileId);
+        Map<UUID, TeamDataValue> teamsById = teams
+                .findAllByIds(myMemberships.stream().map(TeamMembershipDataValue::teamId).toList())
+                .stream()
+                .collect(Collectors.toMap(TeamDataValue::id, Function.identity()));
+        return myMemberships.stream()
+                .map(membership -> Map.entry(membership, teamsById.get(membership.teamId())))
+                .filter(entry -> entry.getValue() != null)
+                .map(entry -> new TeamDirectoryInfo(viewerProfileId, entry.getKey().teamId(),
+                        entry.getValue().name(), entry.getValue().logoPath(),
+                        TeamMembershipRole.ADMIN.name().equals(entry.getKey().role())))
                 .toList();
     }
 

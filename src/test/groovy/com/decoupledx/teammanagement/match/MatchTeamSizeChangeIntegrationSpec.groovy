@@ -159,7 +159,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","closesAt":"2026-08-31T09:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-01T16:00:00Z","closesPreset":"TWENTY_FOUR_HOURS","requiredTeamSize":10}')
         seedOptIns("admin-1", teamId, matchId, 10)
 
         expect: "the raise leaves the frozen state untouched (DRV-2)"

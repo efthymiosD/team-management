@@ -11,7 +11,7 @@ public record MatchDataValue(
         String label,
         Instant startsAt,
         Instant votingClosesAt,
-        Instant deadlineOverride,
+        String closesPreset,
         Integer requiredTeamSize,
         Instant confirmedAt,
         String confirmationSource,

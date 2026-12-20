@@ -19,7 +19,8 @@
        with per-field hints — all-or-nothing validation. -->
   <section class="card" id="match-form" th:if="${isAdmin}" style="margin-top:1rem">
     <h2 th:text="#{match.create.title}">New match</h2>
-    <form th:action="@{/teams/{teamId}/matches(teamId=${teamId})}" method="post" data-match-form>
+    <form th:action="@{/teams/{teamId}/matches(teamId=${teamId})}" method="post" data-match-form
+          th:attr="data-venue-zone=${venueZone}">
       <fieldset class="size-radios">
         <legend th:text="#{match.size.legend}">Required team size</legend>
         <p class="hint" style="color:var(--danger-solid);font-weight:600;margin:-.15rem 0 .45rem"
@@ -55,28 +56,31 @@
         </label>
       </fieldset>
       <div class="ct-formgrid">
+        <!-- The form ENFORCES the slots (plan-v4 delta): a date + a
+             server-generated time-select of exactly the configured
+             grid∩window list — a browser cannot submit an off-grid or
+             outside-window kick-off through this form. -->
         <div class="field">
-          <label for="matchKickOff" th:text="#{match.create.kickoff}">Kick-off</label>
-          <input class="input" id="matchKickOff" name="startsAt" type="datetime-local" required
-                 th:value="${matchDraft?.startsAt}"
-                 th:aria-invalid="${matchDraft?.fieldErrors?.get('startsAt') != null} ? 'true' : null">
-          <p class="hint" th:if="${matchDraft?.fieldErrors?.get('startsAt') != null}"
+          <label for="matchKickOffDate" th:text="#{match.create.kickoff}">Kick-off</label>
+          <input class="input" id="matchKickOffDate" name="startDate" type="date" required
+                 th:value="${matchDraft?.startDate}"
+                 th:aria-invalid="${matchDraft?.fieldErrors?.get('startDate') != null} ? 'true' : null">
+          <p class="hint" th:if="${matchDraft?.fieldErrors?.get('startDate') != null}"
              style="color:var(--danger-solid);font-weight:600"
-             th:text="${matchDraft.fieldErrors['startsAt']}">Kick-off is required.</p>
-          <p class="hint" th:if="${matchDraft?.fieldErrors?.get('startsAt') == null}"
-             th:text="#{match.create.kickoff.hint}">Date and time when the match starts.</p>
-        </div>
-        <div class="field">
-          <label for="matchClosesAt"><span th:text="#{match.create.closesAt}">Voting closes</span>
-            <span class="muted" th:text="#{match.create.closesAt.optional}">(optional)</span></label>
-          <input class="input" id="matchClosesAt" name="closesAt" type="datetime-local"
-                 th:value="${matchDraft?.closesAt}"
-                 th:aria-invalid="${matchDraft?.fieldErrors?.get('closesAt') != null} ? 'true' : null">
-          <p class="hint" th:if="${matchDraft?.fieldErrors?.get('closesAt') != null}"
+             th:text="${matchDraft.fieldErrors['startDate']}">Kick-off is required.</p>
+          <select class="input" id="matchKickOffTime" name="startTime"
+                  th:aria-invalid="${matchDraft?.fieldErrors?.get('startTime') != null} ? 'true' : null">
+            <option value="" disabled
+                    th:selected="${matchDraft?.startTime == null or matchDraft?.fieldErrors?.get('startTime') != null}"
+                    th:text="#{match.form.slotPlaceholder}">— select —</option>
+            <option th:each="slot : ${slotTimes}" th:value="${slot}" th:text="${slot}"
+                    th:selected="${matchDraft?.startTime == slot.toString()}"></option>
+          </select>
+          <p class="hint" th:if="${matchDraft?.fieldErrors?.get('startTime') != null}"
              style="color:var(--danger-solid);font-weight:600"
-             th:text="${matchDraft.fieldErrors['closesAt']}">Must be before the match starts.</p>
-          <p class="hint" th:if="${matchDraft?.fieldErrors?.get('closesAt') == null}"
-             th:text="#{match.create.closesAt.hint}">Optional — leave blank to close at kick-off. Must be before the match starts.</p>
+             th:text="${matchDraft.fieldErrors['startTime']}">This starting time is not offered.</p>
+          <p class="hint" th:if="${matchDraft?.fieldErrors?.get('startTime') == null}"
+             th:text="${kickOffHint}">Kick-offs: whole and half hours between 10:00 and 22:00</p>
         </div>
       </div>
       <div class="field">

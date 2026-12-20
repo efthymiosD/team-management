@@ -31,8 +31,8 @@ class MatchEntity {
     @Column(name = "voting_closes_at", nullable = false)
     private Instant votingClosesAt;
 
-    @Column(name = "deadline_override")
-    private Instant deadlineOverride;
+    @Column(name = "closes_preset", nullable = false)
+    private String closesPreset;
 
     @Column(name = "required_team_size", nullable = false)
     private Integer requiredTeamSize;
@@ -58,7 +58,7 @@ class MatchEntity {
         this.label = data.label();
         this.startsAt = data.startsAt();
         this.votingClosesAt = data.votingClosesAt();
-        this.deadlineOverride = data.deadlineOverride();
+        this.closesPreset = data.closesPreset();
         this.requiredTeamSize = data.requiredTeamSize();
         this.confirmedAt = data.confirmedAt();
         this.confirmationSource = data.confirmationSource();
@@ -71,7 +71,7 @@ class MatchEntity {
         this.label = data.label();
         this.startsAt = data.startsAt();
         this.votingClosesAt = data.votingClosesAt();
-        this.deadlineOverride = data.deadlineOverride();
+        this.closesPreset = data.closesPreset();
         this.requiredTeamSize = data.requiredTeamSize();
         this.confirmedAt = data.confirmedAt();
         this.confirmationSource = data.confirmationSource();
@@ -85,7 +85,7 @@ class MatchEntity {
                 .label(label)
                 .startsAt(startsAt)
                 .votingClosesAt(votingClosesAt)
-                .deadlineOverride(deadlineOverride)
+                .closesPreset(closesPreset)
                 .requiredTeamSize(requiredTeamSize)
                 .confirmedAt(confirmedAt)
                 .confirmationSource(confirmationSource)

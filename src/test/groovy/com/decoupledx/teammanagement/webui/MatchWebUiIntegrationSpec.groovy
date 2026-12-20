@@ -73,6 +73,15 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .andReturn().response.contentAsString).get("id").textValue()
     }
 
+    /** Simulates the clock advancing past kick-off (REQ-21: past matches can
+     *  only exist by creating future + shifting — the domain rejects the past). */
+    void shiftToPast(String matchId) {
+        jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-30T18:00:00Z"), ZoneOffset.UTC),
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-30T17:00:00Z"), ZoneOffset.UTC),
+                UUID.fromString(matchId))
+    }
+
     String myProfileIdOf(String account, String teamId) {
         def body = mvc.perform(get("/api/teams/" + teamId).with(JwtSupport.account(account)))
                 .andExpect(status().isOk())
@@ -147,10 +156,11 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         seedBallot(confirmedId, myProfileIdOf("member-1", teamId))
         seedConfirmation(confirmedId)
         def closedId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","closesAt":"2026-08-31T09:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-01T16:00:00Z","requiredTeamSize":10,"closesPreset":"TWENTY_FOUR_HOURS"}')
         def startedId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-08-30T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}')
         seedBallot(startedId, myProfileIdOf("member-1", teamId))
+        shiftToPast(startedId)
 
         expect: "all four pill states on one page"
         def page = matchesPage("member-1", teamId)
@@ -183,26 +193,33 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         formPage.contains('name="requiredTeamSize" value="15" disabled')
         formPage.contains('name="requiredTeamSize" value="18" disabled')
         formPage.contains("Coming later")
+        and: "the ENFORCED kick-off entry (BV-037): date + the exact configured slot select"
+        formPage.contains('data-venue-zone="Europe/Warsaw"')
+        formPage.contains('name="startTime"')
+        formPage.contains('<option value="10:00">')
+        formPage.contains('<option value="21:30">')
+        formPage.contains("Kick-offs: whole and half hours between 10:00 and 21:30")
 
-        when: "a valid no-JS submit (offset-less datetime → UTC interpretation)"
+        when: "a valid no-JS submit (offset-less values → venue-zone interpretation)"
         mvc.perform(post("/teams/" + teamId + "/matches")
                 .with(JwtSupport.account("admin-1")).with(csrf())
-                .param("startsAt", "2026-09-05T18:00")
+                .param("startDate", "2026-09-05")
+                .param("startTime", "18:00")
                 .param("label", "Friday game")
                 .param("requiredTeamSize", "10"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("message", "Match created."))
-        then: "the no-JS value was interpreted as UTC: close == start == 18:00Z"
+        then: "the no-JS value was interpreted in the VENUE zone: 18:00 Warsaw = 16:00Z"
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 1
         jdbc.queryForObject("SELECT voting_closes_at FROM matches", OffsetDateTime.class)
-                .toInstant().toString() == "2026-09-05T18:00:00Z"
-        jdbc.queryForObject("SELECT deadline_override IS NULL FROM matches", Boolean.class)
+                .toInstant().toString() == "2026-09-05T16:00:00Z"
+        jdbc.queryForObject("SELECT closes_preset = 'KICKOFF' FROM matches", Boolean.class)
 
-        when: "an invalid submit: no size AND closes after start AND an over-long label"
+        when: "an invalid submit: no size AND an over-long label"
         def failedPost = mvc.perform(post("/teams/" + teamId + "/matches")
                 .with(JwtSupport.account("admin-1")).with(csrf())
-                .param("startsAt", "2026-09-20T18:00")
-                .param("closesAt", "2026-09-21T09:00")
+                .param("startDate", "2026-09-20")
+                .param("startTime", "18:00")
                 .param("label", "x".repeat(61)))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("error", "The match could not be created."))
@@ -213,10 +230,8 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(status().isOk())
                 .andReturn().response.contentAsString
         then: "the FULL typed draft re-renders with the per-field hints"
-        draftPage.contains('value="2026-09-20T18:00"')
-        draftPage.contains('value="2026-09-21T09:00"')
+        draftPage.contains('value="2026-09-20"')
         draftPage.contains("Choose a required team size.")
-        draftPage.contains("Must be before the match starts")
         draftPage.contains("The label may be at most 60 characters.")
         and: "no match row was created by the failed submit"
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 1
@@ -224,7 +239,8 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         when: "an out-of-set size arrives via a direct param"
         def sizePost = mvc.perform(post("/teams/" + teamId + "/matches")
                 .with(JwtSupport.account("admin-1")).with(csrf())
-                .param("startsAt", "2026-09-20T18:00")
+                .param("startDate", "2026-09-20")
+                .param("startTime", "18:00")
                 .param("label", "Boxing day friendly")
                 .param("requiredTeamSize", "11"))
                 .andExpect(status().is3xxRedirection())
@@ -325,10 +341,11 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-08-30T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}')
         5.times {
             seedBallot(matchId, registerMember("admin-1", teamId, "Player " + it))
         }
+        shiftToPast(matchId)
         and: "a member read finalizes the match first"
         mvc.perform(get("/api/teams/" + teamId + "/matches/" + matchId)
                 .with(JwtSupport.account("member-1")))
@@ -372,14 +389,15 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
     }
 
-    def "kick-off granularity: whole or half hours only (webui input bound)"() {
+    def "a stale or injected non-offered slot is honestly rejected (BV-037, webui input bound)"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
-        when: "a quarter-past kick-off"
+        when: "a startTime the select never offered (e.g. quarter past — direct param)"
         def rejected = mvc.perform(post("/teams/" + teamId + "/matches")
                 .with(JwtSupport.account("admin-1")).with(csrf())
-                .param("startsAt", "2026-09-05T18:15")
+                .param("startDate", "2026-09-05")
+                .param("startTime", "18:15")
                 .param("label", "Friday game")
                 .param("requiredTeamSize", "10"))
                 .andExpect(status().is3xxRedirection())
@@ -389,28 +407,54 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .session((MockHttpSession) rejected.getRequest().getSession()))
                 .andExpect(status().isOk())
                 .andReturn().response.contentAsString
-        then: "the granularity hint renders with the typed draft, nothing created"
-        page.contains("Kick-off must be on the hour or half past the hour.")
-        page.contains('value="2026-09-05T18:15"')
+        then: "the defensive hint renders, the date re-fills, the select shows the placeholder"
+        page.contains("This starting time is not offered — pick one of the listed slots.")
+        page.contains('value="2026-09-05"')
         page.contains('value="Friday game"')
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
 
-        when: "a half-past kick-off is accepted"
+        when: "a valid offered slot (half past) is accepted"
         mvc.perform(post("/teams/" + teamId + "/matches")
                 .with(JwtSupport.account("admin-1")).with(csrf())
-                .param("startsAt", "2026-09-05T18:30")
+                .param("startDate", "2026-09-05")
+                .param("startTime", "18:30")
                 .param("requiredTeamSize", "10"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("message", "Match created."))
-        then: "created and interpreted as UTC"
+        then: "created and interpreted in the venue zone (18:30 Warsaw = 16:30Z)"
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 1
         jdbc.queryForObject("SELECT voting_closes_at FROM matches", OffsetDateTime.class)
-                .toInstant().toString() == "2026-09-05T18:30:00Z"
+                .toInstant().toString() == "2026-09-05T16:30:00Z"
+    }
+
+    def "an injected off-grid instant is rejected authoritatively with its field hint (BV-037)"() {
+        // The slot select makes off-grid/outside-window browser-impossible;
+        // a direct startsAtInstant injection still meets the DOMAIN's
+        // authoritative venue-zone revalidation (D17).
+        given:
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+
+        when: "an injected off-grid instant (18:15 CEST)"
+        def rejected = mvc.perform(post("/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("admin-1")).with(csrf())
+                .param("startsAtInstant", "2026-09-05T18:15:00+02:00")
+                .param("requiredTeamSize", "10"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn()
+        def page = mvc.perform(get("/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("admin-1"))
+                .session((MockHttpSession) rejected.getRequest().getSession()))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "the generic flash AND the honest field hint; the select re-renders the placeholder"
+        page.contains("Kick-off must be on the whole or half hour")
+        page.contains('selected="selected">— select —</option>')
+        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
     }
 
     def "an offset-bearing kick-off (what the JS posts) creates the exact UTC instant"() {
         // MockMvc cannot execute JS — this is the SERVER half of the design's
-        // hidden-offset-field contract: the JS converts the wall-clock pick
+        // hidden-offset-field contract: the JS converts the venue-zone pick
         // to e.g. "2026-09-05T20:00:00+02:00"; the client-side conversion
         // itself is verified by owner manual QA only.
         given:
@@ -419,7 +463,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         when: "the JS-shaped submit lands (20:00+02:00 = 18:00Z)"
         mvc.perform(post("/teams/" + teamId + "/matches")
                 .with(JwtSupport.account("admin-1")).with(csrf())
-                .param("startsAt", "2026-09-05T20:00:00+02:00")
+                .param("startsAtInstant", "2026-09-05T20:00:00+02:00")
                 .param("requiredTeamSize", "10"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("message", "Match created."))
@@ -430,6 +474,41 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         and: "the default close rides the same resolved instant (18:00Z)"
         jdbc.queryForObject("SELECT voting_closes_at FROM matches", OffsetDateTime.class)
                 .toInstant().toString() == "2026-09-05T18:00:00Z"
+    }
+
+    def "all rendered times are venue-zone local text with canonical UTC attributes (BV-038)"() {
+        given: "a summer (17:00 CEST) and a winter (17:00 CET) kick-off at the same wall clock"
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+        addMember("admin-1", "member-1", teamId)
+        createdMatchId("admin-1", teamId,
+                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10}')
+        createdMatchId("admin-1", teamId,
+                '{"startsAt":"2026-12-05T16:00:00Z","requiredTeamSize":10}')
+        and: "a kicked-off match whose votedAt chip renders too (ballot at 12:00 CEST)"
+        def pastId = createdMatchId("admin-1", teamId,
+                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}')
+        jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) VALUES (?, ?, ?)",
+                UUID.fromString(pastId), UUID.fromString(myProfileIdOf("member-1", teamId)),
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-29T10:00:00Z"), ZoneOffset.UTC))
+        shiftToPast(pastId)
+        mvc.perform(get("/api/teams/" + teamId + "/matches/" + pastId)
+                .with(JwtSupport.account("member-1")))
+                .andExpect(status().isOk())
+
+        expect: "both matches display the SAME venue-zone wall clock — 17:00 — under DST"
+        def page = matchesPage("member-1", teamId)
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        page.contains('<time datetime="2026-09-05T15:00:00Z">Sat 5 Sep 2026, 17:00</time>')
+        page.contains('<time datetime="2026-12-05T16:00:00Z">Sat 5 Dec 2026, 17:00</time>')
+        and: "no UTC suffix anywhere (owner design amendment)"
+        !page.contains("UTC")
+        and: "the frozen chip's votedAt renders in the venue zone (12:00 CEST → 29 Aug)"
+        page.contains("voted 29 Aug")
+        and: "the kicked-off card's time is the venue-zone wall clock (20:00 CEST)"
+        page.contains('<time datetime="2026-08-30T18:00:00Z">Sun 30 Aug 2026, 20:00</time>')
+        and: "the frozen roster note renders for the kicked-off card"
+        page.contains("Roster frozen at kick-off.")
     }
 
     // --- fixtures ----------------------------------------------------------

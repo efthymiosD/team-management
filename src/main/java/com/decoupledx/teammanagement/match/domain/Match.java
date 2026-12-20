@@ -28,7 +28,7 @@ class Match {
     private String label;
     private Instant startsAt;
     private Instant votingClosesAt;
-    private Instant deadlineOverride;
+    private MatchClosePreset closesPreset;
     private MatchTeamSize requiredTeamSize;
     private Instant confirmedAt;
     private MatchConfirmationSource confirmationSource;
@@ -37,7 +37,7 @@ class Match {
     private Instant lockedAt;
 
     private Match(UUID id, UUID teamId, String label, Instant startsAt, Instant votingClosesAt,
-            Instant deadlineOverride, MatchTeamSize requiredTeamSize, Instant confirmedAt,
+            MatchClosePreset closesPreset, MatchTeamSize requiredTeamSize, Instant confirmedAt,
             MatchConfirmationSource confirmationSource, UUID createdBy, Instant createdAt,
             Instant lockedAt) {
         this.id = id;
@@ -45,7 +45,7 @@ class Match {
         this.label = label;
         this.startsAt = startsAt;
         this.votingClosesAt = votingClosesAt;
-        this.deadlineOverride = deadlineOverride;
+        this.closesPreset = closesPreset;
         this.requiredTeamSize = requiredTeamSize;
         this.confirmedAt = confirmedAt;
         this.confirmationSource = confirmationSource;
@@ -54,19 +54,24 @@ class Match {
         this.lockedAt = lockedAt;
     }
 
-    static Match create(UUID teamId, Instant startsAt, Instant closesAt, String label,
+    static Match create(UUID teamId, Instant startsAt, MatchClosePreset closesPreset, String label,
             int requiredTeamSize, UUID createdBy, Instant now) {
         Objects.requireNonNull(teamId, "team id must not be null");
         Objects.requireNonNull(startsAt, "match start must not be null");
         Objects.requireNonNull(createdBy, "creating profile must not be null");
+        // REQ-21: strict future — startsAt ≤ now rejects (an exactly-now
+        // kick-off is de facto unselectable).
+        if (!startsAt.isAfter(now)) {
+            throw new BusinessException(ErrorCode.MATCH_KICKOFF_IN_PAST);
+        }
         return new Match(UUID.randomUUID(), teamId, normalizeLabel(label), startsAt,
-                resolveDeadline(startsAt, closesAt), closesAt, MatchTeamSize.of(requiredTeamSize),
-                null, null, createdBy, now, null);
+                closesPreset.resolveClose(startsAt), closesPreset,
+                MatchTeamSize.of(requiredTeamSize), null, null, createdBy, now, null);
     }
 
     static Match from(MatchDataValue data) {
         return new Match(data.id(), data.teamId(), data.label(), data.startsAt(),
-                data.votingClosesAt(), data.deadlineOverride(),
+                data.votingClosesAt(), MatchClosePreset.valueOf(data.closesPreset()),
                 MatchTeamSize.of(data.requiredTeamSize()), data.confirmedAt(),
                 data.confirmationSource() == null ? null
                         : MatchConfirmationSource.valueOf(data.confirmationSource()),
@@ -96,7 +101,7 @@ class Match {
                 .label(label)
                 .startsAt(startsAt)
                 .votingClosesAt(votingClosesAt)
-                .deadlineOverride(deadlineOverride)
+                .closesPreset(closesPreset.name())
                 .requiredTeamSize(requiredTeamSize.players())
                 .confirmedAt(confirmedAt)
                 .confirmationSource(confirmationSource != null ? confirmationSource.name() : null)
@@ -104,21 +109,6 @@ class Match {
                 .createdAt(createdAt)
                 .lockedAt(lockedAt)
                 .build();
-    }
-
-    /**
-     * The D12 deadline rule: {@code voting_closes_at = closesAt ?: starts_at};
-     * a close after the start is a business rejection, a close equal to the
-     * start is the default case (DRV-6) and still audits the admin's choice.
-     */
-    private static Instant resolveDeadline(Instant startsAt, Instant closesAt) {
-        if (closesAt == null) {
-            return startsAt;
-        }
-        if (closesAt.isAfter(startsAt)) {
-            throw new BusinessException(ErrorCode.MATCH_DEADLINE_INVALID);
-        }
-        return closesAt;
     }
 
     private static String normalizeLabel(String label) {

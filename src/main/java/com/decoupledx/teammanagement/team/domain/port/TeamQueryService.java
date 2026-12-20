@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.team.domain.port;
 
+import com.decoupledx.teammanagement.team.adapter.api.TeamDirectoryInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamWithMembersInfo;
@@ -15,6 +16,13 @@ import java.util.UUID;
 public interface TeamQueryService {
 
     TeamWithMembersInfo get(UUID teamId);
+
+    /**
+     * The acting viewer's CURRENT teams with attribution + admin flags — ONE
+     * membership-join query, removed teams excluded by construction; no
+     * gating throws per team.
+     */
+    List<TeamDirectoryInfo> myTeamsDirectory();
 
     /**
      * The join page's identity hero (name + logo, no roster): readable by

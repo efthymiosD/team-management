@@ -121,6 +121,15 @@ class MatchConfirmationIntegrationSpec extends PostgresIntegrationSpec {
                 UUID.fromString(matchId))
     }
 
+    /** Simulates the clock advancing past kick-off (REQ-21: past matches can
+     *  only exist by creating future + shifting — the domain rejects the past). */
+    void shiftToPast(String matchId) {
+        jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-30T18:00:00Z"), ZoneOffset.UTC),
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-30T17:00:00Z"), ZoneOffset.UTC),
+                UUID.fromString(matchId))
+    }
+
     // --- scenarios ---------------------------------------------------------
 
     def "the size-th opt-in confirms at the inclusive boundary; further opt-ins are rejected (BV-020)"() {
@@ -235,7 +244,8 @@ class MatchConfirmationIntegrationSpec extends PostgresIntegrationSpec {
         given: "a match whose kick-off is in the past (fixed clock)"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-08-30T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}')
+        shiftToPast(matchId)
 
         expect:
         confirm("admin-1", teamId, matchId)

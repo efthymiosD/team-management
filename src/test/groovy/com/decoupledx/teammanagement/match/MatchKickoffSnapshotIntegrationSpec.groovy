@@ -175,8 +175,9 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-08-30T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}')
         seedOptIns("admin-1", teamId, matchId, 2)
+        shiftPastKickOff(matchId)
 
         expect: "the list is the FIRST post-kickoff access — it finalizes"
         def list = json.readTree(mvc.perform(get("/api/teams/" + teamId + "/matches")
@@ -242,8 +243,9 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
         given: "a finalized match with one seeded participant"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-08-30T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}')
         def profileId = seedOptIns("admin-1", teamId, matchId, 1)[0]
+        shiftPastKickOff(matchId)
         matchDetail("admin-1", teamId, matchId)
 
         when: "the profile is renamed AFTER the lock"

@@ -3,8 +3,10 @@ package com.decoupledx.teammanagement.match.domain;
 import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
+import com.decoupledx.teammanagement.team.adapter.api.TeamDirectoryInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamWithMembersInfo;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 
@@ -32,6 +34,14 @@ class MatchPermissionsService {
     /** Member gate for match reads; returns the acting profile id. */
     UUID requireMatchMember(UUID teamId) {
         return mine(teams.team(teamId)).profileId();
+    }
+
+    /**
+     * The acting viewer's current teams with attribution + admin flags — ONE
+     * batched query (plan-v5 D-P01 rev, the sanctioned me-variant edge).
+     */
+    List<TeamDirectoryInfo> myTeamsDirectory() {
+        return teams.myTeamsDirectory();
     }
 
     private TeamMemberInfo mine(TeamWithMembersInfo team) {

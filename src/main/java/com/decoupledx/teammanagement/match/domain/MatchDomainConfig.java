@@ -1,6 +1,7 @@
 package com.decoupledx.teammanagement.match.domain;
 
 import com.decoupledx.common.transaction.TransactionRunner;
+import com.decoupledx.teammanagement.match.adapter.config.MatchVenueProperties;
 import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotRepository;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
@@ -9,15 +10,24 @@ import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
 import com.decoupledx.teammanagement.match.domain.port.MatchRepository;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import java.time.Clock;
+import java.time.ZoneId;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
  * Domain-internal wiring; nothing here is visible to other modules (ADR-0001
- * rule 3: the only framework annotation inside the domain package).
+ * rule 3: the only framework annotation inside the domain package). The
+ * venue properties bind here and feed the framework-free KickOffSlotRules.
  */
 @Configuration
+@EnableConfigurationProperties(MatchVenueProperties.class)
 class MatchDomainConfig {
+
+    @Bean
+    KickOffSlotRules kickOffSlotRules(MatchVenueProperties venue) {
+        return new KickOffSlotRules(ZoneId.of(venue.timezone()), venue.opensAt(), venue.closesAt());
+    }
 
     @Bean
     MatchPermissionsService matchPermissions(TeamApi teams) {
@@ -31,15 +41,17 @@ class MatchDomainConfig {
 
     @Bean
     MatchCreationService matchCreationService(MatchPermissionsService permissions,
-            MatchRepository matches, MatchViewsService views, Clock clock, TransactionRunner tx) {
-        return new MatchCreationServiceImpl(permissions, matches, views, clock, tx);
+            MatchRepository matches, MatchViewsService views, Clock clock, TransactionRunner tx,
+            KickOffSlotRules kickOffSlots) {
+        return new MatchCreationServiceImpl(permissions, matches, views, clock, tx, kickOffSlots);
     }
 
     @Bean
     MatchQueryService matchQueryService(MatchPermissionsService permissions,
             MatchRepository matches, MatchBallotRepository ballots, MatchViewsService views,
-            Clock clock) {
-        return new MatchQueryServiceImpl(permissions, matches, ballots, views, clock);
+            Clock clock, KickOffSlotRules kickOffSlots) {
+        return new MatchQueryServiceImpl(permissions, matches, ballots, views, clock,
+                kickOffSlots);
     }
 
     @Bean

@@ -28,6 +28,9 @@ public interface MatchRepository {
     /** The team's matches, closest kick-off first. */
     List<MatchDataValue> findByTeam(UUID teamId);
 
+    /** The given teams' matches, closest kick-off first (batched — no N+1). */
+    List<MatchDataValue> findByTeams(Collection<UUID> teamIds);
+
     /**
      * Guarded de-confirm (D7/D-P05): nulls the confirmation columns iff they
      * are set — runs in the SAME tx as the retraction that de-confirms.
