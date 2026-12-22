@@ -323,7 +323,7 @@ a:hover { text-underline-offset: 2px; }
 .btn-primary:active { background: var(--accent-active); }
 
 /* Secondary actions are COLORED (accent-tinted, theme-following) — a colored
-   button signals the action is eligible (owner feedback 2026-11-15). Only
+   button signals the action is eligible. Only
    genuinely unavailable actions are grayed out AND disabled. */
 .btn-ghost {
   background: var(--accent-soft);
@@ -333,7 +333,7 @@ a:hover { text-underline-offset: 2px; }
 
 .btn-ghost:hover { background: var(--accent-soft); border-color: var(--accent-hover); }
 
-/* Destructive-but-POSSIBLE = filled red (owner feedback 2026-11-15). Grayed
+/* Destructive-but-POSSIBLE = filled red. Grayed
    out only when disabled — the [disabled] rules below take over. */
 .btn-danger {
   background: var(--danger-solid);
@@ -537,11 +537,10 @@ a:hover { text-underline-offset: 2px; }
 }
 
 /* ======================================================================
-   Slice 3.5 review redesign (approved mockups §1–§6):
-   identity header, players GRID with fixed-size photos, member-profile
+   Identity header, players GRID with fixed-size photos, member-profile
    view, invite link with copy state, full profile form with the
    nationality combo, and the join hero.
-   Size spec (approved §8): single 64em breakpoint.
+   Size spec: single 64em breakpoint.
    ====================================================================== */
 
 /* ---------- team identity header ---------- */
@@ -624,7 +623,7 @@ a:hover { text-underline-offset: 2px; }
   outline-offset: 1px;
 }
 
-/* Fixed-size photos (approved §1/§8): 72px mobile, 96px ≥64em. */
+/* Fixed-size photos: 72px mobile, 96px ≥64em. */
 .member-photo {
   flex: none;
   width: 72px;
@@ -695,7 +694,7 @@ a:hover { text-underline-offset: 2px; }
 
 .admin-note { font-size: 0.85rem; margin: 0.95rem 0 0; }
 
-/* ---------- invite link (mockup §4) ---------- */
+/* ---------- invite link ---------- */
 
 .invite-row {
   display: flex;
@@ -740,7 +739,7 @@ a:hover { text-underline-offset: 2px; }
   font-weight: 500;
 }
 
-/* ---------- member + profile headers (mockups §2, §6) ---------- */
+/* ---------- member + profile headers ---------- */
 
 .profile-head {
   display: flex;
@@ -788,7 +787,7 @@ a:hover { text-underline-offset: 2px; }
 .detail-list dt { color: var(--muted); font-size: 0.85rem; font-weight: 600; }
 .detail-list dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
 
-/* ---------- profile form (mockup §6) ---------- */
+/* ---------- profile form ---------- */
 
 .field {
   display: flex;
@@ -862,7 +861,7 @@ a:hover { text-underline-offset: 2px; }
 
 .combo-input:focus { outline: none; }
 
-/* ---------- join hero (mockup §5) ---------- */
+/* ---------- join hero ---------- */
 
 .join-hero {
   text-align: center;
@@ -896,7 +895,7 @@ a:hover { text-underline-offset: 2px; }
 .btn-lg { padding: 0.7rem 1.4rem; font-size: 1rem; border-radius: 0.55rem; }
 .btn-block { width: 100%; }
 
-/* ---------- approved size spec (§8): single ≥64em step ---------- */
+/* ---------- size spec: single ≥64em step ---------- */
 
 @media (min-width: 64em) {
   .team-logo { width: 80px; height: 80px; font-size: 1.7rem; }
@@ -909,7 +908,7 @@ a:hover { text-underline-offset: 2px; }
 }
 
 /* ======================================================================
-   Manual theme switch (approved mockup §11). The data-theme attribute is
+   Manual theme switch. The data-theme attribute is
    set SERVER-SIDE from the theme cookie, so the explicit choice always
    wins over prefers-color-scheme; these attribute rules live at the END of
    the file to win the same-specificity cascade against the media query
@@ -1022,11 +1021,11 @@ a:hover { text-underline-offset: 2px; }
   .ts-opt { flex: 1 1 0; }
 }
 
-/* ---------- birthday cake badge + phone link (owner feedback 2026-11-15) -- */
+/* ---------- birthday cake badge + phone link ------------------------------ */
 
 .member-card { position: relative; }
 
-/* The cake sits on TOP of the card's LEFT edge (§13.1: the pending clock
+/* The cake sits on TOP of the card's LEFT edge (the pending clock
    owns the top-right). */
 
 .phone-link {
@@ -1038,7 +1037,7 @@ a:hover { text-underline-offset: 2px; }
 
 .phone-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-/* ---------- rename form (owner feedback 2026-11-15) ---------------------- */
+/* ---------- rename form --------------------------------------------------- */
 
 .rename-form {
   display: flex;
@@ -1050,7 +1049,7 @@ a:hover { text-underline-offset: 2px; }
 
 .rename-form .input { flex: 1 1 14rem; min-width: 0; }
 
-/* ---------- §12 claim / invalid-link pages (approved mockups) ------------- */
+/* ---------- claim / invalid-link pages ------------------------------------ */
 
 .empty-state {
   text-align: center;
@@ -1063,7 +1062,7 @@ a:hover { text-underline-offset: 2px; }
 
 .ct-sub { max-width: 36ch; margin: 0.15rem 0 1.25rem; }
 
-/* ---------- §12.1 invite + add-member (approved mockups) ------------------ */
+/* ---------- invite + add-member ------------------------------------------- */
 
 .invite-list { list-style: none; margin: 0.75rem 0; padding: 0; }
 .invite-list li {
@@ -1084,7 +1083,7 @@ a:hover { text-underline-offset: 2px; }
 
 .ct-caption { color: var(--crest-text); font-weight: 600; font-size: 0.92rem; margin: 0.4rem 0 0.8rem; }
 
-/* ---------- §13 pending-member badges + per-member claim links ------------ */
+/* ---------- pending-member badges + per-member claim links ---------------- */
 
 .member-card { position: relative; }
 
@@ -1170,7 +1169,7 @@ a:hover { text-underline-offset: 2px; }
 
 .pm-claimrow .hint { margin: 0; }
 
-/* The cake moves to the TOP-LEFT (§13.1: the pending clock owns top-right). */
+/* The cake moves to the TOP-LEFT (the pending clock owns top-right). */
 .cake-badge {
   position: absolute;
   top: -0.55rem;
@@ -1183,7 +1182,7 @@ a:hover { text-underline-offset: 2px; }
 }
 
 /* --------------------------------------------------------------------------
-   Matches page (approved mockups §1–§7, mockups-v2): card list, status pills,
+   Matches page: card list, status pills,
    vote affordances, participant chips, admin controls. Token-based only —
    they adapt to the [data-theme] overrides above without their own overrides.
    -------------------------------------------------------------------------- */
@@ -1300,7 +1299,7 @@ a:hover { text-underline-offset: 2px; }
   gap: 0.4rem;
 }
 
-/* The participant chips reuse .pm-chip (§5 frozen chips): the name carries
+/* The participant chips reuse .pm-chip (frozen chips): the name carries
    the normal text color, the voted-on caption stays muted. */
 .participants .pm-chip .who { color: var(--text); }
 .participants .pm-chip .when { font-size: 0.72rem; }
@@ -1426,7 +1425,7 @@ a:hover { text-underline-offset: 2px; }
   white-space: nowrap;
 }
 
-/* The tournament sizes are UNAVAILABLE (owner decision): house disabled style
+/* The tournament sizes are UNAVAILABLE: house disabled style
    with a pointer-only tooltip; the badge + aria-disabled + the
    visually-hidden line are the no-hover fallback. */
 .size-opt.is-disabled {
@@ -1466,7 +1465,7 @@ a:hover { text-underline-offset: 2px; }
 }
 
 /* --------------------------------------------------------------------------
-   Matches aggregate (plan-v5, approved Alternative C): top-bar nav links,
+   Matches aggregate: top-bar nav links,
    filter chips, hero card, compact rows, summary strip, segmented preset
    control. Token-based only — they adapt to the [data-theme] overrides above.
    -------------------------------------------------------------------------- */
@@ -1684,7 +1683,7 @@ a:hover { text-underline-offset: 2px; }
   flex-wrap: wrap;
 }
 
-/* The duration-preset segmented radiogroup (plan-v5 D6): one tabbable radio
+/* The duration-preset segmented radiogroup: one tabbable radio
    per option, arrow-key navigation for free; checked = filled. */
 .seg {
   display: inline-flex;

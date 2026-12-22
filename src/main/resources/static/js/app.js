@@ -1,11 +1,11 @@
 /**
- * Progressive enhancements only (approved decision 6) — the app works
+ * Progressive enhancements only — the app works
  * without this file; all state remains server-rendered.
  */
 (function () {
   "use strict";
 
-  // Invite link: copy to clipboard + Web Share (mockup §4).
+  // Invite link: copy to clipboard + Web Share.
   document.querySelectorAll(".js-copy-link").forEach(function (button) {
     button.addEventListener("click", function () {
       var link = document.querySelector("." + button.dataset.copyTarget);
@@ -65,7 +65,7 @@
     update();
   });
 
-  // Manual theme switch (mockup §11): swap the data-theme attribute + cookie
+  // Manual theme switch: swap the data-theme attribute + cookie
   // in place — no reload. Without JS each segment is a plain form POST.
   document.querySelectorAll(".ts-opt").forEach(function (segment) {
     segment.addEventListener("click", function (event) {
@@ -88,11 +88,11 @@
     });
   });
 
-  // Matches form (plan-v5 §4): the enforced day+slot entry needs NO hidden
+  // Matches form: the enforced day+slot entry needs NO hidden
   // instant — the server resolves the kick-off from startDate+startTime and
   // re-validates authoritatively. Progressive JS adds two enhancements:
   // (1) the slot list refetches when the picked day (or team) changes, via
-  // the member-gated REQ-22 endpoint; (2) the close-preset preview computes
+  // the member-gated slots endpoint; (2) the close-preset preview computes
   // the resolved close from the venue-zone start (cosmetic only — the
   // server's flash restates it).
   function venueOffsetSuffix(dateString, zone) {
@@ -222,8 +222,8 @@
     }
   });
 
-  // Truthful UTC server render, progressive local rewrite (carried from the
-  // approved mockups): the text becomes browser-local, the datetime
+  // Truthful UTC server render, progressive local rewrite: the text becomes
+  // browser-local, the datetime
   // attribute stays canonical, the original UTC text moves into the title.
   var timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   document.querySelectorAll("time[datetime]").forEach(function (time) {

@@ -12,9 +12,9 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 
 /**
- * The state machine's shared mutation plumbing (D-P02 — evaluated in one
- * place): the locking read (the serialization point), the DRV-6 kick-off
- * precedence gate, the live opt-in count and the post-mutation view facts.
+ * The state machine's shared mutation plumbing (evaluated in one place):
+ * the locking read (the serialization point), the kick-off precedence
+ * gate, the live opt-in count and the post-mutation view facts.
  */
 @RequiredArgsConstructor
 class MatchMutations {
@@ -32,7 +32,7 @@ class MatchMutations {
         return match;
     }
 
-    /** DRV-6: every ballot/confirm/size mutation reports kick-off first. */
+    /** Every ballot/confirm/size mutation reports kick-off first. */
     static void requireBeforeKickOff(MatchDataValue match, Instant now) {
         if (!now.isBefore(match.startsAt())) {
             throw new BusinessException(ErrorCode.MATCH_KICKED_OFF);

@@ -104,9 +104,9 @@ class ProfileClaimServiceImpl implements ProfileClaimService {
                 throw new BusinessException(ErrorCode.PROFILE_ALREADY_CLAIMED);
             }
             if (existing != null) {
-                // Owner decision 2026-11-15 (claim of a pending member by an
-                // account that ALREADY has a profile): the player's own
-                // profile wins — memberships re-point, placeholder deleted.
+                // Claim of a pending member by an account that ALREADY has
+                // a profile: the player's own profile wins — memberships
+                // re-point, placeholder deleted.
                 return views.profileInfo(mergeIntoExisting(claimable, existing));
             }
             PlayerProfile claimed = PlayerProfile.from(claimable);

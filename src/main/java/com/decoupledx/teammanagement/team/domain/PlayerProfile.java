@@ -42,6 +42,7 @@ class PlayerProfile {
     private String phone;
     private LocalDate birthDate;
     private String nationality;
+    private PreferredPosition preferredPosition;
     private String photoPath;
 
     @Setter
@@ -55,13 +56,15 @@ class PlayerProfile {
     private long version;
 
     private PlayerProfile(UUID id, String fullName, String phone, LocalDate birthDate,
-            String nationality, String photoPath, UUID accountId, String claimTokenHash,
-            Instant createdAt, Instant updatedAt, long version) {
+            String nationality, PreferredPosition preferredPosition, String photoPath,
+            UUID accountId, String claimTokenHash, Instant createdAt, Instant updatedAt,
+            long version) {
         this.id = id;
         this.fullName = fullName;
         this.phone = phone;
         this.birthDate = birthDate;
         this.nationality = nationality;
+        this.preferredPosition = preferredPosition;
         this.photoPath = photoPath;
         this.accountId = accountId;
         this.claimTokenHash = claimTokenHash;
@@ -72,7 +75,7 @@ class PlayerProfile {
 
     static PlayerProfile forAccount(UUID accountId, String displayName, Instant now) {
         return new PlayerProfile(UUID.randomUUID(),
-                validateName(displayName), null, null, null, null,
+                validateName(displayName), null, null, null, null, null,
                 Objects.requireNonNull(accountId, "account id must not be null"),
                 null, now, now, 0L);
     }
@@ -83,18 +86,25 @@ class PlayerProfile {
      * here (validated when given — the player completes it at claim time);
      * nationality is an optional ISO country code.
      */
+    /**
+     * Admin-managed registration carries the REQUIRED preferred position;
+     * the legacy import path may create position-less players
+     * (they balance in the UNSPECIFIED bucket).
+     */
     static PlayerProfile unclaimed(String fullName, String phone, LocalDate birthDate,
-            String nationality, String claimTokenHash, Instant now) {
+            String nationality, PreferredPosition preferredPosition, String claimTokenHash,
+            Instant now) {
         return new PlayerProfile(UUID.randomUUID(),
                 validateName(fullName), normalizePhone(phone, false), validateBirthDate(birthDate, now),
-                normalizeNationality(nationality),
+                normalizeNationality(nationality), preferredPosition,
                 null, null, Objects.requireNonNull(claimTokenHash, "claim token hash must not be null"),
                 now, now, 0L);
     }
 
     static PlayerProfile from(PlayerProfileDataValue data) {
         return new PlayerProfile(data.id(), data.fullName(), data.phone(), data.birthDate(),
-                data.nationality(), data.photoPath(), data.accountId(), data.claimTokenHash(),
+                data.nationality(), data.preferredPosition(), data.photoPath(),
+                data.accountId(), data.claimTokenHash(),
                 data.createdAt(), data.updatedAt(), data.version());
     }
 
@@ -105,6 +115,7 @@ class PlayerProfile {
                 .phone(phone)
                 .birthDate(birthDate)
                 .nationality(nationality)
+                .preferredPosition(preferredPosition)
                 .photoPath(photoPath)
                 .accountId(accountId)
                 .claimTokenHash(claimTokenHash)
@@ -126,17 +137,22 @@ class PlayerProfile {
     }
 
     /**
-     * Self-service profile edit — the owner's full field set (name included).
+     * Self-service profile edit — the full field set (name included).
      * Phone is REQUIRED and validated (liberal international format);
      * birthday must be a plausible past date; nationality must be an ISO
      * 3166-1 alpha-2 code (blank normalizes to null).
      */
     void updateDetails(String fullName, String phone, LocalDate birthDate, String nationality,
-            Instant now) {
+            PreferredPosition preferredPosition, Instant now) {
         this.fullName = validateName(fullName);
         this.phone = normalizePhone(phone, true);
         this.birthDate = validateBirthDate(birthDate, now);
         this.nationality = normalizeNationality(nationality);
+        // The position is REQUIRED on self-service save.
+        if (preferredPosition == null) {
+            throw new BusinessException(ErrorCode.PROFILE_FIELD_INVALID);
+        }
+        this.preferredPosition = preferredPosition;
         this.updatedAt = now;
     }
 

@@ -25,7 +25,7 @@ public interface PlayerProfileRepository {
      */
     boolean consumeClaimToken(UUID profileId, String tokenHash);
 
-    /** Hard-deletes an unclaimed profile (owner decision: removing a pending
+    /** Hard-deletes an unclaimed profile (removing a pending
      *  member kills the row and with it the invitation). */
     void deleteById(UUID profileId);
 

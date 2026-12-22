@@ -14,7 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 /**
- * Black-box HTTP API integration over real PostgreSQL: the D2 membership
+ * Black-box HTTP API integration over real PostgreSQL: the membership
  * edges during an open vote — eligibility is the CURRENT roster (a member who
  * joins after creation votes immediately) and a removed member cannot change
  * their ballot, which persists (history survives removal).
@@ -86,7 +86,7 @@ class MatchVotingMembershipEdgeSpec extends PostgresIntegrationSpec {
 
     // --- scenarios ---------------------------------------------------------
 
-    def "a member who joins after creation votes immediately (BV-014)"() {
+    def "a member who joins after creation votes immediately"() {
         given: "a match older than the new member's join"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def matchId = createdMatchId("admin-1", teamId,
@@ -101,7 +101,7 @@ class MatchVotingMembershipEdgeSpec extends PostgresIntegrationSpec {
                 .andExpect(jsonPath('$.votingOpen').value(true))
     }
 
-    def "a removed member cannot change their ballot, which persists (BV-013)"() {
+    def "a removed member cannot change their ballot, which persists"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)

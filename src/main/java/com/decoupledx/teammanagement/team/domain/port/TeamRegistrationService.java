@@ -1,6 +1,7 @@
 package com.decoupledx.teammanagement.team.domain.port;
 
 import com.decoupledx.teammanagement.team.adapter.api.PlayerProfileInfo;
+import com.decoupledx.teammanagement.team.domain.PreferredPosition;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -27,5 +28,5 @@ public interface TeamRegistrationService {
     boolean myProfileIsComplete();
 
     PlayerProfileInfo registerPlayer(UUID teamId, String fullName, String phone,
-            LocalDate birthDate, String nationality);
+            LocalDate birthDate, String nationality, PreferredPosition preferredPosition);
 }

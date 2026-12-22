@@ -13,7 +13,7 @@
           th:text="#{match.upcomingCount(${upcomingCount})}">3 upcoming</span>
   </div>
 
-  <!-- Filter chips (aggregate only — plan-v5 D1/D2): plain links, multi-select,
+  <!-- Filter chips (aggregate only): plain links, multi-select,
        no-JS functional; the team-scoped page is filter-locked. -->
   <div class="filter-chips" th:if="${!teamLocked}">
     <a class="chip" th:href="@{/matches}" th:aria-pressed="${!filterActive}"
@@ -25,7 +25,7 @@
         th:text="${chip.name}">Team</span></a>
   </div>
 
-  <!-- Hero card (Alternative C): the earliest kick-off among non-started
+  <!-- Hero card: the earliest kick-off among non-started
        matches — big venue-zone typography, meter (aria-hidden; the count text
        carries meaning), ONE CTA reflecting the state. -->
   <div class="hero-card" style="margin-top:1rem" th:if="${hero != null}">
@@ -70,7 +70,7 @@
     </div>
   </div>
 
-  <!-- Hero absent (Alternative C's degrade): the summary strip + the
+  <!-- Hero absent: the summary strip + the
        nothing-to-vote-on state when teams exist but nothing is upcoming. -->
   <div class="summary-strip"
        th:if="${hero == null and (!#lists.isEmpty(pastRows) or !#lists.isEmpty(upcomingRows))}">
@@ -159,7 +159,7 @@
   <!-- Creation form in a details card (admins only; team picker on the
        aggregate, fixed team on the team-scoped page). The enforced entry:
        day select over the horizon + slot select (today = remaining slots,
-       the same shared computation as the REQ-22 endpoint) + duration-preset
+       the same shared computation as the remaining-slots endpoint) + duration-preset
        radiogroup — the server resolves the instant; no closesAt input. -->
   <section class="card" id="match-form"
            th:if="${teamLocked ? isAdmin : !#lists.isEmpty(adminTeams)}">

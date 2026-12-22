@@ -30,7 +30,7 @@ class MatchAdministrationServiceImpl implements MatchAdministrationService {
             MatchMutations.requireBeforeKickOff(match, now);
             Match aggregate = Match.from(match);
             if (aggregate.getConfirmedAt() != null) {
-                // DRV-4: idempotent — unchanged view, the source is never
+                // Idempotent — unchanged view, the source is never
                 // overwritten (QUORUM stays QUORUM).
                 return mutations.view(match, admin, now);
             }
@@ -49,21 +49,21 @@ class MatchAdministrationServiceImpl implements MatchAdministrationService {
             MatchTeamSize newSize = MatchTeamSize.of(requiredTeamSize);
             int optIns = mutations.optIns(matchId);
             if (optIns > newSize.players()) {
-                // D11 lower bound: honest rejection, the state is untouched.
+                // Lower bound: honest rejection, the state is untouched.
                 throw new BusinessException(ErrorCode.MATCH_TEAM_SIZE_BELOW_OPTINS);
             }
             Match aggregate = Match.from(match);
             aggregate.changeTeamSize(requiredTeamSize);
             if (optIns >= newSize.players()) {
-                // Rule 7 / DRV-7: confirmed iff optIns ≥ newSize — any window
+                // Confirmed iff optIns ≥ newSize — any window
                 // state; an already-confirmed match keeps its columns.
                 if (aggregate.getConfirmedAt() == null) {
                     aggregate.confirm(MatchConfirmationSource.QUORUM, now);
                 }
             } else if (now.isBefore(match.votingClosesAt())
                     && aggregate.getConfirmedAt() != null) {
-                // DRV-5: reopening only while the window is open; a past-close
-                // frozen state is never undone (DRV-2).
+                // Reopening only while the window is open; a past-close
+                // frozen state is never undone.
                 aggregate.deConfirm();
             }
             return mutations.view(matches.save(aggregate.toData()), admin, now);

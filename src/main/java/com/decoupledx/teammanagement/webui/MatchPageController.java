@@ -41,7 +41,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.servlet.support.RequestContextUtils;
 
 /**
- * The matches pages (plan-v5, approved design Alternative C): GET /matches is
+ * The matches pages: GET /matches is
  * the MAIN aggregate across the viewer's current teams (hero = earliest
  * non-started kick-off, compact rows, filter chips, "Show roster"
  * disclosures); /teams/{teamId}/matches renders the SAME template with the
@@ -169,7 +169,7 @@ class MatchPageController {
 
     /** The enforced-entry form facts: the day horizon, and the slot list for
      *  the draft's day (or today — the same remainingSlots computation the
-     *  REQ-22 endpoint serves). */
+     *  REST endpoint serves). */
     private void populateForm(Model model, KickOffSlotInfo slots, ZoneId venueZone,
             HttpServletRequest request) {
         var flashes = RequestContextUtils.getInputFlashMap(request);
@@ -209,7 +209,7 @@ class MatchPageController {
     }
 
     /**
-     * The remaining slots for a date (REQ-22's shared computation) — resolved
+     * The remaining slots for a date (the shared computation) — resolved
      * through ANY of the viewer's teams (the slots are venue-global; the
      * endpoint's gate just needs a team the caller belongs to). A member-less
      * caller never reaches the form.
@@ -230,7 +230,7 @@ class MatchPageController {
     // --- creation -----------------------------------------------------------
 
     /**
-     * ONE creation form persisting the full visible state (owner rule):
+     * ONE creation form persisting the full visible state:
      * EVERYTHING is validated before any call — a failed submit re-renders
      * the TYPED draft with per-field hints, never stored state. The server
      * resolves the kick-off instant from the enforced day+slot entry and the
@@ -334,7 +334,7 @@ class MatchPageController {
     }
 
     /**
-     * The remaining-slot list for the date via the REQ-22 computation — the
+     * The remaining-slot list for the date via the shared computation — the
      * gate needs a team the caller belongs to; a posted non-member team
      * skips the check here and is rejected honestly by the creation gate.
      */
@@ -433,7 +433,7 @@ class MatchPageController {
                             changed.participantCount(), size));
         } catch (BusinessException exception) {
             // State untouched — the row re-renders with the disclosure open,
-            // the rejected radio marked and the honest inline error (design D-D1).
+            // the rejected radio marked and the honest inline error.
             redirect.addFlashAttribute("error", messages.errorMessage(exception));
             redirect.addFlashAttribute("sizeChangeFor", matchId.toString());
             redirect.addFlashAttribute("sizeChangeDraft", size);
@@ -626,8 +626,8 @@ class MatchPageController {
     // --- the page's own JSON surface (session chain) -------------------------
 
     /**
-     * The remaining kick-off slots for the form's auto-refetch (plan-v5
-     * REQ-22): the session-chain counterpart of the JWT REST endpoint — the
+     * The remaining kick-off slots for the form's auto-refetch: the
+     * session-chain counterpart of the JWT REST endpoint — the
      * browser's fetch sends the session cookie, not a Bearer token. The SAME
      * domain check and shared slot computation serve both (no duplicated
      * logic); a bare JSON array of HH:mm strings. The library's
@@ -648,7 +648,7 @@ class MatchPageController {
         }
     }
 
-    /** Venue-zone local text (plan-v4 delta §4 — the "UTC" suffix is superseded). */
+    /** Venue-zone local text (the "UTC" suffix is superseded). */
     private MatchTimeView timeView(Instant instant, ZoneId venueZone) {        String display = DateTimeFormatter
                 .ofPattern("EEE d MMM yyyy, HH:mm")
                 .withLocale(locale())

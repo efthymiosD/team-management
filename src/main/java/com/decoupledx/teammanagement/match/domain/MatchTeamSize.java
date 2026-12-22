@@ -4,9 +4,9 @@ import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 
 /**
- * The predefined side options (owner rule 1): a required team size is one of
+ * The predefined side options: a required team size is one of
  * {10, 12, 15, 18} — never a magic int. The side structure is display-only
- * (D-P12): derived here, never stored.
+ * — derived here, never stored.
  */
 enum MatchTeamSize {
 

@@ -36,7 +36,7 @@ class TeamQueryServiceImpl implements TeamQueryService {
             throw new BusinessException(ErrorCode.TEAM_NOT_FOUND);
         }
         List<TeamMembershipDataValue> members = memberships.findByTeam(teamId);
-        // Membership gate (owner feedback 2026-11-15): team pages are a
+        // Membership gate: team pages are a
         // teammates-only surface — a non-member (including a removed former
         // member) gets the honest 403, never the roster.
         UUID viewerProfileId = permissions.viewerProfileIdOrNull();
@@ -51,7 +51,7 @@ class TeamQueryServiceImpl implements TeamQueryService {
                 .collect(Collectors.toMap(PlayerProfileDataValue::id, Function.identity()));
         boolean viewerAdmin = isAdmin(members, viewerProfileId);
 
-        // only. The birthday is visible to all teammates (owner decision).
+        // only. The birthday is visible to all teammates.
         List<TeamMemberInfo> memberInfos = members.stream()
                 .sorted(Comparator
                         .comparing((TeamMembershipDataValue m) -> TeamMembershipRole.ADMIN.name().equals(m.role()) ? 0 : 1)
@@ -81,7 +81,7 @@ class TeamQueryServiceImpl implements TeamQueryService {
         UUID viewerProfileId = permissions.viewerProfileIdOrNull();
         if (viewerProfileId == null || members.stream()
                 .noneMatch(membership -> membership.profileId().equals(viewerProfileId))) {
-            // Member profiles are a teammates-only surface (owner decision).
+            // Member profiles are a teammates-only surface.
             throw new BusinessException(ErrorCode.NOT_TEAM_MEMBER);
         }
         TeamMembershipDataValue membership = members.stream()
@@ -117,7 +117,7 @@ class TeamQueryServiceImpl implements TeamQueryService {
         if (viewerProfileId == null) {
             return List.of();
         }
-        // ONE membership query + ONE batched team lookup (plan-v5 D-P01 rev):
+        // ONE membership query + ONE batched team lookup:
         // attribution + admin flags for the caller's current teams — removed
         // teams are excluded by construction (hard membership delete).
         List<TeamMembershipDataValue> myMemberships = memberships.findByProfile(viewerProfileId);

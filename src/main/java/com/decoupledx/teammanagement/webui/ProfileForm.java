@@ -7,5 +7,6 @@ package com.decoupledx.teammanagement.webui;
  * rule: player input is always preserved). String fields — rendered straight
  * back into the form inputs.
  */
-record ProfileForm(String fullName, String phone, String birthDate, String nationality) {
+record ProfileForm(String fullName, String phone, String birthDate, String nationality,
+        String preferredPosition) {
 }

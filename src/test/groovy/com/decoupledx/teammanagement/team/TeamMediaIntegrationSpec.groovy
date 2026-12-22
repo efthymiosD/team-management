@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 /**
- * Slice 2 black-box integration (real PostgreSQL): media uploads (team logo
+ * Black-box integration (real PostgreSQL): media uploads (team logo
  * by admins, own player photo) — files stored under app.uploads.dir and
  * SERVED read-only from /uploads/** — plus the claim flow (invite token
  * binds the acting account to an unclaimed player profile; single use; one
@@ -86,7 +86,7 @@ class TeamMediaIntegrationSpec extends PostgresIntegrationSpec {
         mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"fullName":"' + fullName + '"}'))
+                .content('{"fullName":"' + fullName + '","preferredPosition":"GK"}'))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath('$.accountId').value(null))
                 .andExpect(jsonPath('$.claimToken').isNotEmpty())

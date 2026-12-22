@@ -28,11 +28,11 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
- * The team details page (approved mockup §1): team identity header (logo,
- * name, member count, creation date), the players GRID (photo + name +
- * nationality flag; each card links to the member's profile page — mockup
- * §2), per-card admin controls, and the invite section with the FULL
- * absolute join link + copy/share (mockup §4). Consumes the team module API;
+ * The team details page: team identity header (logo, name, member count,
+ * creation date), the players GRID (photo + name + nationality flag; each
+ * card links to the member's profile page), per-card admin controls, and
+ * the invite section with the FULL absolute join link + copy/share.
+ * Consumes the team module API;
  * business errors surface as translated flashes (WebMessages).
  */
 @Controller
@@ -59,14 +59,14 @@ class TeamPageController {
             model.addAttribute("countries", countries);
             model.addAttribute("adminCount",
                     team.members().stream().filter(TeamMemberInfo::admin).count());
-            // Birthday cake (owner feedback): members whose BIRTHDAY is today
+            // Birthday cake: members whose BIRTHDAY is today
             var today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
             var birthdayIds = team.members().stream()
                     .filter(m -> isBirthday(m.birthDate(), today))
                     .map(m -> m.profileId().toString())
                     .collect(Collectors.toSet());
             model.addAttribute("birthdayIds", birthdayIds);
-            // §12.1: the invite card lists the ACTIVE one-time invites (no
+            // The invite card lists the ACTIVE one-time invites (no
             // raw tokens — hash-only storage); the mint flash carries the
             // freshly minted link exactly once.
             if (team.viewerIsAdmin()) {
@@ -92,7 +92,7 @@ class TeamPageController {
     }
 
     /**
-     * Another member's profile page (mockup §2): read-only, reached from the
+     * Another member's profile page: read-only, reached from the
      * grid; contact details appear only if the domain's privacy rule allowed
      * them (team admins, the member themself). Teammates-only — the module
      * rejects outsiders with NOT_TEAM_MEMBER.
@@ -110,7 +110,7 @@ class TeamPageController {
             }
             if (member.birthDate() != null) {
                 // Locale-format HERE (never #temporals on a String: 500s);
-                // the age renders next to the birthday (owner feedback).
+                // the age renders next to the birthday.
                 LocalDate birth = LocalDate.parse(member.birthDate());
                 model.addAttribute("memberBirthDate", formattedDate(member.birthDate()));
                 long age = Period.between(birth,
@@ -119,7 +119,7 @@ class TeamPageController {
                 model.addAttribute("memberAge", messages.get("member.age", age));
             }
             if (member.phone() != null) {
-                // Readable spacing + a clickable tel: link (owner feedback).
+                // Readable spacing + a clickable tel: link.
                 model.addAttribute("memberPhoneDisplay", PhoneDisplay.display(member.phone()));
                 model.addAttribute("memberPhoneHref", PhoneDisplay.href(member.phone()));
             }
@@ -131,7 +131,7 @@ class TeamPageController {
     }
 
     /**
-     * ONE submit for the team header's staged changes (owner feedback: a
+     * ONE submit for the team header's staged changes (a
      * name edit + a picked logo were lost when only one form was saved):
      * applies BOTH the optional new logo and the rename, with ALL validation
      * before ANYTHING is applied — never a half-applied team.
@@ -187,15 +187,18 @@ class TeamPageController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate birthDate,
             @RequestParam(required = false) String nationality,
+            @RequestParam(required = false) String preferredPosition,
             RedirectAttributes redirect) {
         try {
-            var member = teamApi.registerMember(teamId, fullName, phone, birthDate, nationality);
+            var member = teamApi.registerMember(teamId, fullName, phone, birthDate, nationality,
+                    preferredPosition);
             redirect.addFlashAttribute("claimLink", baseUrl + "/teams/" + teamId + "/members/"
                     + member.profileId() + "/claim/" + member.claimToken());
         } catch (BusinessException exception) {
             redirect.addFlashAttribute("error", messages.errorMessage(exception));
             redirect.addFlashAttribute("memberDraft", new MemberDraft(fullName, phone,
-                    birthDate == null ? null : birthDate.toString(), nationality));
+                    birthDate == null ? null : birthDate.toString(), nationality,
+                    preferredPosition));
         }
         return "redirect:/teams/" + teamId;
     }

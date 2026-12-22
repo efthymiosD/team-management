@@ -15,7 +15,7 @@ public interface MatchApi {
     /**
      * Announces a match for a team (team admins only): voting opens
      * immediately and closes at kick-off minus the creator's duration
-     * preset (REQ-20, server-resolved; the KICKOFF default).
+     * preset (server-resolved; the KICKOFF default).
      */
     MatchInfo create(UUID teamId, Instant startsAt, String closesPreset, String label,
             int requiredTeamSize);
@@ -34,18 +34,18 @@ public interface MatchApi {
 
     /**
      * Retracts the acting member's ballot (204) while the window is open;
-     * de-confirms a confirmed match (D7).
+     * de-confirms a confirmed match.
      */
     void optOut(UUID teamId, UUID matchId);
 
     /**
-     * Manual confirm (admin, rule 8): 200 + the post-state view; idempotent
-     * (DRV-4); 409 MATCH_KICKED_OFF after kick-off.
+     * Manual confirm (admin): 200 + the post-state view; idempotent
+     *; 409 MATCH_KICKED_OFF after kick-off.
      */
     MatchInfo confirm(UUID teamId, UUID matchId);
 
     /**
-     * Admin size change (D11): 200 + the post-change view; 409
+     * Admin size change: 200 + the post-change view; 409
      * MATCH_TEAM_SIZE_BELOW_OPTINS below the opt-in count; 409
      * MATCH_KICKED_OFF after kick-off.
      */
@@ -55,7 +55,7 @@ public interface MatchApi {
     KickOffSlotInfo kickOffSlots();
 
     /**
-     * The aggregate across the viewer's CURRENT teams (plan-v5 REQ-19): the
+     * The aggregate across the viewer's CURRENT teams: the
      * optional teamIds filter is intersected with the membership (unknown or
      * foreign ids ignored) — attribution, admin flags, myBallot, the
      * needs-vote count and the hero, kick-off ascending.
@@ -63,7 +63,7 @@ public interface MatchApi {
     MyMatchesInfo listMyMatches(List<UUID> teamIds);
 
     /**
-     * The remaining kick-off slots for a date (REQ-22, member-gated): a bare
+     * The remaining kick-off slots for a date (member-gated): a bare
      * array of venue-zone HH:mm strings — today only the remaining ones,
      * past dates empty; an absent/unparseable date → 400 VALIDATION_FAILED.
      */

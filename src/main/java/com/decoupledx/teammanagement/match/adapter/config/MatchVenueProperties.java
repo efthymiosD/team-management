@@ -4,8 +4,8 @@ import java.time.LocalTime;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * The venue opening-window + display-zone configuration (plan-v4 delta D16,
- * plan-v5 §4): ONE daily window, no overnight — {@code opensAt < closesAt}
+ * The venue opening-window + display-zone configuration: ONE daily window,
+ * no overnight — {@code opensAt < closesAt}
  * and a valid IANA {@code timezone} FAIL FAST at binding (a config defect is
  * a boot failure, never a request error). {@code slotDaysAhead} is the
  * webui's enforced day-select horizon (presentation-only — the domain rule

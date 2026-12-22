@@ -17,7 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Black-box HTTP API integration over real PostgreSQL (single baseline
  * migration, extended in place pre-release): match creation — the admin gate
- * (team-admin is domain state, never a realm role), the D12 deadline rule
+ * (team-admin is domain state, never a realm role), the deadline rule
  * (default close == start, exact overrides), the predefined size set and the
  * derived side structure.
  */
@@ -66,10 +66,10 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
                 .content(body))
     }
 
-    // --- kick-off slot rules (plan-v4 delta, BV-033…036): the venue-zone
+    // --- kick-off slot rules: the venue-zone
     // wall clock is authoritative — default config 10:00–22:00 Europe/Warsaw.
 
-    def "a kick-off on the venue-zone grid inside the window is accepted (BV-033)"() {
+    def "a kick-off on the venue-zone grid inside the window is accepted"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -82,7 +82,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
                 .toInstant().toString() == "2026-09-05T15:00:00Z"
     }
 
-    def "a venue-zone off-grid kick-off is MATCH_KICK_OFF_NOT_ON_GRID (BV-034)"() {
+    def "a venue-zone off-grid kick-off is MATCH_KICK_OFF_NOT_ON_GRID"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -95,7 +95,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
     }
 
-    def "an on-grid kick-off outside the window is MATCH_KICK_OFF_OUTSIDE_OPENING (BV-035)"() {
+    def "an on-grid kick-off outside the window is MATCH_KICK_OFF_OUTSIDE_OPENING"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -108,7 +108,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
     }
 
-    def "the window edges are inclusive/exclusive in venue-zone wall clock (BV-036)"() {
+    def "the window edges are inclusive/exclusive in venue-zone wall clock"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -134,7 +134,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
     // --- scenarios ---------------------------------------------------------
 
-    def "an admin creates a match whose vote closes at match start by default (BV-001)"() {
+    def "an admin creates a match whose vote closes at match start by default"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -161,7 +161,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
                 + "AND closes_preset = 'KICKOFF' FROM matches", Boolean.class)
     }
 
-    def "voting is live immediately even when kick-off is close (BV-004)"() {
+    def "voting is live immediately even when kick-off is close"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -174,7 +174,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(jsonPath('$.participantCount').value(0))
     }
 
-    def "only team admins create matches: member/non-member 403, unknown team 404 (BV-002)"() {
+    def "only team admins create matches: member/non-member 403, unknown team 404"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -198,7 +198,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
     }
 
-    def "each close preset resolves exactly and persists (BV-042)"() {
+    def "each close preset resolves exactly and persists"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -221,7 +221,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
         "TWENTY_FOUR_HOURS" || "2026-09-04T18:00:00Z"
     }
 
-    def "an absent preset defaults to KICKOFF and an unknown one is 400 VALIDATION_FAILED (BV-042)"() {
+    def "an absent preset defaults to KICKOFF and an unknown one is 400 VALIDATION_FAILED"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -241,7 +241,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 1
     }
 
-    def "a kick-off at or before the server clock is MATCH_KICKOFF_IN_PAST (BV-043)"() {
+    def "a kick-off at or before the server clock is MATCH_KICKOFF_IN_PAST"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         // Fixed clock: 2026-09-01T10:00:00Z.
@@ -254,7 +254,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
         then: "no match row"
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
 
-        when: "exactly now — equality rejects (de facto unselectable, REQ-21)"
+        when: "exactly now — equality rejects (de facto unselectable)"
         performCreate("admin-1", teamId,
                 '{"startsAt":"2026-09-01T10:00:00Z","requiredTeamSize":10}')
                 .andExpect(status().isBadRequest())
@@ -270,7 +270,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 1
     }
 
-    def "each of the four predefined sizes is accepted and echoed (BV-019)"() {
+    def "each of the four predefined sizes is accepted and echoed"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -284,7 +284,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
         players << [10, 12, 15, 18]
     }
 
-    def "an out-of-set size is 400 MATCH_TEAM_SIZE_INVALID; a missing size is 422 (BV-019)"() {
+    def "an out-of-set size is 400 MATCH_TEAM_SIZE_INVALID; a missing size is 422"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -304,7 +304,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
     }
 
-    def "the side structure is derived per size, never stored (BV-028)"() {
+    def "the side structure is derived per size, never stored"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -322,7 +322,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
         18      || "Tournament format — coming later"
     }
 
-    def "nothing side-related is persisted (BV-028)"() {
+    def "nothing side-related is persisted"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         performCreate("admin-1", teamId,

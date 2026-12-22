@@ -38,7 +38,7 @@ class MatchPermissionsService {
 
     /**
      * The acting viewer's current teams with attribution + admin flags — ONE
-     * batched query (plan-v5 D-P01 rev, the sanctioned me-variant edge).
+     * batched query (the sanctioned me-variant edge).
      */
     List<TeamDirectoryInfo> myTeamsDirectory() {
         return teams.myTeamsDirectory();

@@ -26,7 +26,7 @@ public interface TeamApi {
     /**
      * The acting viewer's CURRENT teams with attribution + admin flags (one
      * batched query; removed teams excluded) — the matches aggregate's
-     * membership surface (plan-v5 D-P01 rev).
+     * membership surface.
      */
     List<TeamDirectoryInfo> myTeamsDirectory();
 
@@ -63,7 +63,7 @@ public interface TeamApi {
      * code.
      */
     PlayerProfileInfo applyMyProfile(String fullName, String phone, LocalDate birthDate,
-            String nationality);
+            String nationality, String preferredPosition);
 
     /** The claim page's preview: the pending profile + its team identity. */
     ClaimPreviewInfo claimPreview(String rawToken);
@@ -73,7 +73,7 @@ public interface TeamApi {
 
     /** Admin-only: registers a PENDING member (no e-mail; phone required). */
     PlayerProfileInfo registerMember(UUID teamId, String fullName, String phone,
-            LocalDate birthDate, String nationality);
+            LocalDate birthDate, String nationality, String preferredPosition);
 
     /**
      * Admin-only: mints a FRESH claim link for a PENDING member — replacing

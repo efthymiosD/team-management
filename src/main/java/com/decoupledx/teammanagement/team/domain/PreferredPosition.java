@@ -2,8 +2,6 @@ package com.decoupledx.teammanagement.team.domain;
 
 import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.teammanagement.shared.ErrorCode;
-import lombok.NonNull;
-
 import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -14,7 +12,11 @@ public enum PreferredPosition {
     MIDFIELDER,
     ATTACKER;
 
-    public static PreferredPosition from(@NonNull String raw) {
+    /** Null-safe: a null input maps to null (position-less players are legal). */
+    public static PreferredPosition from(String raw) {
+        if (raw == null) {
+            return null;
+        }
         try {
             return valueOf(raw.strip());
         } catch (IllegalArgumentException unknown) {

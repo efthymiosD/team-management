@@ -33,7 +33,7 @@ class MatchBallotConcurrencySpec extends PostgresIntegrationSpec {
                 "team_invites", "team_memberships", "player_profiles", "teams")
     }
 
-    def "parallel identical opt-ins: exactly one 201, honest 409s, one row (BV-015)"() {
+    def "parallel identical opt-ins: exactly one 201, honest 409s, one row"() {
         given:
         def body = mvc.perform(post("/api/teams")
                 .with(JwtSupport.account("admin-1"))

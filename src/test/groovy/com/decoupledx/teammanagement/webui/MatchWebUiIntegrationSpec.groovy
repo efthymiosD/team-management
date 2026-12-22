@@ -5,7 +5,6 @@ import com.decoupledx.teammanagement.testinfra.PostgresIntegrationSpec
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
-import java.util.UUID
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.mock.web.MockHttpSession
@@ -24,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view
 
 /**
- * The matches WEB UI (plan-v5, approved Alternative C, black-box over real
+ * The matches WEB UI (black-box over real
  * PostgreSQL): /matches is the aggregate home (hero + compact rows + filter
  * chips + enforced-entry creation form), /teams/{teamId}/matches the
  * team-locked same template. The status-pill taxonomy, the vote flip, the
@@ -73,7 +72,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         json.readTree(mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"fullName":"' + fullName + '","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"' + fullName + '","preferredPosition":"GK","phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString).get("profileId").textValue()
     }
@@ -87,7 +86,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .andReturn().response.contentAsString).get("id").textValue()
     }
 
-    /** Simulates the clock advancing past kick-off (REQ-21: past matches can
+    /** Simulates the clock advancing past kick-off (past matches can
      *  only exist by creating future + shifting — the domain rejects the past). */
     void shiftToPast(String matchId) {
         jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
@@ -125,12 +124,12 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         mvc.perform(get("/matches").with(JwtSupport.account(account)))
     }
 
-    /** /matches is NOT gate-exempt (approved product call): an incomplete
+    /** /matches is NOT gate-exempt: an incomplete
      *  profile is redirected to /players/me — complete it before the page. */
     def completeProfile(String account) {
         mvc.perform(post("/players/me/profile").with(JwtSupport.account(account))
                 .with(csrf()).param("fullName", "Test Player")
-                .param("phone", "+48 600 000 000"))
+                .param("phone", "+48 600 000 000").param("preferredPosition", "GK"))
                 .andExpect(status().is3xxRedirection())
     }
 
@@ -150,7 +149,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
 
     // --- team-scoped page (the team page's Matches button) ------------------
 
-    def "the team-locked page renders the pill taxonomy and vote flip (BV-016)"() {
+    def "the team-locked page renders the pill taxonomy and vote flip"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -200,7 +199,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         !votedPage.contains('id="match-form"')
     }
 
-    def "the team-scoped creation form: enforced day+slot entry, presets, draft (BV-017)"() {
+    def "the team-scoped creation form: enforced day+slot entry, presets, draft"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def formPage = teamMatchesPage("admin-1", teamId)
@@ -267,7 +266,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .contains("The label may be at most 60 characters.")
     }
 
-    def "the aggregate creation rejects a non-admin team honestly with the draft (BV-046)"() {
+    def "the aggregate creation rejects a non-admin team honestly with the draft"() {
         given: "the viewer is a plain MEMBER of one team and an ADMIN of another"
         def memberTeam = teamIdOf("admin-1", "FC Dynamo")
         def adminTeam = teamIdOf("admin-2", "FC Athena")
@@ -307,7 +306,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
     }
 
-    def "the aggregate form: day+slot+preset creation creates via the picked team (BV-017 aggregate)"() {
+    def "the aggregate form: day+slot+preset creation creates via the picked team (aggregate)"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -328,12 +327,11 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.queryForObject("SELECT closes_preset = 'TWO_HOURS' FROM matches", Boolean.class)
     }
 
-    def "the fallback submit button is gone — the slot list auto-refreshes via JS (BV-045 superseded)"() {
-        // Owner correction round 1: the visible action=slots fallback is
-        // REMOVED — the slot list refreshes automatically on every day/team
-        // dropdown change (JS, outside MockMvc's reach — owner manual QA
-        // covers the refetch itself). The server's honest stale-slot check
-        // stays as the no-JS backstop (BV-017's stale-slot case).
+    def "the fallback submit button is gone — the slot list auto-refreshes via JS"() {
+        // The visible action=slots fallback is REMOVED — the slot list
+        // refreshes automatically on every day/team dropdown change (JS,
+        // outside MockMvc's reach). The server's honest stale-slot check
+        // stays as the no-JS backstop for the stale-slot case.
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -360,7 +358,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
 
     // --- aggregate page (the MAIN page) -------------------------------------
 
-    def "the aggregate lists both teams' matches with attribution and chips (BV-039)"() {
+    def "the aggregate lists both teams' matches with attribution and chips"() {
         given:
         def teamA = teamIdOf("admin-1", "FC Dynamo")
         def teamB = teamIdOf("admin-2", "FC Athena")
@@ -388,7 +386,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         page.contains('href="/matches"')
     }
 
-    def "the filter composes; unknown ids are ignored; removed-team exclusion visible (BV-039/040)"() {
+    def "the filter composes; unknown ids are ignored; removed-team exclusion visible"() {
         given: "the viewer in two teams, a match each, then REMOVED from team A"
         def teamA = teamIdOf("admin-1", "FC Dynamo")
         def teamB = teamIdOf("admin-2", "FC Athena")
@@ -423,7 +421,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         unknownIgnored.contains("FC Athena")
     }
 
-    def "the hero renders for the nearest non-started match; degrade when none (BV-041)"() {
+    def "the hero renders for the nearest non-started match; degrade when none"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -473,7 +471,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         degraded.contains('class="compact-row"')
     }
 
-    def "the aggregate vote flows flip the hero CTA with team attribution (BV-016 aggregate)"() {
+    def "the aggregate vote flows flip the hero CTA with team attribution (aggregate)"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -503,7 +501,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         votedPage.contains('/teams/' + teamId + '/matches/' + matchId + '/opt-out')
     }
 
-    def "the aggregate displays venue-zone local text without a UTC suffix (BV-038)"() {
+    def "the aggregate displays venue-zone local text without a UTC suffix"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -521,7 +519,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         !page.contains("UTC")
     }
 
-    def "the aggregate gate: incomplete profile is onboarded first; complete renders (BV-047)"() {
+    def "the aggregate gate: incomplete profile is onboarded first; complete renders"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "incomplete-1", teamId)
@@ -532,21 +530,21 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(redirectedUrl("/players/me"))
         and: "a COMPLETE profile renders the aggregate"
         mvc.perform(post("/players/me/profile").with(JwtSupport.account("incomplete-1"))
-                .with(csrf()).param("fullName", "Incomplete One").param("phone", "+48 600 000 000"))
+                .with(csrf()).param("fullName", "Incomplete One").param("phone", "+48 600 000 000").param("preferredPosition", "GK"))
                 .andExpect(status().is3xxRedirection())
         matchesHome("incomplete-1")
                 .andExpect(status().isOk())
                 .andExpect(view().name("matches"))
     }
 
-    def "a kick-off that raced the clock past the render is the domain's backstop (BV-043 webui)"() {
+    def "a kick-off that raced the clock past the render is the domain's backstop (webui)"() {
         // With the enforced selects the form cannot offer a past kick-off; the
         // ONE webui-reachable path is a render-submit clock race. Simulated by
         // posting a TODAY slot that the render legitimately offered (12:30 was
         // remaining at the fixed clock) — the domain re-validates and the
         // honest rejection renders with the draft preserved. (The fixed test
         // clock makes 12:30 today future at submission, so the TRUE race is
-        // covered at the REST boundary by BV-043; here we pin the draft
+        // covered at the REST boundary; here we pin the draft
         // preservation for the slot-unavailable sibling case.)
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
@@ -576,11 +574,11 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
     }
 
-    def "the page's own session-chain slots route serves the auto-refetch (BV-044 webui)"() {
+    def "the page's own session-chain slots route serves the auto-refetch (webui)"() {
         // The webui's fetch carries the SESSION cookie, not a Bearer token —
         // the browser route on the session chain is what the dropdown
-        // actually hits (the cross-chain bug correction round 2 fixed; the
-        // JWT REST endpoint stays for API consumers — BV-044 unchanged).
+        // actually hits (the cross-chain bug correction fixed; the JWT REST
+        // endpoint stays for API consumers).
         given: "the fixed clock is 10:00Z = 12:00 Warsaw — today's remaining slots start at 12:30"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -619,7 +617,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(jsonPath('$.title').value("VALIDATION_FAILED"))
     }
 
-    def "size change from the aggregate row preserves the filter in the redirect (BV-040)"() {
+    def "size change from the aggregate row preserves the filter in the redirect"() {
         given:
         def teamA = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamA)

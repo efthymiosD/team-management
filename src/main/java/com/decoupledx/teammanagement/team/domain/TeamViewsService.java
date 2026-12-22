@@ -45,7 +45,7 @@ class TeamViewsService {
     PlayerProfileInfo profileInfo(PlayerProfileDataValue profile) {
         return new PlayerProfileInfo(profile.id(), profile.accountId(), profile.fullName(),
                 emailOf(profile), profile.phone(), formatBirthDate(profile.birthDate()),
-                profile.nationality(), profile.photoPath(), null);
+                profile.nationality(), profile.preferredPosition(), profile.photoPath(), null);
     }
 
     /** The profile view with the RAW claim token injected — the mint
@@ -53,7 +53,7 @@ class TeamViewsService {
     PlayerProfileInfo profileInfo(PlayerProfileDataValue profile, String rawClaimToken) {
         return new PlayerProfileInfo(profile.id(), profile.accountId(), profile.fullName(),
                 emailOf(profile), profile.phone(), formatBirthDate(profile.birthDate()),
-                profile.nationality(), profile.photoPath(), rawClaimToken);
+                profile.nationality(), profile.preferredPosition(), profile.photoPath(), rawClaimToken);
     }
 
     private String emailOf(PlayerProfileDataValue profile) {

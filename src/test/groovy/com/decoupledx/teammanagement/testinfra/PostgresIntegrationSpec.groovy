@@ -54,17 +54,21 @@ abstract class PostgresIntegrationSpec extends Specification {
     }
 
     /**
-     * Truncates the given tables so specs stay order-independent. The three
-     * match tables are ALWAYS included (deduped): matches FK-references
-     * teams/player_profiles, so any spec truncating those must truncate the
-     * match tables in the SAME statement (single TRUNCATE — FK ordering is a
-     * non-issue).
+     * Truncates the given tables so specs stay order-independent. The match
+     * tables AND the competition tables are ALWAYS included (deduped): they
+     * FK-reference teams/player_profiles/matches, so any spec truncating
+     * those must truncate the referencing tables in the SAME statement
+     * (single TRUNCATE — FK ordering is a non-issue).
      */
     void truncate(String... tables) {
         List<String> all = new ArrayList<>(Arrays.asList(tables));
-        for (String matchTable : ["matches", "match_ballots", "match_participant_snapshots"]) {
-            if (!all.contains(matchTable)) {
-                all.add(matchTable);
+        for (String autoTable : ["matches", "match_ballots", "match_participant_snapshots",
+                                 "assignment_proposals", "assignment_sides", "proposal_strengths",
+                                 "assignment_history", "match_results", "result_sides",
+                                 "seasons", "player_stats", "career_stats",
+                                 "season_ranking_rows", "player_power"]) {
+            if (!all.contains(autoTable)) {
+                all.add(autoTable);
             }
         }
         jdbc.update("TRUNCATE " + String.join(", ", all))

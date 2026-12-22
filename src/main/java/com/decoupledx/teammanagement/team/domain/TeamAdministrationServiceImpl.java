@@ -25,8 +25,8 @@ class TeamAdministrationServiceImpl implements TeamAdministrationService {
         return tx.run(() -> {
             permissions.requireAdmin(teamId);
             TeamMembershipDataValue membership = membership(teamId, profileId);
-            // Owner decision 2026-11-16: a PENDING member (no linked account)
-            // cannot be promoted — they claim first, then become eligible.
+            // A PENDING member (no linked account) cannot be promoted —
+            // they claim first, then become eligible.
             PlayerProfileDataValue candidate = profiles.find(profileId);
             if (candidate != null && candidate.accountId() == null) {
                 throw new BusinessException(ErrorCode.MEMBER_PENDING);
@@ -67,7 +67,8 @@ class TeamAdministrationServiceImpl implements TeamAdministrationService {
                 throw new BusinessException(ErrorCode.LAST_ADMIN);
             }
             memberships.delete(membership);
-            // Owner decision 2026-11-15: removing a PENDING member (unclaimed
+            // A removed member with no memberships left and a still-unclaimed
+            // profile is hard-deleted.
             if (memberships.findByProfile(profileId).isEmpty()) {
                 PlayerProfileDataValue profile = profiles.find(profileId);
                 if (profile != null && profile.accountId() == null) {

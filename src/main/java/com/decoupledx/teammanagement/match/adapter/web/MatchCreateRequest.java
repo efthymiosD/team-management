@@ -5,10 +5,10 @@ import jakarta.validation.constraints.Size;
 import java.time.Instant;
 
 /**
- * The creation payload (plan-v5 D-P04 rev): the close is a duration PRESET —
+ * The creation payload: the close is a duration PRESET —
  * optional, the KICKOFF default; the server resolves the instant
  * (starts_at − duration). An unknown preset string is a DOMAIN rejection
- * (400 VALIDATION_FAILED — BV-042). Missing size → 422 (bean validation).
+ * (400 VALIDATION_FAILED). Missing size → 422 (bean validation).
  */
 record MatchCreateRequest(
         @NotNull Instant startsAt,

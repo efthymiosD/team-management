@@ -18,13 +18,13 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
- * "My profile" page (approved mockup §6): the acting account's player profile
+ * "My profile" page: the acting account's player profile
  * (provisioned on first visit — the profile-creation flow) and ONE form that
  * persists the WHOLE visible state on every submit — the full self-service
  * field set (name editable, phone required + validated, optional birthday,
  * nationality via the searchable country dropdown) plus the OPTIONAL photo
  * part. A photo-only submit therefore never discards pending detail edits
- * (owner feedback: separate photo/detail forms lost unsaved changes).
+ * (separate photo/detail forms lost unsaved changes).
  * The email is shown read-only. Consumes the team module API; the upload
  * bytes are validated + stored by the web layer first (ADR-0002).
  */
@@ -62,14 +62,15 @@ class ProfilePageController {
             @DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
             LocalDate birthDate,
             @RequestParam(required = false) String nationality,
+            @RequestParam(required = false) String preferredPosition,
             @RequestParam(value = "photo", required = false) MultipartFile photo,
             RedirectAttributes redirect) {
         try {
-            // never a half-applied profile (owner feedback).
+            // never a half-applied profile.
             String photoPath = photo != null && !photo.isEmpty()
                     ? uploads.save(photo, ProfilePageController.PHOTO_PREFIX)
                     : null;
-            teamApi.applyMyProfile(fullName, phone, birthDate, nationality);
+            teamApi.applyMyProfile(fullName, phone, birthDate, nationality, preferredPosition);
             if (photoPath != null) {
                 teamApi.applyMyPhoto(photoPath);
             }
@@ -77,7 +78,8 @@ class ProfilePageController {
         } catch (BusinessException exception) {
             redirect.addFlashAttribute("error", messages.errorMessage(exception));
             redirect.addFlashAttribute("profileForm", new ProfileForm(fullName, phone,
-                    birthDate == null ? null : birthDate.toString(), nationality));
+                    birthDate == null ? null : birthDate.toString(), nationality,
+                    preferredPosition));
         }
         return "redirect:/players/me";
     }

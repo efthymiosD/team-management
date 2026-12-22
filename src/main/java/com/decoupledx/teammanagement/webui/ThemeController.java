@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.util.WebUtils;
 
 /**
- * The manual theme switch (approved mockup §11): the choice persists in a
+ * The manual theme switch: the choice persists in a
  * server-read "theme" cookie so the first paint already carries
  * data-theme="light|dark" on &lt;html&gt; — no wrong-theme flash, correct
  * without JS. AUTO renders no attribute: the prefers-color-scheme media

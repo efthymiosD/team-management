@@ -15,9 +15,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Black-box HTTP API integration over real PostgreSQL: the admin team-size
- * change (D11) — the unified rule-7 outcome matrix (window open), the
- * past-close matrix (DRV-2 frozen raise / DRV-7 lower-to-quorum confirm),
- * the lower-bound rejection (BV-032) and the out-of-set precedence.
+ * change — the unified outcome matrix (window open), the past-close matrix
+ * (frozen raise / lower-to-quorum confirm), the lower-bound rejection and
+ * the out-of-set precedence.
  */
 @AutoConfigureMockMvc
 class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
@@ -60,7 +60,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"fullName":"' + fullName + '","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"' + fullName + '","preferredPosition":"GK","phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         json.readTree(body).get("profileId").textValue()
@@ -103,7 +103,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
 
     // --- scenarios ---------------------------------------------------------
 
-    def "a raise on a confirmed match reopens voting (BV-023)"() {
+    def "a raise on a confirmed match reopens voting"() {
         given: "a confirmed size-10 match with all ten opt-ins in, window open"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -127,14 +127,14 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(jsonPath('$.confirmed').value(false))
     }
 
-    def "lowering to the opt-in count confirms; lowering above it reopens (BV-023)"() {
+    def "lowering to the opt-in count confirms; lowering above it reopens"() {
         given: "an unconfirmed size-12 match with ten opt-ins in, window open"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def matchId = createdMatchId("admin-1", teamId,
                 '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":12}')
         seedOptIns("admin-1", teamId, matchId, 10)
 
-        expect: "the lower to exactly the opt-in count satisfies rule 7 → confirmed"
+        expect: "the lower to exactly the opt-in count confirms (quorum)"
         changeTeamSize("admin-1", teamId, matchId, 10)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath('$.requiredTeamSize').value(10))
@@ -154,7 +154,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
                 Boolean.class, UUID.fromString(confirmedMatchId))
     }
 
-    def "past-close: a raise keeps the frozen state; a lower-to-quorum confirms (BV-024)"() {
+    def "past-close: a raise keeps the frozen state; a lower-to-quorum confirms"() {
         given: "a past-close unconfirmed match with ten opt-ins in, pre-kick-off"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -162,7 +162,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
                 '{"startsAt":"2026-09-01T16:00:00Z","closesPreset":"TWENTY_FOUR_HOURS","requiredTeamSize":10}')
         seedOptIns("admin-1", teamId, matchId, 10)
 
-        expect: "the raise leaves the frozen state untouched (DRV-2)"
+        expect: "the raise leaves the frozen state untouched"
         changeTeamSize("admin-1", teamId, matchId, 15)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath('$.requiredTeamSize').value(15))
@@ -172,7 +172,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
         optIn("member-1", teamId, matchId)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath('$.title').value("VOTING_CLOSED"))
-        and: "the lower to the opt-in count AUTO-CONFIRMS, source QUORUM (DRV-7)"
+        and: "the lower to the opt-in count AUTO-CONFIRMS, source QUORUM"
         changeTeamSize("admin-1", teamId, matchId, 10)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath('$.requiredTeamSize').value(10))
@@ -182,7 +182,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
                 + "FROM matches WHERE id = ?", Boolean.class, UUID.fromString(matchId))
     }
 
-    def "lowering below the opt-in count is rejected; the state is untouched (BV-032)"() {
+    def "lowering below the opt-in count is rejected; the state is untouched"() {
         given: "a size-12 match with twelve opt-ins in, window open"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def matchId = createdMatchId("admin-1", teamId,
@@ -208,7 +208,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
                 Integer.class, UUID.fromString(matchId)) == 12
     }
 
-    def "size changes are admin-only (BV-032)"() {
+    def "size changes are admin-only"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)

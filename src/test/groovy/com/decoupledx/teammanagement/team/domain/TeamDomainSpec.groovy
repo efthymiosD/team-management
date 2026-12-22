@@ -47,20 +47,36 @@ class TeamDomainSpec extends Specification {
     def "unclaimed profile keeps optional fields empty"() {
         expect:
         def profile = PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
-                "token-123-hash", NOW)
+                null, "token-123-hash", NOW)
         profile.getPhone() == null
         profile.getNationality() == null
+        profile.getPreferredPosition() == null
     }
 
     def "unclaimed profile validates an optional phone and normalizes nationality"() {
         expect:
         def profile = PlayerProfile.unclaimed("Jan Kowalski", "+48 600 000 000", null, "pl",
-                "token-123-hash", NOW)
+                null, "token-123-hash", NOW)
         profile.getPhone() == "+48 600 000 000"
         profile.getNationality() == "PL"
         when:
         PlayerProfile.unclaimed("Jan Kowalski", "600-000-000", null, null,
-                "token-123-hash", NOW)
+                null, "token-123-hash", NOW)
+        then:
+        thrown(BusinessException)
+    }
+
+    def "the preferred position is validated against the four roles"() {
+        expect: "an admin registration with a valid role"
+        def profile = PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
+                PreferredPosition.DEFENDER, "token-123-hash", NOW)
+        profile.getPreferredPosition() == PreferredPosition.DEFENDER
+        and: "the legacy import may create a position-less player (UNSPECIFIED bucket)"
+        PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
+                null, "token-123-hash", NOW).getPreferredPosition() == null
+        when: "an unknown role string"
+        PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
+                PreferredPosition.from("GOALIE"), "token-123-hash", NOW)
         then:
         thrown(BusinessException)
     }
@@ -68,7 +84,7 @@ class TeamDomainSpec extends Specification {
     def "unclaimed profile nationality is bounded"() {
         when:
         PlayerProfile.unclaimed("Jan Kowalski", null, null, "x" * 101,
-                "token-123-hash", NOW)
+                null, "token-123-hash", NOW)
         then:
         thrown(BusinessException)
     }
@@ -76,43 +92,50 @@ class TeamDomainSpec extends Specification {
     def "self-service profile edit: name editable, phone required, nationality is ISO"() {
         given:
         def profile = PlayerProfile.from(PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
-                "token-123-hash", NOW).toData())
-        when: "the full self-service edit with the required phone"
+                null, "token-123-hash", NOW).toData())
+        when: "the full self-service edit with the required phone + position"
         profile.updateDetails("Jan Nowak", "+48 600 000 000",
-                java.time.LocalDate.parse("1995-03-14"), "pl", NOW)
+                java.time.LocalDate.parse("1995-03-14"), "pl", PreferredPosition.GK, NOW)
         then:
         profile.getFullName() == "Jan Nowak"
         profile.getPhone() == "+48 600 000 000"
         profile.getBirthDate().toString() == "1995-03-14"
         profile.getNationality() == "PL"
+        profile.getPreferredPosition() == PreferredPosition.GK
         profile.isComplete() == true
         and: "a blank phone is a validation error (required on save)"
         when:
         def profile2 = PlayerProfile.from(PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
-                "token-123-hash", NOW).toData())
-        profile2.updateDetails("Jan Nowak", "  ", null, null, NOW)
+                null, "token-123-hash", NOW).toData())
+        profile2.updateDetails("Jan Nowak", "  ", null, null, PreferredPosition.GK, NOW)
         then:
         thrown(BusinessException)
         and: "a malformed phone is a validation error"
         when:
         def profile3 = PlayerProfile.from(PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
-                "token-123-hash", NOW).toData())
-        profile3.updateDetails("Jan Nowak", "600-000-000", null, null, NOW)
+                null, "token-123-hash", NOW).toData())
+        profile3.updateDetails("Jan Nowak", "600-000-000", null, null, PreferredPosition.GK, NOW)
         then:
         thrown(BusinessException)
         and: "a non-ISO nationality is a validation error"
         when:
         def profile4 = PlayerProfile.from(PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
-                "token-123-hash", NOW).toData())
-        profile4.updateDetails("Jan Nowak", "+48 600 000 000", null, "Polska", NOW)
+                null, "token-123-hash", NOW).toData())
+        profile4.updateDetails("Jan Nowak", "+48 600 000 000", null, "Polska", PreferredPosition.GK, NOW)
         then:
         thrown(BusinessException)
         and: "a future birthday is a validation error"
         when:
         def profile5 = PlayerProfile.from(PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
-                "token-123-hash", NOW).toData())
+                null, "token-123-hash", NOW).toData())
         profile5.updateDetails("Jan Nowak", "+48 600 000 000",
-                java.time.LocalDate.parse("2030-01-01"), null, NOW)
+                java.time.LocalDate.parse("2030-01-01"), null, PreferredPosition.GK, NOW)
+        then:
+        thrown(BusinessException)
+        and: "a MISSING position is a validation error (required on save)"
+        when:
+        profile.updateDetails("Jan Nowak", "+48 600 000 000",
+                java.time.LocalDate.parse("1995-03-14"), "pl", null, NOW)
         then:
         thrown(BusinessException)
     }
@@ -120,7 +143,7 @@ class TeamDomainSpec extends Specification {
     def "unclaimed profile always carries a claim token hash and no account"() {
         when:
         def profile = PlayerProfile.unclaimed("Jan Kowalski", null, null, "PL",
-                "token-123-hash", NOW)
+                null, "token-123-hash", NOW)
         then:
         profile.getAccountId() == null
         profile.getClaimTokenHash() == "token-123-hash"

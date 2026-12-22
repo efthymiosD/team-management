@@ -6,10 +6,10 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * One-time team-join invites (owner decision 2026-11-15: the open join link
- * was exploitable). Raw tokens exist ONLY at mint time — storage holds
- * hashes (decoupledx-common ADR-0003); the join consumes atomically, so a
- * link works for exactly one player.
+ * One-time team-join invites (the open join link was exploitable). Raw
+ * tokens exist ONLY at mint time — storage holds hashes (decoupledx-common
+ * ADR-0003); the join consumes atomically, so a link works for exactly one
+ * player.
  */
 public interface TeamInviteService {
 

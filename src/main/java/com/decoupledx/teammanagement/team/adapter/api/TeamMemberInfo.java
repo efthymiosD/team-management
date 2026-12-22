@@ -9,7 +9,7 @@ import java.util.UUID;
  *
  * <p>Privacy rule (enforced server-side by the team module): phone is only
  * populated for the acting team administrators and the member's own row;
- * birthday is visible to all teammates (owner decision 2026-11-14).
+ * birthday is visible to all teammates.
  * viewerIsAdmin reflects the ACTING viewer's admin state for the team —
  * the web layer gates admin affordances on it.</p>
  */

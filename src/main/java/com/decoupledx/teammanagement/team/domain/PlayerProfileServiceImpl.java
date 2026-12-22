@@ -19,10 +19,11 @@ class PlayerProfileServiceImpl implements PlayerProfileService {
 
     @Override
     public PlayerProfileInfo applyMyProfile(String fullName, String phone, LocalDate birthDate,
-            String nationality) {
+            String nationality, PreferredPosition preferredPosition) {
         PlayerProfileDataValue profile = currentPlayer.current();
         PlayerProfile changed = PlayerProfile.from(profile);
-        changed.updateDetails(fullName, phone, birthDate, nationality, clock.instant());
+        changed.updateDetails(fullName, phone, birthDate, nationality, preferredPosition,
+                clock.instant());
         return views.profileInfo(profiles.save(changed.toData()));
     }
 }

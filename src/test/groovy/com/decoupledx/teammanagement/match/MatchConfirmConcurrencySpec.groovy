@@ -18,7 +18,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 /**
- * Black-box concurrency over real PostgreSQL (D8/BV-029): two opt-ins racing
+ * Black-box concurrency over real PostgreSQL: two opt-ins racing
  * at size−1 serialize on the match row — the winner lands AND confirms
  * lazily (QUORUM), the loser post-lock sees the confirmation and gets the
  * honest 409. Exactly one row per successful member, state consistent.
@@ -37,7 +37,7 @@ class MatchConfirmConcurrencySpec extends PostgresIntegrationSpec {
                 "team_invites", "team_memberships", "player_profiles", "teams")
     }
 
-    def "auto-confirm vs concurrent opt-in: one lands + confirms, the loser gets 409 (BV-029)"() {
+    def "auto-confirm vs concurrent opt-in: one lands + confirms, the loser gets 409"() {
         given: "a size-10 match with nine opt-ins in, window open"
         def body = mvc.perform(post("/api/teams")
                 .with(JwtSupport.account("admin-1"))
@@ -102,7 +102,7 @@ class MatchConfirmConcurrencySpec extends PostgresIntegrationSpec {
             def profileId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/members")
                     .with(JwtSupport.account("admin-1"))
                     .contentType("application/json")
-                    .content('{"fullName":"Player ' + i + '","phone":"+48 600 000 000"}'))
+                    .content('{"fullName":"Player ' + i + '","preferredPosition":"GK","phone":"+48 600 000 000"}'))
                     .andExpect(status().isCreated())
                     .andReturn().response.contentAsString).get("profileId").textValue()
             jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) "

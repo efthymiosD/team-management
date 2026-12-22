@@ -67,8 +67,7 @@ class MatchPersistenceAdapter implements MatchRepository {
         } catch (ConcurrencyFailureException lostRace) {
             // 40P01 aborted THIS tx (AGENTS.md aborted-transaction rule): the
             // recovery re-runs the whole idempotent finalize as its OWN unit —
-            // the one place the invite-precedent retry genuinely applies
-            // (plan D-P02).
+            // the one place the invite-precedent retry genuinely applies.
             finalizeOnce(matchId, lockedAt);
         }
     }

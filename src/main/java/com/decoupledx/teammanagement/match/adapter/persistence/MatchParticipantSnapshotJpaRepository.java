@@ -15,11 +15,11 @@ interface MatchParticipantSnapshotJpaRepository
             Collection<UUID> matchIds);
 
     /**
-     * The roster-name join (plan §6): ONE statement inserts a snapshot row
-     * per ballot — the profile's full_name AT LOCK TIME, voted_at preserved
-     * (D-P03/D-P13). The player_profiles seam is a deliberate same-schema
-     * join: no team-module API offers batched names (the plan rejected adding
-     * one); removed members' claimed profiles survive, so their names resolve,
+     * The roster-name join: ONE statement inserts a snapshot row
+     * per ballot — the profile's full_name AT LOCK TIME, voted_at preserved.
+     * The player_profiles seam is a deliberate same-schema
+     * join: no team-module API offers batched names (none is added for
+     * this); removed members' claimed profiles survive, so their names resolve,
      * and a hard-deleted unclaimed profile's ballots cascade away with it.
      */
     @Modifying

@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * One match on the matches pages (Alternative C, plan-v5): the status pill
+ * One match on the matches pages: the status pill
  * already branched (kicked-off → confirmed → past-close → open — never on
  * votingOpen alone), pre-translated texts, the team attribution (aggregate
  * rows; null on the team-scoped page where the model carries the team), the

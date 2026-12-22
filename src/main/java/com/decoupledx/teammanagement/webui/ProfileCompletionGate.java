@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 /**
- * The post-registration flow (owner feedback #6, approved mockup §7): a
+ * The post-registration flow: a
  * signed-in user whose profile lacks the required info (a saved phone
  * number) is redirected to "My profile" before using the rest of the UI —
  * registration lands on the profile to complete it first.

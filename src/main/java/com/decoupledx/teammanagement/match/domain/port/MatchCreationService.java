@@ -7,9 +7,9 @@ import java.util.UUID;
 /**
  * Announces a match for a team (team admins only — the gate is inside,
  * ADR-0002): voting opens immediately; voting closes at kick-off minus the
- * creator's duration preset (server-resolved — REQ-20). The kick-off must be
+ * creator's duration preset (server-resolved). The kick-off must be
  * on the venue-zone slot grid inside the opening window and strictly in the
- * future (REQ-21).
+ * future.
  */
 public interface MatchCreationService {
 

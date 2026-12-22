@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 /**
- * The cross-team aggregate (plan-v5 REQ-19/22, BV-039…041/044): the viewer's
+ * The cross-team aggregate: the viewer's
  * CURRENT teams' matches with attribution + admin flags + myBallot (removed
  * teams excluded by construction), the teamIds filter composition,
  * needsMyVoteCount + the hero derivation, the remaining-slots endpoint and
@@ -115,7 +115,7 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
 
     // --- scenarios ---------------------------------------------------------
 
-    def "the aggregate lists the viewer's current teams' matches with attribution (BV-039)"() {
+    def "the aggregate lists the viewer's current teams' matches with attribution"() {
         given: "the viewer belongs to TWO teams, each with a match; a logo is set on team A"
         def teamA = teamIdOf("admin-1", "FC Dynamo")
         def teamB = teamIdOf("admin-2", "FC Athena")
@@ -157,7 +157,7 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
         after.matches()[0].teamId().toString() == teamB
     }
 
-    def "the teamIds filter intersects with the membership; unknown ids are ignored (BV-040)"() {
+    def "the teamIds filter intersects with the membership; unknown ids are ignored"() {
         given: "the viewer in two teams, one match each; a FOREIGN team's match exists"
         def teamA = teamIdOf("admin-1", "FC Dynamo")
         def teamB = teamIdOf("admin-2", "FC Athena")
@@ -189,7 +189,7 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
         empty.nextMatch() == null
     }
 
-    def "needsMyVoteCount and the hero derive from the aggregate state (BV-041)"() {
+    def "needsMyVoteCount and the hero derive from the aggregate state"() {
         given: "three open matches (one already voted), one confirmed-and-voted, one STARTED"
         def teamA = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamA)
@@ -224,7 +224,7 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
         allStarted.needsMyVoteCount() == 0
     }
 
-    def "a kicked-off unlocked match in the batch finalizes on the aggregate (D-P02)"() {
+    def "a kicked-off unlocked match in the batch finalizes on the aggregate"() {
         given:
         def teamA = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamA)
@@ -241,7 +241,7 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
         info.matches()[0].match().participants().size() == 1
     }
 
-    def "the remaining-slots endpoint: today remaining, future full, past empty (BV-044)"() {
+    def "the remaining-slots endpoint: today remaining, future full, past empty"() {
         // Fixed clock 2026-09-01T10:00:00Z = 12:00 Warsaw; window 10:00–22:00.
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
@@ -266,7 +266,7 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(content().json("[]"))
     }
 
-    def "the slots endpoint is member-gated and honest about a bad date (BV-044)"() {
+    def "the slots endpoint is member-gated and honest about a bad date"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
 
@@ -285,7 +285,7 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(jsonPath('$.title').value("VALIDATION_FAILED"))
     }
 
-    def "the aggregate batches: the query count does not grow with team or match count (BV-039)"() {
+    def "the aggregate batches: the query count does not grow with team or match count"() {
         given: "two teams with one match each, then four teams with two matches"
         def first = teamIdOf("admin-1", "FC Dynamo")
         def second = teamIdOf("admin-2", "FC Athena")
@@ -346,8 +346,8 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
         sessionFactory.statistics.queryExecutionCount
     }
 
-    /** Simulates the clock advancing past kick-off (REQ-21 backstop: the
-     *  past rule means a past match can only exist by shifting). */
+    /** Simulates the clock advancing past kick-off (the past rule means a
+     *  past match can only exist by shifting). */
     void shiftToPast(String matchId) {
         jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
                 OffsetDateTime.ofInstant(Instant.parse("2026-08-30T18:00:00Z"), ZoneOffset.UTC),

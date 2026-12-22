@@ -19,7 +19,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 /**
- * Black-box concurrency over real PostgreSQL (D7/BV-030): a confirmed
+ * Black-box concurrency over real PostgreSQL: a confirmed
  * member's retraction races a fresh member's opt-in. Both orderings are
  * valid and honest — the de-confirm wins (match unconfirmed, the opt-in
  * proceeds) or the opt-in wins (it sees the confirmation and gets the
@@ -40,7 +40,7 @@ class MatchDeConfirmConcurrencySpec extends PostgresIntegrationSpec {
                 "team_invites", "team_memberships", "player_profiles", "teams")
     }
 
-    def "de-confirm vs concurrent opt-in: both orderings honest, consistent final state (BV-030)"() {
+    def "de-confirm vs concurrent opt-in: both orderings honest, consistent final state"() {
         given: "a confirmed match: member-1 opted in (seeded confirmation, window open)"
         def body = mvc.perform(post("/api/teams")
                 .with(JwtSupport.account("admin-1"))

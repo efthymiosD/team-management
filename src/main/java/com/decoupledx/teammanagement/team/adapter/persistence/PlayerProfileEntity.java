@@ -1,4 +1,5 @@
 package com.decoupledx.teammanagement.team.adapter.persistence;
+import com.decoupledx.teammanagement.team.domain.PreferredPosition;
 import com.decoupledx.teammanagement.team.domain.port.PlayerProfileDataValue;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -33,6 +34,10 @@ class PlayerProfileEntity {
     @Column(nullable = true)
     private String nationality;
 
+    /** The `.name()` string at the persistence boundary; enum in the language. */
+    @Column(name = "preferred_position", nullable = true)
+    private String preferredPosition;
+
     @Column(name = "photo_path")
     private String photoPath;
 
@@ -59,6 +64,8 @@ class PlayerProfileEntity {
         this.phone = data.phone();
         this.birthDate = data.birthDate();
         this.nationality = data.nationality();
+        this.preferredPosition = data.preferredPosition() != null
+                ? data.preferredPosition().name() : null;
         this.photoPath = data.photoPath();
         this.accountId = data.accountId();
         this.claimTokenHash = data.claimTokenHash();
@@ -71,6 +78,8 @@ class PlayerProfileEntity {
         this.phone = data.phone();
         this.birthDate = data.birthDate();
         this.nationality = data.nationality();
+        this.preferredPosition = data.preferredPosition() != null
+                ? data.preferredPosition().name() : null;
         this.photoPath = data.photoPath();
         this.accountId = data.accountId();
         this.claimTokenHash = data.claimTokenHash();
@@ -84,6 +93,7 @@ class PlayerProfileEntity {
                 .phone(phone)
                 .birthDate(birthDate)
                 .nationality(nationality)
+                .preferredPosition(PreferredPosition.from(preferredPosition))
                 .photoPath(photoPath)
                 .accountId(accountId)
                 .claimTokenHash(claimTokenHash)

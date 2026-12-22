@@ -8,7 +8,7 @@ import java.util.UUID;
 
 /**
  * Persistence port for the ballots of a match: batched reads for the views
- * and the INSERT/DELETE write semantics (D-P05) — the (match, profile) PK is
+ * and the INSERT/DELETE write semantics — the (match, profile) PK is
  * the duplicate-ballot guard, so insert races surface as the honest
  * BALLOT_ALREADY_RECORDED conflict.
  */

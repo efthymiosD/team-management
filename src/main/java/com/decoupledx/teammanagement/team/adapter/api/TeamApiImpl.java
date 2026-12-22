@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.team.adapter.api;
 
+import com.decoupledx.teammanagement.team.domain.PreferredPosition;
 import com.decoupledx.teammanagement.team.domain.port.CreateTeamService;
 import com.decoupledx.teammanagement.team.domain.port.PlayerProfilePhotoService;
 import com.decoupledx.teammanagement.team.domain.port.PlayerProfileService;
@@ -70,8 +71,9 @@ class TeamApiImpl implements TeamApi {
 
     @Override
     public PlayerProfileInfo registerMember(UUID teamId, String fullName, String phone,
-            LocalDate birthDate, String nationality) {
-        return registrations.registerPlayer(teamId, fullName, phone, birthDate, nationality);
+            LocalDate birthDate, String nationality, String preferredPosition) {
+        return registrations.registerPlayer(teamId, fullName, phone, birthDate, nationality,
+                PreferredPosition.from(preferredPosition));
     }
 
     @Override
@@ -131,8 +133,9 @@ class TeamApiImpl implements TeamApi {
 
     @Override
     public PlayerProfileInfo applyMyProfile(String fullName, String phone, LocalDate birthDate,
-            String nationality) {
-        return profiles.applyMyProfile(fullName, phone, birthDate, nationality);
+            String nationality, String preferredPosition) {
+        return profiles.applyMyProfile(fullName, phone, birthDate, nationality,
+                PreferredPosition.from(preferredPosition));
     }
 
     @Override

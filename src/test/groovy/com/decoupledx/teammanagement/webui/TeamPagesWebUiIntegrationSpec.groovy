@@ -18,8 +18,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view
 
 /**
- * The team management UI flows per the APPROVED mockups (§1–§6, black-box
- * over real PostgreSQL): team details page (identity header + players grid +
+ * The team management UI flows (black-box over real PostgreSQL): the team
+ * details page (identity header + players grid +
  * invite link), the member-profile page with the phone-privacy rule, the
  * join hero, my-profile full editing (name/phone/birthday/nationality), and
  * the last-admin protection surfacing as a translated flash.
@@ -56,7 +56,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"fullName":"' + fullName + '"}'))
+                .content('{"fullName":"' + fullName + '","preferredPosition":"GK"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
     }
@@ -83,7 +83,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
     /** The self-service full-profile edit (phone required). */
     void saveProfile(String account, String fullName, String phone) {
         mvc.perform(post("/players/me/profile").with(JwtSupport.account(account))
-                .with(csrf()).param("fullName", fullName).param("phone", phone))
+                .with(csrf()).param("fullName", fullName).param("phone", phone).param("preferredPosition", "GK"))
                 .andExpect(status().is3xxRedirection())
     }
 
@@ -121,7 +121,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def janId = json.readTree(body).get("profileId").textValue()
@@ -131,7 +131,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .contentType("application/json").content('{"claimToken":"' + janToken + '"}'))
                 .andExpect(status().isOk())
         mvc.perform(post("/players/me/profile").with(JwtSupport.account("jan-owner"))
-                .with(csrf()).param("fullName", "Jan Nowak").param("phone", "+48 600 000 000")
+                .with(csrf()).param("fullName", "Jan Nowak").param("phone", "+48 600 000 000").param("preferredPosition", "GK")
                 .param("birthDate", "1995-03-14").param("nationality", "PL"))
                 .andExpect(status().is3xxRedirection())
         when: "the team administrator opens the member's profile"
@@ -142,7 +142,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .andReturn().response.contentAsString
         then:
         adminView.contains("Jan Nowak")
-        and: "the phone renders readable + clickable (owner feedback)"
+        and: "the phone renders readable + clickable"
         adminView.contains('href="tel:+48600000000"')
         adminView.contains("+48 600 000 000")
         and: "the birthday renders locale-formatted with the current age"
@@ -200,7 +200,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         result.andExpect(status().is3xxRedirection())
     }
 
-    // --- §12 one-time invite UI flow ----------------------------------------
+    // --- one-time invite UI flow ---------------------------------------------
 
     def "minting shows the fresh one-time link once; later reloads never show it"() {
         given:
@@ -298,7 +298,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         page.contains("no longer valid")
     }
 
-    // --- §12.1 add-member UI flow -------------------------------------------
+    // --- add-member UI flow --------------------------------------------------
 
     def "admin adds a pending member and shares the claim link"() {
         given:
@@ -306,7 +306,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         when: "the add-member form posts"
         def added = mvc.perform(post("/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1")).with(csrf())
-                .param("fullName", "Dimitris Vlachos").param("phone", "+30 694 555 0142")
+                .param("fullName", "Dimitris Vlachos").param("phone", "+30 694 555 0142").param("preferredPosition", "GK")
                 .param("nationality", "GR"))
                 .andExpect(status().is3xxRedirection())
                 .andReturn()
@@ -327,7 +327,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("creator-1", "FC Dynamo")
         def added = mvc.perform(post("/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1")).with(csrf())
-                .param("fullName", "Dimitris Vlachos").param("phone", "+30 694 555 0142"))
+                .param("fullName", "Dimitris Vlachos").param("phone", "+30 694 555 0142").param("preferredPosition", "GK"))
                 .andExpect(status().is3xxRedirection())
                 .andReturn()
         def rawToken = added.flashMap.get("claimLink").toString()
@@ -370,7 +370,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         when:
         def failed = mvc.perform(post("/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1")).with(csrf())
-                .param("fullName", "Dimitris Vlachos").param("phone", "694555")
+                .param("fullName", "Dimitris Vlachos").param("phone", "694555").param("preferredPosition", "GK")
                 .locale(java.util.Locale.forLanguageTag("pl")))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("error",
@@ -391,7 +391,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("creator-1", "FC Dynamo")
         def body = registerPlayer("creator-1", teamId, "Jan Nowak")
         def profileId = json.readTree(body).get("profileId").textValue()
-        and: "a PENDING member's Promote is grayed AND disabled (owner tweak)"
+        and: "a PENDING member's Promote is grayed AND disabled"
         def page = mvc.perform(get("/teams/" + teamId).with(JwtSupport.account("creator-1")))
                 .andExpect(status().isOk())
                 .andReturn().response.contentAsString
@@ -438,7 +438,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .get("admin").booleanValue() == false
     }
 
-    // --- §13 pending-member UI ----------------------------------------------
+    // --- pending-member UI ---------------------------------------------------
 
     def "pending members wear the clock badge and pending pill until they claim"() {
         given:
@@ -446,7 +446,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def rawToken = json.readTree(body).get("claimToken").textValue()
@@ -478,7 +478,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def janId = json.readTree(body).get("profileId").textValue()
@@ -510,7 +510,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def janId = json.readTree(body).get("profileId").textValue()
@@ -529,7 +529,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .with(JwtSupport.account("creator-1")).with(csrf()).param("source", "member"))
                 .andExpect(status().is3xxRedirection())
                 .andReturn()
-        then: "the FULL claim-link card renders on the team page (§13.3)"
+        then: "the FULL claim-link card renders on the team page"
         def teamPage = mvc.perform(get("/teams/" + teamId).with(JwtSupport.account("creator-1"))
                 .session(minted.request.session))
                 .andExpect(status().isOk())
@@ -543,7 +543,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("creator-1", "FC Dynamo")
         def added = mvc.perform(post("/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1")).with(csrf())
-                .param("fullName", "Dimitris Vlachos").param("phone", "+30 694 555 0142"))
+                .param("fullName", "Dimitris Vlachos").param("phone", "+30 694 555 0142").param("preferredPosition", "GK"))
                 .andExpect(status().is3xxRedirection())
                 .andReturn()
         def link = added.flashMap.get("claimLink").toString()
@@ -574,7 +574,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def rawToken = json.readTree(body).get("claimToken").textValue()
@@ -595,7 +595,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def janId = json.readTree(body).get("profileId").textValue()
@@ -713,7 +713,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .contentType("application/json").content('{"claimToken":"' + janToken + '"}'))
                 .andExpect(status().isOk())
         mvc.perform(post("/players/me/profile").with(JwtSupport.account("jan-owner"))
-                .with(csrf()).param("fullName", "Jan Nowak").param("phone", "+48 600 000 000")
+                .with(csrf()).param("fullName", "Jan Nowak").param("phone", "+48 600 000 000").param("preferredPosition", "GK")
                 .param("birthDate", "1990-09-01").param("nationality", "PL"))
                 .andExpect(status().is3xxRedirection())
         when: "the team page renders the grid"
@@ -753,7 +753,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
                         "Tę akcję mogą wykonać tylko administratorzy drużyny"))
     }
 
-    // --- my profile (mockup §6) -------------------------------------------
+    // --- my profile -----------------------------------------------------------
 
     def "my profile page: provisioned on first visit, full edit round-trips"() {
         when: "first visit provisions the acting account's profile"
@@ -779,7 +779,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
     def "my profile save surfaces the field bound as a translated flash"() {
         when:
         def post = mvc.perform(post("/players/me/profile").with(JwtSupport.account("member-1"))
-                .with(csrf()).param("fullName", "Jan Nowak").param("phone", "600-000-000")
+                .with(csrf()).param("fullName", "Jan Nowak").param("phone", "600-000-000").param("preferredPosition", "GK")
                 .locale(java.util.Locale.forLanguageTag("pl")))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("error",
@@ -800,7 +800,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def photo = new MockMultipartFile("photo", "me.png", "image/png", [0x89, 0x50] as byte[])
         when: "a photo is uploaded through the ONE form together with the form's fields"
         mvc.perform(multipart("/players/me/profile").file(photo)
-                .param("fullName", "Jan Nowak").param("phone", "+48 600 000 000")
+                .param("fullName", "Jan Nowak").param("phone", "+48 600 000 000").param("preferredPosition", "GK")
                 .with(JwtSupport.account("member-1")).with(csrf()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("message", "Profile saved."))
@@ -818,7 +818,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def photo = new MockMultipartFile("photo", "me.png", "image/png", [0x89, 0x50] as byte[])
         when: "the user edits the name, picks a photo, and hits Save once"
         mvc.perform(multipart("/players/me/profile").file(photo)
-                .param("fullName", "New Name").param("phone", "+48 600 000 000")
+                .param("fullName", "New Name").param("phone", "+48 600 000 000").param("preferredPosition", "GK")
                 .with(JwtSupport.account("member-1")).with(csrf()))
                 .andExpect(status().is3xxRedirection())
         then:
@@ -836,7 +836,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 "script".getBytes())
         when: "the submit carries a disallowed file type alongside valid fields"
         mvc.perform(multipart("/players/me/profile").file(notAnImage)
-                .param("fullName", "Different Name").param("phone", "+48 600 000 000")
+                .param("fullName", "Different Name").param("phone", "+48 600 000 000").param("preferredPosition", "GK")
                 .with(JwtSupport.account("member-1")).with(csrf()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("error",
@@ -850,7 +850,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         !page.contains("/uploads/photo-")
     }
 
-    // --- post-registration gate (mockup §7) --------------------------------
+    // --- post-registration gate -----------------------------------------------
 
     def "incomplete profiles are redirected to my profile from gated pages"() {
         given: "a fresh account with no saved phone"

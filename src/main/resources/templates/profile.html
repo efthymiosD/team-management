@@ -11,13 +11,13 @@
   <div class="flash flash-warn" th:if="${profile.phone == null}" role="alert"
        th:text="#{profile.completeFirst}">Please complete your profile.</div>
 
-  <!-- ONE form for the whole page (owner feedback: a separate photo form
-       discarded pending detail edits): every submit persists the full visible
+  <!-- ONE form for the whole page (a separate photo form discarded
+       pending detail edits): every submit persists the full visible
        state — details + the OPTIONAL photo part. -->
   <form th:action="@{/players/me/profile}" method="post" enctype="multipart/form-data">
     <section class="card">
       <div class="profile-head">
-        <!-- Approved mockup §6/§8: no letter-initial avatar; photo or person glyph. -->
+        <!-- No letter-initial avatar; photo or person glyph. -->
         <img class="profile-photo" th:if="${profile.photoPath != null}" th:src="${profile.photoPath}" alt="">
         <span class="profile-photo profile-photo-ph" th:if="${profile.photoPath == null}" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8.2" r="4.2"/><path d="M12 13.6c-4.6 0-8 2.6-8 6v.9h16v-.9c0-3.4-3.4-6-8-6z"/></svg>

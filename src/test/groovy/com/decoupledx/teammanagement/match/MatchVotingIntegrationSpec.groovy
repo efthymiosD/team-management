@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Black-box HTTP API integration over real PostgreSQL: participation voting —
  * opt-in/reverse while the window is open, the honest 409s (duplicate, empty
  * reversal, closed window incl. the inclusive close boundary, confirmed
- * match), the non-member 403 and the D7 de-confirm on retraction.
+ * match), the non-member 403 and the de-confirm on retraction.
  */
 @AutoConfigureMockMvc
 class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
@@ -94,7 +94,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
                 OffsetDateTime.ofInstant(votedAt, ZoneOffset.UTC))
     }
 
-    /** Marks the match confirmed (QUORUM or MANUAL) as a later subtask would. */
+    /** Marks the match confirmed (QUORUM or MANUAL) as a direct confirm would. */
     void seedConfirmation(String matchId, String source) {
         jdbc.update("UPDATE matches SET confirmed_at = now(), confirmation_source = ? "
                 + "WHERE id = ?", source, UUID.fromString(matchId))
@@ -106,7 +106,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
 
     // --- scenarios ---------------------------------------------------------
 
-    def "a member opts in while voting is open (BV-006)"() {
+    def "a member opts in while voting is open"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -133,7 +133,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
         listed.get("participantCount").intValue() == 1
     }
 
-    def "a member reverses their opt-in while voting is open (BV-007)"() {
+    def "a member reverses their opt-in while voting is open"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -152,7 +152,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
         ballotCount() == 0
     }
 
-    def "duplicate opt-ins and empty reversals are honest 409s, never silent (BV-008)"() {
+    def "duplicate opt-ins and empty reversals are honest 409s, never silent"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -177,7 +177,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(jsonPath('$.title').value("MATCH_NOT_FOUND"))
     }
 
-    def "a non-member cannot record or reverse a ballot (BV-009)"() {
+    def "a non-member cannot record or reverse a ballot"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -195,7 +195,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
         ballotCount() == 0
     }
 
-    def "at/after the close the ballots are frozen in every state (BV-010)"() {
+    def "at/after the close the ballots are frozen in every state"() {
         given: "a match whose window closes exactly at the fixed clock instant"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -235,7 +235,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
         ballotCount() == 1
     }
 
-    def "an opt-in on a stored-confirmed match is MATCH_ALREADY_CONFIRMED (BV-021)"() {
+    def "an opt-in on a stored-confirmed match is MATCH_ALREADY_CONFIRMED"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -260,7 +260,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
         ballotCount() == 0
     }
 
-    def "opting out of a confirmed match de-confirms it and reopens voting (BV-022)"() {
+    def "opting out of a confirmed match de-confirms it and reopens voting"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)

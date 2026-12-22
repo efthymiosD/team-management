@@ -86,6 +86,6 @@ class TeamController {
     PlayerProfileInfo registerPlayer(@PathVariable UUID teamId,
             @Valid @RequestBody PlayerProfileRegistrationRequest request) {
         return registrations.registerPlayer(teamId, request.fullName(), request.phone(),
-                request.birthDate(), request.nationality());
+                request.birthDate(), request.nationality(), request.preferredPosition());
     }
 }

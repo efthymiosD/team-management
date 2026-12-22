@@ -12,7 +12,7 @@ import lombok.NoArgsConstructor;
 
 /**
  * An announced game with a participation vote. The voting window opens at
- * creation (D12 — no branch) and closes at {@code voting_closes_at}: the
+ * creation (no branch) and closes at {@code voting_closes_at}: the
  * admin's override (≤ start, kept as audit) or the match start itself. The
  * confirmation and kick-off lock columns exist on the row from the start
  * (NULL) — their lifecycle is the state machine's, not creation's.
@@ -59,7 +59,7 @@ class Match {
         Objects.requireNonNull(teamId, "team id must not be null");
         Objects.requireNonNull(startsAt, "match start must not be null");
         Objects.requireNonNull(createdBy, "creating profile must not be null");
-        // REQ-21: strict future — startsAt ≤ now rejects (an exactly-now
+        // Strict future — startsAt ≤ now rejects (an exactly-now
         // kick-off is de facto unselectable).
         if (!startsAt.isAfter(now)) {
             throw new BusinessException(ErrorCode.MATCH_KICKOFF_IN_PAST);
@@ -78,13 +78,13 @@ class Match {
                 data.createdBy(), data.createdAt(), data.lockedAt());
     }
 
-    /** Stamps the confirmation (D8 quorum or rule 8 manual) — never re-stamps. */
+    /** Stamps the confirmation (quorum or manual) — never re-stamps. */
     void confirm(MatchConfirmationSource source, Instant confirmedAt) {
         this.confirmedAt = confirmedAt;
         this.confirmationSource = source;
     }
 
-    /** D7: the confirmation columns reset together, never partially. */
+    /** The confirmation columns reset together, never partially. */
     void deConfirm() {
         this.confirmedAt = null;
         this.confirmationSource = null;

@@ -49,7 +49,7 @@ class MatchController {
         return matchQuery.detail(teamId, matchId);
     }
 
-    /** REQ-22: the remaining slots for a date — a bare JSON array of HH:mm strings. */
+    /** The remaining slots for a date — a bare JSON array of HH:mm strings. */
     @GetMapping("/api/teams/{teamId}/kick-off-slots")
     List<String> kickOffSlots(@PathVariable UUID teamId,
             @RequestParam(required = false) String date) {

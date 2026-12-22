@@ -43,6 +43,9 @@ CREATE UNIQUE INDEX teams_name_unique ON teams (name);
 -- (one profile per account). The self-service contact set is a VALIDATED
 -- phone number (required on save) plus an optional birthday; nationality is
 -- an ISO 3166-1 alpha-2 country code (flag rendering is presentation-only).
+-- `preferred_position` is the player's preferred on-pitch role
+-- (GK/DEFENDER/MIDFIELDER/ATTACKER), NULL until set — imported players
+-- may never have one and balance in the UNSPECIFIED bucket).
 -- photo_path is the uploaded photo's web path. claim_token_hash stores the
 -- SHA-256 of the single-use claim token — the RAW token appears exactly once
 -- (in the admin registration response / minted link) and never at rest
@@ -55,6 +58,7 @@ CREATE TABLE player_profiles
     phone           VARCHAR(32)  NULL,
     birth_date      DATE         NULL,
     nationality     VARCHAR(2)   NULL,
+    preferred_position VARCHAR(16) NULL,
     photo_path      TEXT         NULL,
     account_id      UUID         NULL,
     claim_token_hash VARCHAR(64) NULL,
@@ -63,13 +67,15 @@ CREATE TABLE player_profiles
     version     BIGINT       NOT NULL DEFAULT 0,
     CONSTRAINT player_profiles_name_length CHECK (char_length(full_name) BETWEEN 1 AND 200),
     CONSTRAINT player_profiles_nationality_check CHECK (nationality ~ '^[A-Z]{2}$'),
-    CONSTRAINT player_profiles_phone_check CHECK (phone ~ '^\+[0-9][0-9 -]{5,18}[0-9]$')
+    CONSTRAINT player_profiles_phone_check CHECK (phone ~ '^\+[0-9][0-9 -]{5,18}[0-9]$'),
+    CONSTRAINT player_profiles_position_check
+        CHECK (preferred_position IN ('GK', 'DEFENDER', 'MIDFIELDER', 'ATTACKER'))
 );
 CREATE UNIQUE INDEX player_profiles_account_unique ON player_profiles (account_id);
 CREATE UNIQUE INDEX player_profiles_claim_token_unique ON player_profiles (claim_token_hash);
 
 -- ---------------------------------------------------------------------------
--- One-time team join invites (owner decision 2026-11-15: the open join link
+-- One-time team join invites (the open join link
 -- was exploitable). The RAW token appears exactly once — in the minted link;
 -- storage holds the SHA-256 hash only (decoupledx-common ADR-0003). Single
 -- use via an atomic guarded UPDATE; revocation = DELETE (no expiry).
@@ -92,7 +98,7 @@ CREATE INDEX team_invites_team_idx ON team_invites (team_id);
 -- profile, so history survives); the at-least-one-admin invariant is enforced
 -- in the domain service under a locking read (and covered by a concurrency
 -- spec). Unclaimed profiles removed from their last team are hard-deleted
--- together with their invitation (owner decision 2026-11-15).
+-- together with their invitation.
 -- ---------------------------------------------------------------------------
 CREATE TABLE team_memberships
 (
@@ -107,7 +113,7 @@ CREATE TABLE team_memberships
 CREATE INDEX team_memberships_profile_idx ON team_memberships (profile_id);
 
 -- ---------------------------------------------------------------------------
--- Matches: announced games for a team with a participation vote (Phase 3).
+-- Matches: announced games for a team with a participation vote.
 -- Voting opens immediately at creation and closes at `voting_closes_at` =
 -- `starts_at` minus the creator's duration preset (`closes_preset` — the
 -- audit of the choice; KICKOFF closes at kick-off itself). Ballots freeze at
@@ -168,4 +174,239 @@ CREATE TABLE match_participant_snapshots
     full_name  VARCHAR(200) NOT NULL,
     voted_at   TIMESTAMPTZ  NOT NULL,
     CONSTRAINT match_participant_snapshots_pk PRIMARY KEY (match_id, profile_id)
+);
+
+-- ---------------------------------------------------------------------------
+-- Seasons (per team): every team has AT MOST ONE OPEN season —
+-- created lazily as Season 1 on the first stats write/import; a team admin
+-- ENDS the season (archive → close → the next season auto-opens in one
+-- transaction). The partial-unique index enforces the one-open-per-team
+-- invariant at the database level; `ended_at`/`ended_by` are set together
+-- on close.
+-- ---------------------------------------------------------------------------
+CREATE TABLE seasons
+(
+    id         UUID        NOT NULL PRIMARY KEY,
+    team_id    UUID        NOT NULL REFERENCES teams (id),
+    sequence   INT         NOT NULL,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    ended_at   TIMESTAMPTZ NULL,
+    ended_by   UUID        NULL REFERENCES player_profiles (id),
+    CONSTRAINT seasons_unique_per_team UNIQUE (team_id, sequence)
+);
+CREATE UNIQUE INDEX seasons_one_open_per_team ON seasons (team_id) WHERE ended_at IS NULL;
+
+-- ---------------------------------------------------------------------------
+-- Player power: ONE current power score per person —
+-- player-level, not per team/season (the person's skill does not fork per
+-- team; season history lives in the archives and the audit snapshots). No
+-- row exists until an admin first sets a value: reads fall back to the
+-- configured default (lazy default — no backfill, no cross-module coupling).
+-- ---------------------------------------------------------------------------
+CREATE TABLE player_power
+(
+    profile_id UUID        NOT NULL PRIMARY KEY,
+    power      INT         NOT NULL,
+    updated_by UUID        NOT NULL REFERENCES player_profiles (id),
+    updated_at TIMESTAMPTZ NOT NULL,
+    version    BIGINT      NOT NULL DEFAULT 0,
+    CONSTRAINT player_power_range_check CHECK (power BETWEEN 0 AND 100)
+);
+
+-- ---------------------------------------------------------------------------
+-- Player stats (season-scoped): the ranking counters
+-- per (team, season, player) — recomputed from results in the same
+-- transaction as every result write/edit/delete (results are the single
+-- source of truth). `registration_order` is the per-(team, player) lifetime
+-- tiebreaker of the ranking comparator.
+-- ---------------------------------------------------------------------------
+CREATE TABLE player_stats
+(
+    team_id            UUID         NOT NULL REFERENCES teams (id),
+    season_id          UUID         NOT NULL REFERENCES seasons (id),
+    profile_id         UUID         NOT NULL REFERENCES player_profiles (id),
+    games              INT          NOT NULL,
+    wins               INT          NOT NULL,
+    draws              INT          NOT NULL,
+    losses             INT          NOT NULL,
+    points             INT          NOT NULL,
+    full_name          VARCHAR(200) NOT NULL,
+    registration_order BIGINT       NOT NULL,
+    version            BIGINT       NOT NULL DEFAULT 0,
+    CONSTRAINT player_stats_pk PRIMARY KEY (team_id, season_id, profile_id),
+    CONSTRAINT player_stats_registration_order_unique UNIQUE (team_id, registration_order)
+);
+
+-- ---------------------------------------------------------------------------
+-- Career stats (per team + player): the CROSS-SEASON
+-- accumulator behind the persistent tier — recomputed in every
+-- recalculation transaction as the sum over the team's player_stats rows
+-- across all seasons (same-source idempotence: season stats from results,
+-- career stats from season stats — no incremental drift). The tier is
+-- derived read-time from `points` and therefore persists across seasons.
+-- ---------------------------------------------------------------------------
+CREATE TABLE career_stats
+(
+    team_id    UUID         NOT NULL REFERENCES teams (id),
+    profile_id UUID         NOT NULL REFERENCES player_profiles (id),
+    games      INT          NOT NULL,
+    wins       INT          NOT NULL,
+    draws      INT          NOT NULL,
+    losses     INT          NOT NULL,
+    points     INT          NOT NULL,
+    full_name  VARCHAR(200) NOT NULL,
+    version    BIGINT       NOT NULL DEFAULT 0,
+    CONSTRAINT career_stats_pk PRIMARY KEY (team_id, profile_id)
+);
+
+-- ---------------------------------------------------------------------------
+-- Match results: the final score of a played match, recorded by a
+-- team admin AFTER kick-off with the snapshot sides. Exactly ONE of
+-- (app match row, dataset identity) is present: app-recorded results carry
+-- `match_id`; legacy-imported ones carry the `dataset_id` + `source_row`
+-- source dataset identity (idempotent re-import via the partial-unique index).
+-- `season_id` is the team's open season at WRITE time — a result recorded
+-- after a season boundary belongs to the new season (recorded consequence).
+-- One result per match is enforced by the partial-unique index.
+-- ---------------------------------------------------------------------------
+CREATE TABLE match_results
+(
+    id          UUID         NOT NULL PRIMARY KEY,
+    match_id    UUID         NULL REFERENCES matches (id),
+    team_id     UUID         NOT NULL REFERENCES teams (id),
+    score_a     INT          NOT NULL,
+    score_b     INT          NOT NULL,
+    season_id   UUID         NOT NULL REFERENCES seasons (id),
+    dataset_id  VARCHAR      NULL,
+    source_row  INT          NULL,
+    created_by  UUID         NOT NULL REFERENCES player_profiles (id),
+    updated_by  UUID         NOT NULL REFERENCES player_profiles (id),
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ  NOT NULL,
+    version     BIGINT       NOT NULL DEFAULT 0,
+    CONSTRAINT match_results_scores_check CHECK (score_a >= 0 AND score_b >= 0),
+    CONSTRAINT match_results_identity_check
+        CHECK ((match_id IS NOT NULL AND dataset_id IS NULL AND source_row IS NULL)
+            OR (match_id IS NULL AND dataset_id IS NOT NULL AND source_row IS NOT NULL))
+);
+CREATE UNIQUE INDEX match_results_one_per_match ON match_results (match_id) WHERE match_id IS NOT NULL;
+CREATE UNIQUE INDEX match_results_dataset_row_unique
+    ON match_results (dataset_id, source_row) WHERE dataset_id IS NOT NULL AND source_row IS NOT NULL;
+
+-- ---------------------------------------------------------------------------
+-- Result sides: the recorded side assignment per participant,
+-- snapshotted from the match's final roster at result time. `full_name` is
+-- denormalized so history survives profile edits/deletion (no profile FK by
+-- design — same pattern as the match participant snapshots).
+-- ---------------------------------------------------------------------------
+CREATE TABLE result_sides
+(
+    result_id  UUID         NOT NULL REFERENCES match_results (id) ON DELETE CASCADE,
+    profile_id UUID         NOT NULL,
+    side       CHAR(1)      NOT NULL,
+    full_name  VARCHAR(200) NOT NULL,
+    CONSTRAINT result_sides_pk PRIMARY KEY (result_id, profile_id),
+    CONSTRAINT result_sides_side_check CHECK (side IN ('A', 'B'))
+);
+
+-- ---------------------------------------------------------------------------
+-- Assignment proposals: a deterministic balanced-teams proposal
+-- for a match (sizes 10/12 only). `seed` stores the RNG seed so the
+-- proposal is reproducible; `balance_score`/`penalty_score` are the
+-- objective's components; `generation` counts regenerations. The by-columns
+-- follow the state: proposed_by at creation, adjusted_by/adjusted_at when a
+-- swap was applied (DRAFT only), finalized_by/finalized_at on finalize.
+-- ---------------------------------------------------------------------------
+CREATE TABLE assignment_proposals
+(
+    id            UUID        NOT NULL PRIMARY KEY,
+    match_id      UUID        NOT NULL REFERENCES matches (id),
+    state         VARCHAR(16) NOT NULL,
+    generation    INT         NOT NULL,
+    seed          VARCHAR     NOT NULL,
+    balance_score INT         NOT NULL,
+    penalty_score INT         NOT NULL,
+    adjusted      BOOLEAN     NOT NULL DEFAULT false,
+    proposed_by   UUID        NOT NULL REFERENCES player_profiles (id),
+    adjusted_by   UUID        NULL REFERENCES player_profiles (id),
+    finalized_by  UUID        NULL REFERENCES player_profiles (id),
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    adjusted_at   TIMESTAMPTZ NULL,
+    finalized_at  TIMESTAMPTZ NULL,
+    updated_at    TIMESTAMPTZ NOT NULL,
+    version       BIGINT      NOT NULL DEFAULT 0,
+    CONSTRAINT assignment_proposals_match_unique UNIQUE (match_id),
+    CONSTRAINT assignment_proposals_state_check CHECK (state IN ('DRAFT', 'FINALIZED'))
+);
+
+-- ---------------------------------------------------------------------------
+-- Proposal sides: the proposed side per roster player — side A /
+-- side B / BENCH (the remainder when the roster doesn't split evenly).
+-- `full_name` is denormalized (same pattern as the other audit snapshots).
+-- ---------------------------------------------------------------------------
+CREATE TABLE assignment_sides
+(
+    proposal_id UUID         NOT NULL REFERENCES assignment_proposals (id) ON DELETE CASCADE,
+    profile_id  UUID         NOT NULL,
+    side        VARCHAR(8)   NOT NULL,
+    full_name   VARCHAR(200) NOT NULL,
+    CONSTRAINT assignment_sides_pk PRIMARY KEY (proposal_id, profile_id),
+    CONSTRAINT assignment_sides_side_check CHECK (side IN ('A', 'B', 'BENCH'))
+);
+
+-- ---------------------------------------------------------------------------
+-- Proposal strengths: the STRENGTH snapshot the balancer consumed
+-- — the RESOLVED power score (incl. the configured default) and the
+-- preferred position (NULL = UNSPECIFIED bucket) at proposal time, so the
+-- audit survives later power edits and the config changing.
+-- ---------------------------------------------------------------------------
+CREATE TABLE proposal_strengths
+(
+    proposal_id        UUID         NOT NULL REFERENCES assignment_proposals (id) ON DELETE CASCADE,
+    profile_id         UUID         NOT NULL,
+    power              INT          NOT NULL,
+    preferred_position VARCHAR(16)  NULL,
+    full_name          VARCHAR(200) NOT NULL,
+    CONSTRAINT proposal_strengths_pk PRIMARY KEY (proposal_id, profile_id)
+);
+
+-- ---------------------------------------------------------------------------
+-- Assignment history: the all-time record of which side a player
+-- was finally assigned to per match — the pairing/rotation memory the
+-- balancer consumes (persists across seasons by design). `full_name` is
+-- denormalized; rows cascade with their match.
+-- ---------------------------------------------------------------------------
+CREATE TABLE assignment_history
+(
+    team_id    UUID         NOT NULL REFERENCES teams (id),
+    match_id   UUID         NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+    profile_id UUID         NOT NULL REFERENCES player_profiles (id) ON DELETE CASCADE,
+    side       VARCHAR(8)   NOT NULL,
+    full_name  VARCHAR(200) NOT NULL,
+    CONSTRAINT assignment_history_pk PRIMARY KEY (team_id, match_id, profile_id)
+);
+
+-- ---------------------------------------------------------------------------
+-- Season ranking rows: the ARCHIVED ranking projection,
+-- materialized at season end (one row per ranked player) — previewable
+-- read-only forever. `win_rate_permille` is the rounded permille; `rank`/`tier`
+-- are the season ranking's position and tier; `career_points`/`career_tier`
+-- snapshot the persistent career state as of season end.
+-- ---------------------------------------------------------------------------
+CREATE TABLE season_ranking_rows
+(
+    season_id        UUID         NOT NULL REFERENCES seasons (id) ON DELETE CASCADE,
+    profile_id       UUID         NOT NULL,
+    games            INT          NOT NULL,
+    wins             INT          NOT NULL,
+    draws            INT          NOT NULL,
+    losses           INT          NOT NULL,
+    points           INT          NOT NULL,
+    win_rate_permille INT         NOT NULL,
+    rank             INT          NULL,
+    tier             VARCHAR      NULL,
+    career_points    INT          NOT NULL,
+    career_tier      VARCHAR      NULL,
+    full_name        VARCHAR(200) NOT NULL,
+    CONSTRAINT season_ranking_rows_pk PRIMARY KEY (season_id, profile_id)
 );

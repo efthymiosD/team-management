@@ -43,12 +43,12 @@ class TeamRegistrationServiceImpl implements TeamRegistrationService {
      */
     @Override
     public PlayerProfileInfo registerPlayer(UUID teamId, String fullName, String phone,
-            LocalDate birthDate, String nationality) {
+            LocalDate birthDate, String nationality, PreferredPosition preferredPosition) {
         return tx.run(() -> {
             permissions.requireAdmin(teamId);
             String rawToken = OneTimeTokens.generate();
             PlayerProfile profile = PlayerProfile.unclaimed(fullName, phone, birthDate,
-                    nationality, OneTimeTokens.hash(rawToken), clock.instant());
+                    nationality, preferredPosition, OneTimeTokens.hash(rawToken), clock.instant());
             PlayerProfileDataValue savedProfile = profiles.save(profile.toData());
             memberships.save(TeamMembership
                     .create(teamId, savedProfile.id(), TeamMembershipRole.PLAYER, clock.instant())

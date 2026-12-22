@@ -20,7 +20,7 @@
         <span th:text="#{app.name}">Team Management</span>
       </a>
       <div class="nav-right">
-        <!-- Plan-v5 D2: brand → teams home; "Matches" is the primary link
+        <!-- Brand → teams home; "Matches" is the primary link
              (aria-current on the main page), "Teams" secondary (create and
              manage live on the teams home, `/`). -->
         <a class="nav-link" th:if="${currentUser.authenticated}" th:href="@{/matches}"
@@ -49,7 +49,7 @@
              th:classappend="${locale == 'el'} ? 'active'"
              th:attr="aria-current=${locale == 'el'} ? 'true' : null">EL</a>
         </div>
-        <!-- Manual theme switch (approved mockup §11): Auto = no data-theme
+        <!-- Manual theme switch: Auto = no data-theme
              attribute (prefers-color-scheme decides); Light/Dark force the
              scheme via the server-read cookie. Works without JS (form POST
              per segment); app.js enhances in place with no reload. -->

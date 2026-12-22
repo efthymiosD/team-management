@@ -8,8 +8,7 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * The close-preset resolution (plan-v5 REQ-20) and the strict-future rule
- * (REQ-21) as pure logic: voting closes at `starts_at − duration` (KICKOFF →
+ * The close-preset resolution and the strict-future rule as pure logic: voting closes at `starts_at − duration` (KICKOFF →
  * the kick-off itself); a kick-off at or before the server clock is
  * MATCH_KICKOFF_IN_PAST (equality rejects — an exactly-now kick-off is de
  * facto unselectable). Creation persists unconfirmed + unlocked. No Spring,
@@ -52,7 +51,7 @@ class MatchDeadlineSpec extends Specification {
         e.errorCode() == ErrorCode.VALIDATION_FAILED
     }
 
-    def "a kick-off at or before the server clock is MATCH_KICKOFF_IN_PAST (REQ-21)"() {
+    def "a kick-off at or before the server clock is MATCH_KICKOFF_IN_PAST"() {
         when: "strictly in the past"
         Match.create(UUID.randomUUID(), Instant.parse("2026-09-01T09:00:00Z"),
                 MatchClosePreset.KICKOFF, null, 10, UUID.randomUUID(), NOW)

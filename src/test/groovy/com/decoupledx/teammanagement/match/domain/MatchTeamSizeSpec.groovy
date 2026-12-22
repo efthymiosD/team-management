@@ -6,7 +6,7 @@ import spock.lang.Specification
 
 /**
  * The predefined size option set and the display-only side-structure mapping
- * (owner rule 1 + D-P12): pure domain logic, no Spring and no database.
+ * — pure domain logic, no Spring and no database.
  */
 class MatchTeamSizeSpec extends Specification {
 

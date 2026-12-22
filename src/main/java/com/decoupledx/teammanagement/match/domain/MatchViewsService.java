@@ -25,7 +25,7 @@ class MatchViewsService {
 
     /**
      * The team's matches (closest kick-off first): the live opt-in state
-     * pre-kick-off, the frozen snapshot list post-kick-off (D10) — snapshots
+     * pre-kick-off, the frozen snapshot list post-kick-off — snapshots
      * were batch-loaded for the kicked-off matches only.
      */
     List<MatchInfo> list(List<MatchDataValue> teamMatches, Map<UUID, Integer> ballotCounts,

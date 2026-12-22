@@ -11,7 +11,7 @@ import java.util.UUID;
  * a successful claim the token is cleared, and the unique claim-token/account
  * columns make any race an honest 409 (the DB is the truth). An account that
  * already has a profile MERGES instead: their own profile wins, the
- * placeholder is hard-deleted (owner decision 2026-11-15).
+ * placeholder is hard-deleted.
  */
 public interface ProfileClaimService {
 

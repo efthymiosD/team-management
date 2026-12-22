@@ -41,7 +41,8 @@ class HomeWebUiIntegrationSpec extends PostgresIntegrationSpec {
         mvc.perform(post("/players/me/profile").with(JwtSupport.account(account))
                 .with(SecurityMockMvcRequestPostProcessors.csrf())
                 .param("fullName", "Player")
-                .param("phone", "+48 600 000 000"))
+                .param("phone", "+48 600 000 000")
+                .param("preferredPosition", "GK"))
                 .andExpect(status().is3xxRedirection())
     }
 

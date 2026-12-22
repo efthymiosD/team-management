@@ -1,6 +1,7 @@
 package com.decoupledx.teammanagement.team.domain.port;
 
 import com.decoupledx.teammanagement.team.adapter.api.PlayerProfileInfo;
+import com.decoupledx.teammanagement.team.domain.PreferredPosition;
 import java.time.LocalDate;
 
 /**
@@ -13,5 +14,5 @@ import java.time.LocalDate;
 public interface PlayerProfileService {
 
     PlayerProfileInfo applyMyProfile(String fullName, String phone, LocalDate birthDate,
-            String nationality);
+            String nationality, PreferredPosition preferredPosition);
 }

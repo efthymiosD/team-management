@@ -62,7 +62,7 @@ class MatchQueryServiceImpl implements MatchQueryService {
         Instant now = clock.instant();
         boolean kickedOff = !now.isBefore(match.startsAt());
         if (kickedOff && match.lockedAt() == null) {
-            // D-P02: the first access at/after kick-off finalizes lazily; the
+            // The first access at/after kick-off finalizes lazily; the
             // snapshot rows are persisted by the time this returns (winner or
             // loser alike), so the view below reads them.
             matches.finalizeKickOff(matchId, now);
@@ -76,7 +76,7 @@ class MatchQueryServiceImpl implements MatchQueryService {
 
     @Override
     public MyMatchesInfo listMyMatches(List<UUID> teamIds) {
-        // REQ-19: the caller's CURRENT teams (removed excluded by
+        // The caller's CURRENT teams (removed excluded by
         // construction); the optional filter is intersected — unknown or
         // foreign ids are ignored, never a 404.
         List<TeamDirectoryInfo> directory = permissions.myTeamsDirectory();
@@ -142,16 +142,16 @@ class MatchQueryServiceImpl implements MatchQueryService {
         try {
             day = LocalDate.parse(date);
         } catch (Exception missingOrMalformed) {
-            // Absent/unparseable date → 400 VALIDATION_FAILED (BV-044).
+            // Absent/unparseable date → 400 VALIDATION_FAILED.
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        // Shared with the webui's server-side initial render (REQ-22).
+        // Shared with the webui's server-side initial render.
         return kickOffSlots.remainingSlots(day, clock.instant()).stream()
                 .map(LocalTime::toString)
                 .toList();
     }
 
-    /** D-P02: kicked-off but not-yet-locked matches finalize on this access. */
+    /** Kicked-off but not-yet-locked matches finalize on this access. */
     private void finalizeUnlocked(List<MatchDataValue> teamMatches, List<UUID> kickedOff,
             Instant now) {
         Set<UUID> unlocked = teamMatches.stream()
