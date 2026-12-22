@@ -1,8 +1,8 @@
-package com.decoupledx.teammanagement.competition.domain;
+package com.decoupledx.teammanagement.ranking.domain;
 
 import com.decoupledx.common.error.BusinessException;
-import com.decoupledx.teammanagement.competition.domain.port.MatchResultDataValue;
-import com.decoupledx.teammanagement.competition.domain.port.RecordedSideDataValue;
+import com.decoupledx.teammanagement.ranking.domain.port.MatchResultDataValue;
+import com.decoupledx.teammanagement.ranking.domain.port.RecordedSideDataValue;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import java.time.Instant;
 import java.util.ArrayList;

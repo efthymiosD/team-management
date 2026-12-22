@@ -1,4 +1,4 @@
-package com.decoupledx.teammanagement.competition.domain;
+package com.decoupledx.teammanagement.ranking.domain;
 
 /**
  * The minimal season-standing shape the comparator and rank walk consume.

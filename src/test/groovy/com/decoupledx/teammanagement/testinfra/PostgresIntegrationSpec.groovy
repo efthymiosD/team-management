@@ -55,7 +55,7 @@ abstract class PostgresIntegrationSpec extends Specification {
 
     /**
      * Truncates the given tables so specs stay order-independent. The match
-     * tables AND the competition tables are ALWAYS included (deduped): they
+     * tables AND the ranking tables are ALWAYS included (deduped): they
      * FK-reference teams/player_profiles/matches, so any spec truncating
      * those must truncate the referencing tables in the SAME statement
      * (single TRUNCATE — FK ordering is a non-issue).

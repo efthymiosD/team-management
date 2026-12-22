@@ -1,6 +1,6 @@
-package com.decoupledx.teammanagement.competition.domain;
+package com.decoupledx.teammanagement.ranking.domain;
 
-import com.decoupledx.teammanagement.competition.domain.port.SeasonDataValue;
+import com.decoupledx.teammanagement.ranking.domain.port.SeasonDataValue;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.Getter;

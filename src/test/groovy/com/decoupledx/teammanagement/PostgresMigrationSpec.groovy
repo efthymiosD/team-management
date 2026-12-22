@@ -36,9 +36,9 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
         thrown(DuplicateKeyException)
     }
 
-    // --- competition schemas ------------------------------------------------
+    // --- ranking schemas ----------------------------------------------------------------------
 
-    def "the competition tables exist"() {
+    def "the ranking tables exist"() {
         expect:
         jdbc.queryForObject(
                 "SELECT count(*) FROM information_schema.tables WHERE table_name = ?",

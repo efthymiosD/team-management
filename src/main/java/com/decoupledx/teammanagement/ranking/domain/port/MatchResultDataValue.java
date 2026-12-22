@@ -1,4 +1,4 @@
-package com.decoupledx.teammanagement.competition.domain.port;
+package com.decoupledx.teammanagement.ranking.domain.port;
 
 
 import java.time.Instant;

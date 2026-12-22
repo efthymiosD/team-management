@@ -1,6 +1,6 @@
-package com.decoupledx.teammanagement.competition.domain.port;
+package com.decoupledx.teammanagement.ranking.domain.port;
 
-import com.decoupledx.teammanagement.competition.domain.ResultSide;
+import com.decoupledx.teammanagement.ranking.domain.ResultSide;
 
 import java.util.UUID;
 

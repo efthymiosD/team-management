@@ -23,7 +23,7 @@ class ModularitySpec extends Specification {
                 .collect { it.getDisplayName() }
                 .sort()
         then:
-        modules == ["Competition", "Identity", "Match", "Shared", "Team", "Teamassignment",
+        modules == ["Identity", "Match", "Matchsides", "Ranking", "Shared", "Team",
             "Webui"]
     }
 }

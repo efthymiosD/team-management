@@ -1,4 +1,4 @@
-package com.decoupledx.teammanagement.competition.domain;
+package com.decoupledx.teammanagement.ranking.domain;
 
 /**
  * The two recorded sides of a match result.
