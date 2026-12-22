@@ -23,6 +23,13 @@ public interface TeamApi {
 
     List<TeamInfo> myTeams();
 
+    /**
+     * The acting viewer's CURRENT teams with attribution + admin flags (one
+     * batched query; removed teams excluded) — the matches aggregate's
+     * membership surface (plan-v5 D-P01 rev).
+     */
+    List<TeamDirectoryInfo> myTeamsDirectory();
+
     /** Admin-only: mints a fresh ONE-TIME join invite (raw token included). */
     TeamInviteInfo mintInvite(UUID teamId);
 

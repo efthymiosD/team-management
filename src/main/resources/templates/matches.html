@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${locale}" th:data-theme="${theme}">
+<head th:replace="~{fragments/navigation :: head(${teamLocked and teamName != null ? teamName : null})}"></head>
+<body>
+<div th:replace="~{fragments/navigation :: navigation}"></div>
+<main class="container" id="main">
+  <div class="flash" th:if="${message != null}" role="status" th:text="${message}"></div>
+  <div class="flash flash-error" th:if="${error != null}" role="alert" th:text="${error}"></div>
+
+  <div class="section-head">
+    <h1 th:text="#{matches.main.title}">Matches</h1>
+    <span class="count-pill" th:if="${upcomingCount > 0}"
+          th:text="#{match.upcomingCount(${upcomingCount})}">3 upcoming</span>
+  </div>
+
+  <!-- Filter chips (aggregate only — plan-v5 D1/D2): plain links, multi-select,
+       no-JS functional; the team-scoped page is filter-locked. -->
+  <div class="filter-chips" th:if="${!teamLocked}">
+    <a class="chip" th:href="@{/matches}" th:aria-pressed="${!filterActive}"
+       th:text="#{matches.filter.allTeams}">All my teams</a>
+    <a class="chip" th:each="chip : ${filterChips}" th:href="${chip.href}"
+       th:aria-pressed="${chip.selected}">
+      <span class="crest crest-sm" aria-hidden="true"
+            th:text="${#strings.toUpperCase(#strings.substring(chip.name, 0, 1))}">S</span><span
+        th:text="${chip.name}">Team</span></a>
+  </div>
+
+  <!-- Hero card (Alternative C): the earliest kick-off among non-started
+       matches — big venue-zone typography, meter (aria-hidden; the count text
+       carries meaning), ONE CTA reflecting the state. -->
+  <div class="hero-card" style="margin-top:1rem" th:if="${hero != null}">
+    <div class="match-head">
+      <span class="crest" aria-hidden="true"
+            th:text="${#strings.toUpperCase(#strings.substring(hero.teamName, 0, 1))}">S</span>
+      <div style="min-width:0;flex:1">
+        <p class="team-attr" style="margin:0" th:text="${hero.teamName}">Sunday League FC</p>
+      </div>
+      <span class="status-pill" th:classappend="${hero.statusClass}" th:text="${hero.statusText}">Open</span>
+    </div>
+    <h3 style="margin:.5rem 0 .2rem;font-size:1.15rem" th:text="${hero.title}">Sunday friendly</h3>
+    <p class="hero-when"><time th:datetime="${hero.kickOff.iso}" th:text="${hero.kickOff.display}">Sat 20 Dec 2026, 18:00</time></p>
+    <p class="muted" style="margin:0;font-size:.9rem">
+      <span th:text="#{match.votingCloses}">Voting closes</span>
+      <time th:datetime="${hero.votingCloses.iso}" th:text="${hero.votingCloses.display}">Sat 20 Dec 2026, 16:00</time>
+      <span th:if="${hero.presetText != null}" th:text="' · ' + ${hero.presetText}"> · 2 h before kick-off</span>
+    </p>
+    <div class="meter" aria-hidden="true"><i th:style="'width:' + ${hero.meterPercent} + '%'"></i></div>
+    <div class="meter-row">
+      <span th:text="${hero.countText}">7 / 10 in</span>
+      <span th:text="${hero.sideText}">5 v 5</span>
+    </div>
+    <div class="match-actions" th:if="${hero.windowOpen and !hero.confirmed and !hero.myBallot}">
+      <form th:action="@{/teams/{teamId}/matches/{matchId}/vote(teamId=${hero.teamId}, matchId=${hero.id})}"
+            method="post">
+        <input type="hidden" name="back" value="team" th:if="${teamLocked}">
+        <input type="hidden" name="team" th:each="f : ${activeFilter}" th:value="${f}" th:if="${!teamLocked}">
+        <button type="submit" class="btn btn-primary btn-lg" th:text="#{match.vote.in}">I'm in</button>
+      </form>
+    </div>
+    <div class="match-actions" th:if="${hero.windowOpen and hero.myBallot}">
+      <span class="you-pill" th:text="#{match.youPill}">You're in</span>
+      <form th:action="@{/teams/{teamId}/matches/{matchId}/opt-out(teamId=${hero.teamId}, matchId=${hero.id})}"
+            method="post">
+        <input type="hidden" name="back" value="team" th:if="${teamLocked}">
+        <input type="hidden" name="team" th:each="f : ${activeFilter}" th:value="${f}" th:if="${!teamLocked}">
+        <button type="submit" class="btn btn-ghost" th:text="#{match.vote.out}">Opt out</button>
+      </form>
+      <p class="action-hint" th:if="${hero.confirmed}"
+         th:text="#{match.confirmed.youHint}">Opting out reopens voting for this match.</p>
+    </div>
+  </div>
+
+  <!-- Hero absent (Alternative C's degrade): the summary strip + the
+       nothing-to-vote-on state when teams exist but nothing is upcoming. -->
+  <div class="summary-strip"
+       th:if="${hero == null and (!#lists.isEmpty(pastRows) or !#lists.isEmpty(upcomingRows))}">
+    <span><b th:text="${needsMyVoteCount}">0</b>&nbsp;<span th:text="#{matches.summary.needsVote}">need your vote</span></span>
+    <span class="dot" aria-hidden="true">·</span>
+    <span th:text="#{matches.hero.absent.title}">Nothing to vote on right now.</span>
+  </div>
+  <div class="card empty-state" style="margin-top:1rem"
+       th:if="${hero == null and #lists.isEmpty(upcomingRows)}">
+    <div class="empty-glyph" aria-hidden="true">🗓️</div>
+    <h3 style="margin:0" th:text="#{matches.empty.noMatches.title}">No matches yet</h3>
+    <p class="ct-sub muted" th:text="#{matches.empty.noMatches.sub}">When an admin schedules a match in one of your teams, it shows up here.</p>
+  </div>
+
+  <!-- Also coming up (compact rows) -->
+  <p class="group-head" th:if="${!#lists.isEmpty(upcomingRows)}"
+     th:text="#{matches.group.upcoming}">Also coming up</p>
+  <ul class="compact-list" th:if="${!#lists.isEmpty(upcomingRows)}">
+    <li class="compact-row" th:each="row : ${upcomingRows}">
+      <span class="datebox" aria-hidden="true">
+        <span class="d" th:text="${row.kickOffBoxDay}">23</span><span class="m" th:text="${row.kickOffBoxMonth}">Dec</span>
+      </span>
+      <div class="cr-body">
+        <p class="cr-title" style="margin:0">
+          <span th:text="${row.teamName}">Team</span> — <span th:text="${row.title}">Match</span></p>
+        <p class="cr-sub" style="margin:0">
+          <time th:datetime="${row.kickOff.iso}" th:text="${row.kickOff.display}">Wed 19:30</time>
+          · <span th:text="${row.closesAtKickOff} ? #{match.voting.closesAtKickoff} : #{match.votingCloses} + ' ' + ${row.votingCloses.display}">voting closes at kick-off</span></p>
+      </div>
+      <div class="cr-side">
+        <span class="status-pill" th:classappend="${row.statusClass}" th:text="${row.statusText}">Confirmed</span>
+        <span class="count-pill" th:text="${row.countText}">10 / 10 in</span>
+        <span class="you-pill" th:if="${row.myBallot}" th:text="#{match.youPill}">You're in</span>
+        <form th:if="${row.windowOpen and !row.confirmed and !row.myBallot}"
+              th:action="@{/teams/{teamId}/matches/{matchId}/vote(teamId=${row.teamId}, matchId=${row.id})}"
+              method="post">
+          <input type="hidden" name="back" value="team" th:if="${teamLocked}">
+          <input type="hidden" name="team" th:each="f : ${activeFilter}" th:value="${f}" th:if="${!teamLocked}">
+          <button type="submit" class="btn btn-primary btn-sm" th:text="#{match.vote.in}">I'm in</button>
+        </form>
+        <form th:if="${row.windowOpen and row.myBallot}"
+              th:action="@{/teams/{teamId}/matches/{matchId}/opt-out(teamId=${row.teamId}, matchId=${row.id})}"
+              method="post">
+          <input type="hidden" name="back" value="team" th:if="${teamLocked}">
+          <input type="hidden" name="team" th:each="f : ${activeFilter}" th:value="${f}" th:if="${!teamLocked}">
+          <button type="submit" class="btn btn-ghost btn-sm" th:text="#{match.vote.out}">Opt out</button>
+        </form>
+      </div>
+    </li>
+  </ul>
+
+  <!-- Past (started): date box + frozen roster behind the "Show roster" disclosure -->
+  <p class="group-head" th:if="${!#lists.isEmpty(pastRows)}"
+     th:text="#{matches.group.past}">Past</p>
+  <ul class="compact-list" th:if="${!#lists.isEmpty(pastRows)}">
+    <li class="compact-row" th:each="row : ${pastRows}">
+      <span class="datebox" aria-hidden="true">
+        <span class="d" th:text="${row.kickOffBoxDay}">13</span><span class="m" th:text="${row.kickOffBoxMonth}">Dec</span>
+      </span>
+      <div class="cr-body">
+        <p class="cr-title" style="margin:0">
+          <span th:text="${row.teamName}">Team</span> — <span th:text="${row.title}">Cup quarter-final</span></p>
+        <p class="cr-sub" style="margin:0">
+          <span th:text="#{match.kickedOff.label}">Kicked off</span>
+          <time th:datetime="${row.kickOff.iso}" th:text="${row.kickOff.display}">Sun 15:00</time></p>
+      </div>
+      <div class="cr-side">
+        <span class="status-pill" th:classappend="${row.statusClass}" th:text="${row.statusText}">Started</span>
+        <span class="count-pill" th:text="${row.countText}">11 in</span>
+      </div>
+      <details class="adminctl" style="border-top:0;padding-top:.2rem;margin-top:.4rem;width:100%"
+               th:if="${row.participants != null}">
+        <summary style="font-size:.8rem" th:text="${row.rosterSummary}">Show roster (11 in)</summary>
+        <ul class="participants" style="margin-top:.5rem">
+          <li class="pm-chip" th:each="chip, iter : ${row.participants}" th:if="${iter.index < 4}">
+            <span class="who" th:text="${chip.fullName}">Name</span><span class="when" th:text="${chip.votedOn}">voted 10 Dec</span>
+          </li>
+          <li class="pm-chip" th:if="${row.moreParticipants != null}">
+            <span class="who" th:text="#{match.participants.more(${row.moreParticipants})}">+10 more</span>
+          </li>
+        </ul>
+      </details>
+    </li>
+  </ul>
+
+  <!-- Creation form in a details card (admins only; team picker on the
+       aggregate, fixed team on the team-scoped page). The enforced entry:
+       day select over the horizon + slot select (today = remaining slots,
+       the same shared computation as the REQ-22 endpoint) + duration-preset
+       radiogroup — the server resolves the instant; no closesAt input. -->
+  <section class="card" id="match-form"
+           th:if="${teamLocked ? isAdmin : !#lists.isEmpty(adminTeams)}">
+    <details class="adminctl" open>
+      <summary th:text="#{match.create.title}">New match</summary>
+      <form data-match-form
+            th:attr="data-venue-zone=${venueZone},data-slots-team=${teamLocked ? teamId : 'dynamic'}"
+            th:action="${teamLocked} ? @{/teams/{teamId}/matches(teamId=${teamId})} : @{/matches}"
+            method="post">
+        <div class="field" th:if="${!teamLocked}">
+          <label for="matchTeam" th:text="#{match.form.team}">Team</label>
+          <select class="input" id="matchTeam" name="teamId" required>
+            <option value="" disabled
+                    th:selected="${matchDraft?.teamId == null}">— select —</option>
+            <option th:each="adminTeam : ${adminTeams}" th:value="${adminTeam.teamId}"
+                    th:text="${adminTeam.name}"
+                    th:selected="${matchDraft?.teamId != null and matchDraft?.teamId.toString() == adminTeam.teamId.toString()}"></option>
+          </select>
+          <p class="hint" th:text="#{match.form.team.hint}">Only teams where you're an admin are listed.</p>
+        </div>
+        <fieldset class="size-radios">
+          <legend th:text="#{match.size.legend}">Required team size</legend>
+          <label class="size-opt">
+            <input type="radio" name="requiredTeamSize" value="10"
+                   th:checked="${matchDraft == null or matchDraft?.requiredTeamSize == 10}">
+            <span class="size-text"><span class="size-name" th:text="#{match.size.opt.10}">5 v 5</span><span
+              class="size-num" th:text="#{match.size.opt.players(10)}">10 players</span></span>
+          </label>
+          <label class="size-opt">
+            <input type="radio" name="requiredTeamSize" value="12"
+                   th:checked="${matchDraft?.requiredTeamSize == 12}">
+            <span class="size-text"><span class="size-name" th:text="#{match.size.opt.12}">6 v 6</span><span
+              class="size-num" th:text="#{match.size.opt.players(12)}">12 players</span></span>
+          </label>
+          <label class="size-opt is-disabled" aria-disabled="true" tabindex="-1">
+            <input type="radio" name="requiredTeamSize" value="15" disabled>
+            <span class="size-text"><span class="size-name" th:text="#{match.size.opt.tournament}">Tournament format</span><span
+              class="format-badge" th:text="#{match.size.badge.comingLater}">Coming later</span><span
+              class="size-num" th:text="#{match.size.opt.players(15)}">15 players</span></span>
+            <span class="tip" role="tooltip" th:text="#{match.size.tip.comingSoon}">Tournament formats are coming soon.</span>
+            <span class="visually-hidden" th:text="#{match.size.tip.sr}">Coming soon — not selectable yet.</span>
+          </label>
+          <label class="size-opt is-disabled" aria-disabled="true" tabindex="-1">
+            <input type="radio" name="requiredTeamSize" value="18" disabled>
+            <span class="size-text"><span class="size-name" th:text="#{match.size.opt.tournament}">Tournament format</span><span
+              class="format-badge" th:text="#{match.size.badge.comingLater}">Coming later</span><span
+              class="size-num" th:text="#{match.size.opt.players(18)}">18 players</span></span>
+            <span class="tip" role="tooltip" th:text="#{match.size.tip.comingSoon}">Tournament formats are coming soon.</span>
+            <span class="visually-hidden" th:text="#{match.size.tip.sr}">Coming soon — not selectable yet.</span>
+          </label>
+        </fieldset>
+        <div class="ct-formgrid">
+          <div class="field">
+            <label for="matchStartDate" th:text="#{match.form.date}">Match date</label>
+            <select class="input" id="matchStartDate" name="startDate" required
+                    th:aria-invalid="${matchDraft?.fieldErrors?.get('startDate') != null} ? 'true' : null">
+              <option value="" disabled
+                      th:selected="${matchDraft?.startDate == null or matchDraft?.fieldErrors?.get('startDate') != null}"
+                      th:text="#{match.form.slotPlaceholder}">— select —</option>
+              <option th:each="day : ${slotDays}" th:value="${day}" th:text="${day}"
+                      th:selected="${matchDraft?.startDate == day.toString()}"></option>
+            </select>
+            <p class="hint" th:if="${matchDraft?.fieldErrors?.get('startDate') != null}"
+               style="color:var(--danger-solid);font-weight:600"
+               th:text="${matchDraft.fieldErrors['startDate']}">Kick-off is required.</p>
+            <p class="hint" th:if="${matchDraft?.fieldErrors?.get('startDate') == null}"
+               th:text="#{match.form.date.hint(${slotDaysAhead})}">Today and later only — earlier dates aren't offered.</p>
+          </div>
+          <div class="field">
+            <label for="matchStartTime" th:text="#{match.form.slot}">Kick-off time</label>
+            <select class="input" id="matchStartTime" name="startTime"
+                    th:aria-invalid="${matchDraft?.fieldErrors?.get('startTime') != null} ? 'true' : null">
+              <option value="" disabled
+                      th:selected="${matchDraft?.startTime == null or matchDraft?.fieldErrors?.get('startTime') != null}"
+                      th:text="#{match.form.slotPlaceholder}">— select —</option>
+              <option th:each="slot : ${slotOptions}" th:value="${slot}" th:text="${slot}"
+                      th:selected="${matchDraft?.startTime == slot}"></option>
+            </select>
+            <p class="hint" th:if="${matchDraft?.fieldErrors?.get('startTime') != null}"
+               style="color:var(--danger-solid);font-weight:600"
+               th:text="${matchDraft.fieldErrors['startTime']}">This starting time is not offered.</p>
+            <p class="hint" th:if="${matchDraft?.fieldErrors?.get('startTime') == null}"
+               th:text="${kickOffHint}">Venue hours 10:00–21:30. Today's earlier slots are hidden.</p>
+          </div>
+        </div>
+        <div class="field">
+          <span id="matchCloseLegend" style="font-size:.9rem;font-weight:500"
+                th:text="#{match.close.preset.legend}">Voting closes</span>
+          <div class="seg" role="radiogroup" th:attr="aria-labelledby='matchCloseLegend'">
+            <label><input type="radio" name="closesPreset" value="KICKOFF"
+                          th:checked="${matchDraft == null or matchDraft?.closesPreset == 'KICKOFF'}"><span
+              th:text="#{match.close.preset.kickoff}">At kick-off</span></label>
+            <label><input type="radio" name="closesPreset" value="ONE_HOUR"
+                          th:checked="${matchDraft?.closesPreset == 'ONE_HOUR'}"><span
+              th:text="#{match.close.preset.1h}">1 h before</span></label>
+            <label><input type="radio" name="closesPreset" value="TWO_HOURS"
+                          th:checked="${matchDraft?.closesPreset == 'TWO_HOURS'}"><span
+              th:text="#{match.close.preset.2h}">2 h before</span></label>
+            <label><input type="radio" name="closesPreset" value="SIX_HOURS"
+                          th:checked="${matchDraft?.closesPreset == 'SIX_HOURS'}"><span
+              th:text="#{match.close.preset.6h}">6 h before</span></label>
+            <label><input type="radio" name="closesPreset" value="TWENTY_FOUR_HOURS"
+                          th:checked="${matchDraft?.closesPreset == 'TWENTY_FOUR_HOURS'}"><span
+              th:text="#{match.close.preset.24h}">24 h before</span></label>
+          </div>
+          <p class="hint" id="matchCloseHint" th:text="#{match.close.preview}">The server resolves the exact close time — the flash restates it.</p>
+          <p class="hint" id="matchClosePreview" hidden></p>
+        </div>
+        <div class="field">
+          <label for="matchLabel"><span th:text="#{match.create.label}">Label</span>
+            <span class="muted" th:text="#{match.create.closesAt.optional}">(optional)</span></label>
+          <input class="input" id="matchLabel" name="label" type="text" maxlength="60"
+                 placeholder="Match" th:placeholder="#{match.create.label.placeholder}"
+                 th:value="${matchDraft?.label}">
+          <p class="hint" style="color:var(--danger-solid);font-weight:600"
+             th:if="${matchDraft?.fieldErrors?.get('label') != null}"
+             th:text="${matchDraft.fieldErrors['label']}">The label is too long.</p>
+        </div>
+        <button type="submit" class="btn btn-primary" th:text="#{match.create.submit}">Create match</button>
+      </form>
+    </details>
+  </section>
+</main>
+<script src="/js/app.js" defer></script>
+</body>
+</html>

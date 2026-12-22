@@ -85,6 +85,11 @@ class TeamApiImpl implements TeamApi {
     }
 
     @Override
+    public List<TeamDirectoryInfo> myTeamsDirectory() {
+        return teamQuery.myTeamsDirectory();
+    }
+
+    @Override
     public TeamInviteInfo mintInvite(UUID teamId) {
         return invites.mint(teamId);
     }

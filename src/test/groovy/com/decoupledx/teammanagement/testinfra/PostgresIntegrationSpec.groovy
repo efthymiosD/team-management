@@ -2,6 +2,9 @@ package com.decoupledx.teammanagement.testinfra
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.ArrayList
+import java.util.Arrays
+import java.util.List
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.JdbcTemplate
@@ -50,10 +53,20 @@ abstract class PostgresIntegrationSpec extends Specification {
         registry.add("app.uploads.dir", TEST_UPLOADS_DIR.&toString)
     }
 
-    /** Truncates the given tables so specs stay order-independent. */
+    /**
+     * Truncates the given tables so specs stay order-independent. The three
+     * match tables are ALWAYS included (deduped): matches FK-references
+     * teams/player_profiles, so any spec truncating those must truncate the
+     * match tables in the SAME statement (single TRUNCATE — FK ordering is a
+     * non-issue).
+     */
     void truncate(String... tables) {
-        if (tables.length > 0) {
-            jdbc.update("TRUNCATE " + String.join(", ", tables))
+        List<String> all = new ArrayList<>(Arrays.asList(tables));
+        for (String matchTable : ["matches", "match_ballots", "match_participant_snapshots"]) {
+            if (!all.contains(matchTable)) {
+                all.add(matchTable);
+            }
         }
+        jdbc.update("TRUNCATE " + String.join(", ", all))
     }
 }

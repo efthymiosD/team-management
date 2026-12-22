@@ -98,6 +98,18 @@ app:
   uploads:
     # Player photos / team logos (decision: photo upload is in the MVP scope).
     dir: ${UPLOADS_DIR:uploads}
+  match:
+    venue:
+      # Kick-off slot rules (plan-v4 delta D16): ONE daily opening window —
+      # no overnight (opens-at < closes-at, both validated at startup) —
+      # evaluated in venue-zone wall-clock time; the zone is also the
+      # presentation zone for every rendered time (storage stays UTC).
+      opens-at: "10:00"
+      closes-at: "22:00"
+      timezone: ${APP_VENUE_TIMEZONE:Europe/Warsaw}
+      # The webui's enforced day-select horizon (presentation-only; plan-v5 §4):
+      # two months covers rolling league-season scheduling.
+      slot-days-ahead: ${APP_VENUE_SLOT_DAYS_AHEAD:60}
 
 springdoc:
   swagger-ui:

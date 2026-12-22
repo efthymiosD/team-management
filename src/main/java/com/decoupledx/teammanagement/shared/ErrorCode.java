@@ -21,7 +21,19 @@ public enum ErrorCode implements com.decoupledx.common.error.ErrorCode {
     PROFILE_ALREADY_CLAIMED(409, "Player profile has already been claimed"),
     ACCOUNT_ALREADY_PROFILED(409, "This account already has a player profile"),
     INVITE_UNKNOWN(404, "This invite link is no longer valid"),
-    INVITE_ALREADY_USED(409, "This invite link has already been used");
+    INVITE_ALREADY_USED(409, "This invite link has already been used"),
+    MATCH_NOT_FOUND(404, "Match not found"),
+    MATCH_KICKOFF_IN_PAST(400, "A kick-off in the past cannot be scheduled"),
+    VALIDATION_FAILED(400, "The submitted values are invalid"),
+    MATCH_KICK_OFF_NOT_ON_GRID(400, "Kick-off must be on the whole or half hour"),
+    MATCH_KICK_OFF_OUTSIDE_OPENING(400, "Kick-off must be within the venue opening times"),
+    VOTING_CLOSED(409, "Voting has closed for this match"),
+    BALLOT_ALREADY_RECORDED(409, "You have already voted in this match"),
+    NO_BALLOT_RECORDED(409, "You have not voted in this match"),
+    MATCH_TEAM_SIZE_INVALID(400, "Required team size must be one of 10, 12, 15 or 18"),
+    MATCH_TEAM_SIZE_BELOW_OPTINS(409, "Cannot lower the required team size below the current opt-in count"),
+    MATCH_ALREADY_CONFIRMED(409, "This match is already confirmed"),
+    MATCH_KICKED_OFF(409, "The match has kicked off — the roster is final");
 
     private final int httpStatus;
     private final String defaultMessage;

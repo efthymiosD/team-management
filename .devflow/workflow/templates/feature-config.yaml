@@ -1,0 +1,13 @@
+# DevFlow feature configuration (per feature, in runs/<RUN-ID>/)
+
+feature_id: FEAT-001
+specification: .devflow/specs/FEAT-001.md
+specification_sha256: sha256:placeholder
+feature_type: full-stack            # backend | frontend | full-stack
+capabilities: [backend, frontend]   # must be consistent with feature_type
+ui_design: required                 # required | reuse-existing | not-applicable
+execution: sequential
+plan_status: pending_approval       # pending_approval | approved | superseded
+plan_version: 1
+behavior_manifest: .devflow/specs/FEAT-001.behavior.yaml
+created_at: 2026-11-30T00:00:00Z

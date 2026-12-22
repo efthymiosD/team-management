@@ -1,0 +1,34 @@
+# Behavior Verification Manifest — {{feature_id}}
+# Owner approval freezes scenarios. Implementation may ADD scenarios;
+# deleting/weakening an approved one reopens plan approval.
+
+schema_version: 1
+feature_id: FEAT-001
+status: draft                        # draft | approved
+approved_at: null
+scenarios:
+  - id: BV-001
+    requirement: REQ-01
+    description: >-
+      Observable behavior described in requirement terms.
+    boundary: public API / module entry point (e.g. GET /api/items)
+    inputs:
+      - name: item payload
+        value: {"title": "x"}
+    observable_outputs:
+      - 201 response with created item including id
+    criticality: high                # high | medium | low
+    linked_tests: []                 # filled during implementation; review verifies
+                                     # assertions meaningfully check the requirement
+  - id: BV-002
+    requirement: REQ-02
+    description: >-
+      Rejection path observable at the same boundary.
+    boundary: public API / module entry point
+    inputs:
+      - name: invalid payload
+        value: {}
+    observable_outputs:
+      - 4xx with explicit validation error
+    criticality: medium
+    linked_tests: []
