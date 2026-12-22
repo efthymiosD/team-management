@@ -7,9 +7,9 @@
 
 ## Requirements (consolidated; v1 bullets carry, decisions resolved)
 
-1. **Ranking input (D1, D5)**: implement the Soccerholics ranking system for the MVP as
+1. **Ranking input (D1, D5)**: implement the legacy ranking system (per the rules companion) for the MVP as
    the balancer's strength input — per team. Rules verbatim in the companion
-   `.devflow/specs/phase-4-soccerholics-ranking-rules.md` (authoritative; its §7
+   `.devflow/specs/phase-4-ranking-rules.md` (authoritative; its §7
    regression checks are the acceptance oracle). Later extension with goals/assists/
    GK saves is explicitly future work.
 2. **Results recording (D6)**: match admins enter the final score post-kick-off
@@ -18,7 +18,7 @@
 3. **Leaderboard (D7)**: per-team web leaderboard — rank, player, tier, points, win %,
    games; Top-20 view + full list; rules incl. tiers and the zero-games null rank/tier.
 4. **Balancing (Phase 4 core)**: a pure/testable algorithm proposing two sides from the
-   frozen post-kick-off participant snapshot; strength = the per-team Soccerholics rank/
+   frozen post-kick-off participant snapshot; strength = the per-team ranking/
    points; balance scoring by side-strength imbalance; pairing/side-assignment penalties
    from each team's own assignment history (cold start: inactive until history exists);
    stored random seed for reproducibility; deterministic, data-driven Spock tests
@@ -32,7 +32,7 @@
    15/18 (tournament) get no proposals until tournaments ship.
 6. **Module placement (D4)**: separate `teamassignment` Modulith module; consumes
    MatchApi/TeamApi sanctioned edges; ModularitySpec list gains it.
-7. **Legacy import (D8)**: import the existing Soccerholics data (28 completed matches,
+7. **Legacy import (D8)**: import the existing legacy ranking data (28 completed matches,
    32 players) as the baseline — idempotent by source row/dataset identity; derive stats
    from imported results; never replay imported history on top of imported totals.
 8. **Standing constraints**: Spock-only tests (pure algorithm unit specs + black-box
@@ -43,5 +43,5 @@
 ## Source references
 
 - Phase 4 + §6.3: PROJECT-PLAN.md (v1 spec carries the verbatim text).
-- Ranking rules (authoritative): `phase-4-soccerholics-ranking-rules.md` (companion).
+- Ranking rules (authoritative): `phase-4-ranking-rules.md` (companion).
 - Discovery: `.devflow/runs/RUN-2026-12-22-01/artifacts/discovery-note.md`.

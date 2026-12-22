@@ -1,6 +1,6 @@
-# Spec companion — Soccerholics ranking rules (strength source for Phase 4)
+# Spec companion — Ranking rules (legacy ranking workbook) (strength source for Phase 4)
 
-> Owner-provided 2026-12-22 (from `Soccerholics_Ranking_System _snapshot.xlsx` — Config,
+> Owner-provided 2026-12-22 (from the owner's legacy ranking workbook export — Config,
 > Players, Match_Log, Player_Stats, Player_Ranking, Instructions). Owner directive:
 > implement THIS for the MVP as the strength input for balancing; later extension with
 > goals/assists/GK saves for finer matchmaking. Verbatim rules below (§1–§7); §6 items
@@ -52,7 +52,7 @@ points * 100000 + ROUND(winRate * 1000, 0) + (400 - r) / 1000000
 
 Rank is RANK.EQ on SortKey descending. The separate Key (helper) column uses a different row tie-break direction and is not used by Rank. Do not use it for the application.
 
-Suggested implementation comparator (equivalent for this dataset): points DESC, roundedWinRatePermille DESC, registrationOrder ASC. Example: Anton and Riyad both have 7 points and 2 wins in 6 games; Anton ranks 18 and Riyad 19 due to roster order.
+Suggested implementation comparator (equivalent for this dataset): points DESC, roundedWinRatePermille DESC, registrationOrder ASC. Example: Player A and Player B both have 7 points and 2 wins in 6 games; Player A ranks 18 and Player B 19 due to registration order.
 
 ## 4. Tiers
 
@@ -81,12 +81,15 @@ The Player_Ranking sheet displays Top 20 (the Instructions sheet still says Top 
 
 ## 7. Regression checks
 
+Player identities are anonymized in this repository copy (neutral labels); the owner
+holds the name↔label mapping outside the codebase. The NUMBERS are the oracle.
+
 | Player | Games | Wins | Draws | Losses | Points | Rank | Tier |
 |---|---:|---:|---:|---:|---:|---:|---|
-| Karol Miernik | 21 | 12 | 3 | 6 | 39 | 1 | PLATINUM |
-| Jose Nelson | 19 | 12 | 1 | 6 | 37 | 2 | PLATINUM |
-| Makis | 19 | 7 | 1 | 11 | 22 | 7 | GOLD |
-| Marek Ozi | 1 | 0 | 0 | 0 | 0 | 28 | BRONZE |
-| Giannis | 0 | 0 | 0 | 0 | 0 | null | null |
+| Player 01 | 21 | 12 | 3 | 6 | 39 | 1 | PLATINUM |
+| Player 02 | 19 | 12 | 1 | 6 | 37 | 2 | PLATINUM |
+| Player 03 | 19 | 7 | 1 | 11 | 22 | 7 | GOLD |
+| Player 04 | 1 | 0 | 0 | 1 | 0 | 28 | BRONZE |
+| Player 05 | 0 | 0 | 0 | 0 | 0 | null | null |
 
 All 32 roster player statistics and all 31 eligible ranks were verified against replay of 28 completed matches. The unfinished 4 November 2026 row is excluded.

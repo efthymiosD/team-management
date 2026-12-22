@@ -205,7 +205,7 @@ class TeamApiIntegrationSpec extends PostgresIntegrationSpec {
         def outcome = mvc.perform(post("/api/teams/" + teamIdOf("creator-2", "Other Squad") + "/members")
                 .with(JwtSupport.account("creator-2"))
                 .contentType("application/json")
-                .content('{"fullName":"Piotr Zielinski","preferredPosition":"GK"}'))
+                .content('{"fullName":"Piotr Zawadzki","preferredPosition":"GK"}'))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath('$.accountId').value(null))
                 .andExpect(jsonPath('$.claimToken').isNotEmpty())
