@@ -60,7 +60,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"fullName":"' + fullName + '","preferredPosition":"GK","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"' + fullName + '","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         json.readTree(body).get("profileId").textValue()

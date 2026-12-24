@@ -9,6 +9,8 @@ import com.decoupledx.teammanagement.match.domain.port.MatchDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchParticipantDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
 import com.decoupledx.teammanagement.match.domain.port.MatchRepository;
+import com.decoupledx.teammanagement.match.domain.port.MatchResultDataValue;
+import com.decoupledx.teammanagement.match.domain.port.MatchResultRepository;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamDirectoryInfo;
 import java.time.Clock;
@@ -30,6 +32,7 @@ class MatchQueryServiceImpl implements MatchQueryService {
     private final MatchPermissionsService permissions;
     private final MatchRepository matches;
     private final MatchBallotRepository ballots;
+    private final MatchResultRepository results;
     private final MatchViewsService views;
     private final Clock clock;
     private final KickOffSlotRules kickOffSlots;
@@ -50,6 +53,11 @@ class MatchQueryServiceImpl implements MatchQueryService {
                 ballots.ballotMatchIdsOf(matchIds, viewer),
                 matches.snapshotsByMatches(kickedOff),
                 now);
+    }
+
+    @Override
+    public List<MatchResultDataValue> resultsForTeam(UUID teamId) {
+        return results.findByTeam(teamId);
     }
 
     @Override

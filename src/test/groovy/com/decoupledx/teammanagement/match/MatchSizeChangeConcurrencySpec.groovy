@@ -55,7 +55,7 @@ class MatchSizeChangeConcurrencySpec extends PostgresIntegrationSpec {
             def profileId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/members")
                     .with(JwtSupport.account("admin-1"))
                     .contentType("application/json")
-                    .content('{"fullName":"Player ' + i + '","preferredPosition":"GK","phone":"+48 600 000 000"}'))
+                    .content('{"fullName":"Player ' + i + '","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                     .andExpect(status().isCreated())
                     .andReturn().response.contentAsString).get("profileId").textValue()
             jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) "

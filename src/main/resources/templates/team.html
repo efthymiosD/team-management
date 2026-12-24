@@ -207,6 +207,17 @@
           <input class="input" type="date" id="memberBirthDate" name="birthDate"
                  min="1900-01-01" max="2100-01-01" th:value="${memberDraft?.birthDate}">
         </div>
+        <div class="field">
+          <label for="memberPreferredPosition" th:text="#{profile.position}">Preferred position</label>
+          <select class="input" id="memberPreferredPosition" name="preferredPosition" multiple size="4">
+            <option th:each="role : ${positionRoles}" th:value="${role.name()}"
+                    th:text="${positionLabels[role.name()]}"
+                    th:selected="${memberDraft?.preferredPositions != null and memberDraft.preferredPositions.contains(role.name())}">
+              Goalkeeper
+            </option>
+          </select>
+          <p class="hint" th:text="#{member.add.positionHint}">Optional — the player can add these at their first login.</p>
+        </div>
         <div style="grid-column:1 / -1;">
           <button type="submit" class="btn btn-primary" th:text="#{member.add.button}">Add member</button>
         </div>

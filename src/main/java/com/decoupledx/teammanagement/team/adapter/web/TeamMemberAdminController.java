@@ -1,6 +1,6 @@
 package com.decoupledx.teammanagement.team.adapter.web;
 
-import com.decoupledx.teammanagement.team.adapter.api.PlayerProfileInfo;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import com.decoupledx.teammanagement.team.domain.port.ProfileClaimService;
 import com.decoupledx.teammanagement.team.domain.port.TeamAdministrationService;

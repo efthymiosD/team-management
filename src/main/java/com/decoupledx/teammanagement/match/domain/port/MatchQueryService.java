@@ -18,6 +18,12 @@ public interface MatchQueryService {
     MatchInfo detail(UUID teamId, UUID matchId);
 
     /**
+     * The recompute read behind {@code MatchApi.resultsForTeam}: the
+     * team's recorded results with their sides, in recorded order.
+     */
+    List<MatchResultDataValue> resultsForTeam(UUID teamId);
+
+    /**
      * The aggregate across the viewer's CURRENT teams: the
      * optional teamIds filter is intersected with the directory (unknown or
      * foreign ids ignored), batched, kick-off ascending, with hero + count.

@@ -1,0 +1,154 @@
+package com.decoupledx.teammanagement.match.adapter.persistence;
+
+import com.decoupledx.common.error.BusinessException;
+import com.decoupledx.teammanagement.match.domain.ResultSide;
+import com.decoupledx.teammanagement.match.domain.port.MatchResultDataValue;
+import com.decoupledx.teammanagement.match.domain.port.MatchResultRepository;
+import com.decoupledx.teammanagement.match.domain.port.RecordedSideDataValue;
+import com.decoupledx.teammanagement.shared.ErrorCode;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
+import org.springframework.stereotype.Component;
+
+@Component
+@RequiredArgsConstructor
+class MatchResultPersistenceAdapter implements MatchResultRepository {
+
+    private static final String SELECT = "SELECT r.id, r.match_id, r.team_id, r.season_id, "
+            + "r.dataset_id, r.source_row, r.score_a, r.score_b, r.created_by, r.updated_by, "
+            + "r.created_at, r.updated_at, r.version, s.profile_id AS side_profile_id, "
+            + "s.side AS side_name, s.full_name AS side_full_name "
+            + "FROM match_results r LEFT JOIN result_sides s ON s.result_id = r.id ";
+    private static final ResultSetExtractor<List<MatchResultDataValue>> RESULTS = rs -> {
+        Map<UUID, MatchResultDataValue> byId = new LinkedHashMap<>();
+        Map<UUID, List<RecordedSideDataValue>> sides = new LinkedHashMap<>();
+        while (rs.next()) {
+            UUID id = UUID.fromString(rs.getString("id"));
+            MatchResultDataValue row = row(rs, id);
+            byId.putIfAbsent(id, row);
+            String sideProfileId = rs.getString("side_profile_id");
+            if (sideProfileId != null) {
+                sides.computeIfAbsent(id, _ -> new ArrayList<>())
+                        .add(new RecordedSideDataValue(UUID.fromString(sideProfileId),
+                                ResultSide.valueOf(rs.getString("side_name")),
+                                rs.getString("side_full_name")));
+            }
+        }
+        return byId.entrySet().stream()
+                .map(entry -> entry.getValue().withSides(
+                        sides.getOrDefault(entry.getKey(), List.of())))
+                .toList();
+    };
+
+    private final JdbcTemplate jdbc;
+
+    @Override
+    public MatchResultDataValue save(MatchResultDataValue result) {
+        try {
+            jdbc.update("INSERT INTO match_results (id, match_id, team_id, season_id, "
+                            + "dataset_id, source_row, score_a, score_b, created_by, updated_by, "
+                            + "created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    result.id(), result.matchId(), result.teamId(), result.seasonId(),
+                    result.datasetId(), result.sourceRow(), result.scoreA(), result.scoreB(),
+                    result.createdBy(), result.updatedBy(), Timestamp.from(result.createdAt()),
+                    Timestamp.from(result.updatedAt()), result.version());
+        } catch (DataIntegrityViolationException race) {
+            throw new BusinessException(ErrorCode.RESULT_ALREADY_RECORDED);
+        }
+        insertSides(result.id(), result.sides());
+        return result;
+    }
+
+    @Override
+    public Optional<MatchResultDataValue> findByMatch(UUID matchId) {
+        return single(jdbc.query(SELECT + "WHERE r.match_id = ? "
+                + "ORDER BY r.created_at, r.id, s.side, s.profile_id", RESULTS, matchId));
+    }
+
+    @Override
+    public Optional<MatchResultDataValue> find(UUID resultId) {
+        return single(jdbc.query(SELECT + "WHERE r.id = ? "
+                + "ORDER BY s.side, s.profile_id", RESULTS, resultId));
+    }
+
+    @Override
+    public List<MatchResultDataValue> findBySeason(UUID seasonId) {
+        return jdbc.query(SELECT + "WHERE r.season_id = ? "
+                + "ORDER BY r.created_at, r.id, s.side, s.profile_id", RESULTS, seasonId);
+    }
+
+    @Override
+    public List<MatchResultDataValue> findByTeam(UUID teamId) {
+        return jdbc.query(SELECT + "WHERE r.team_id = ? "
+                + "ORDER BY r.created_at, r.id, s.side, s.profile_id", RESULTS, teamId);
+    }
+
+    @Override
+    public MatchResultDataValue editScores(UUID resultId, int scoreA, int scoreB, UUID editedBy,
+            Instant editedAt, long expectedVersion) {
+        int updated = jdbc.update("UPDATE match_results SET score_a = ?, score_b = ?, "
+                        + "updated_by = ?, updated_at = ?, version = version + 1 "
+                        + "WHERE id = ? AND version = ?",
+                scoreA, scoreB, editedBy, Timestamp.from(editedAt), resultId, expectedVersion);
+        if (updated == 0) {
+            return null;
+        }
+        return find(resultId).orElseThrow();
+    }
+
+    @Override
+    public void delete(UUID resultId) {
+        jdbc.update("DELETE FROM match_results WHERE id = ?", resultId);
+    }
+
+    private static MatchResultDataValue row(ResultSet rs, UUID id) throws SQLException {
+        return new MatchResultDataValue(id,
+                nullableUuid(rs, "match_id"),
+                UUID.fromString(rs.getString("team_id")),
+                UUID.fromString(rs.getString("season_id")),
+                rs.getString("dataset_id"),
+                (Integer) rs.getObject("source_row"),
+                List.of(),
+                rs.getInt("score_a"),
+                rs.getInt("score_b"),
+                UUID.fromString(rs.getString("created_by")),
+                UUID.fromString(rs.getString("updated_by")),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant(),
+                rs.getLong("version"));
+    }
+
+    private static Optional<MatchResultDataValue> single(List<MatchResultDataValue> rows) {
+        return rows.stream().findFirst();
+    }
+
+    private void insertSides(UUID resultId, List<RecordedSideDataValue> sides) {
+        jdbc.batchUpdate("INSERT INTO result_sides (result_id, profile_id, side, full_name) "
+                        + "VALUES (?, ?, ?, ?)",
+                sides, sides.size(),
+                (PreparedStatement ps, RecordedSideDataValue side) -> {
+                    ps.setObject(1, resultId);
+                    ps.setObject(2, side.profileId());
+                    ps.setString(3, side.side().name());
+                    ps.setString(4, side.fullName());
+                });
+    }
+
+    private static UUID nullableUuid(ResultSet rs, String column) throws SQLException {
+        String value = rs.getString(column);
+        return value == null ? null : UUID.fromString(value);
+    }
+}

@@ -114,8 +114,8 @@ app:
   # player_power row (lazy default — reads resolve it at read time) and the
   # visibility flag for the player-profile power display (the off-switch;
   # admin surfaces are unaffected).
-  competition:
-    default-power-score: ${APP_COMPETITION_DEFAULT_POWER_SCORE:50}
+  ranking:
+    default-power-score: ${APP_RANKING_DEFAULT_POWER_SCORE:50}
   features:
     power-score-visible: ${APP_FEATURES_POWER_SCORE_VISIBLE:true}
 

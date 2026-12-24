@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.match.domain;
 
+import com.decoupledx.common.event.DomainEventPublisher;
 import com.decoupledx.common.transaction.TransactionRunner;
 import com.decoupledx.teammanagement.match.adapter.config.MatchVenueProperties;
 import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
@@ -8,6 +9,9 @@ import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
 import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
 import com.decoupledx.teammanagement.match.domain.port.MatchRepository;
+import com.decoupledx.teammanagement.match.domain.port.MatchResultRepository;
+import com.decoupledx.teammanagement.match.domain.port.ResultRecordingService;
+import com.decoupledx.teammanagement.season.adapter.api.SeasonApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import java.time.Clock;
 import java.time.ZoneId;
@@ -48,10 +52,19 @@ class MatchDomainConfig {
 
     @Bean
     MatchQueryService matchQueryService(MatchPermissionsService permissions,
-            MatchRepository matches, MatchBallotRepository ballots, MatchViewsService views,
-            Clock clock, KickOffSlotRules kickOffSlots) {
-        return new MatchQueryServiceImpl(permissions, matches, ballots, views, clock,
+            MatchRepository matches, MatchBallotRepository ballots,
+            MatchResultRepository results, MatchViewsService views, Clock clock,
+            KickOffSlotRules kickOffSlots) {
+        return new MatchQueryServiceImpl(permissions, matches, ballots, results, views, clock,
                 kickOffSlots);
+    }
+
+    @Bean
+    ResultRecordingService resultRecordingService(MatchPermissionsService permissions,
+            MatchQueryService query, SeasonApi seasons, MatchResultRepository results,
+            DomainEventPublisher events, TransactionRunner tx, Clock clock) {
+        return new ResultRecordingServiceImpl(permissions, query, seasons, results, events,
+                tx, clock);
     }
 
     @Bean

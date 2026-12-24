@@ -1,9 +1,9 @@
 package com.decoupledx.teammanagement.team.adapter.api;
 
-import com.decoupledx.teammanagement.team.domain.PreferredPosition;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
 import com.decoupledx.teammanagement.team.domain.port.CreateTeamService;
-import com.decoupledx.teammanagement.team.domain.port.PlayerProfilePhotoService;
-import com.decoupledx.teammanagement.team.domain.port.PlayerProfileService;
 import com.decoupledx.teammanagement.team.domain.port.ProfileClaimService;
 import com.decoupledx.teammanagement.team.domain.port.TeamAdministrationService;
 import com.decoupledx.teammanagement.team.domain.port.TeamInviteService;
@@ -26,8 +26,7 @@ class TeamApiImpl implements TeamApi {
     private final CreateTeamService createTeamService;
     private final TeamQueryService teamQuery;
     private final TeamRegistrationService registrations;
-    private final PlayerProfilePhotoService photos;
-    private final PlayerProfileService profiles;
+    private final PlayerProfileApi players;
     private final TeamLogoService logos;
     private final TeamAdministrationService administrations;
     private final TeamProfileManagementService profileManagement;
@@ -71,9 +70,10 @@ class TeamApiImpl implements TeamApi {
 
     @Override
     public PlayerProfileInfo registerMember(UUID teamId, String fullName, String phone,
-            LocalDate birthDate, String nationality, String preferredPosition) {
+            LocalDate birthDate, String nationality,
+            List<PreferredPosition> preferredPositions) {
         return registrations.registerPlayer(teamId, fullName, phone, birthDate, nationality,
-                PreferredPosition.from(preferredPosition));
+                preferredPositions);
     }
 
     @Override
@@ -118,24 +118,24 @@ class TeamApiImpl implements TeamApi {
 
     @Override
     public PlayerProfileInfo myProfile() {
-        return registrations.myProfile();
+        return players.currentProfile();
     }
 
     @Override
     public boolean myProfileIsComplete() {
-        return registrations.myProfileIsComplete();
+        return players.myProfileIsComplete();
     }
 
     @Override
     public PlayerProfileInfo applyMyPhoto(String photoPath) {
-        return photos.applyMyPhoto(photoPath);
+        return players.applyMyPhoto(photoPath);
     }
 
     @Override
     public PlayerProfileInfo applyMyProfile(String fullName, String phone, LocalDate birthDate,
-            String nationality, String preferredPosition) {
-        return profiles.applyMyProfile(fullName, phone, birthDate, nationality,
-                PreferredPosition.from(preferredPosition));
+            String nationality, List<PreferredPosition> preferredPositions) {
+        return players.applyMyProfile(fullName, phone, birthDate, nationality,
+                preferredPositions);
     }
 
     @Override

@@ -68,4 +68,32 @@ public interface MatchApi {
      * past dates empty; an absent/unparseable date → 400 VALIDATION_FAILED.
      */
     List<String> remainingKickOffSlots(UUID teamId, String date);
+
+    /**
+     * Records the final score of a kicked-off match (team admins only):
+     * both sides are picked from the frozen roster snapshot; the team's
+     * open season is resolved synchronously and stamps the result; a second
+     * recording for the same match is an honest 409.
+     */
+    ResultInfo recordResult(UUID teamId, UUID matchId, int scoreA, int scoreB,
+            List<UUID> sideA, List<UUID> sideB);
+
+    /**
+     * The version-guarded score edit (team admins only): 200 + the
+     * post-edit view, or 409 RESULT_EDIT_CONFLICT when the version raced.
+     */
+    ResultInfo editResult(UUID teamId, UUID matchId, int scoreA, int scoreB, long version);
+
+    /** Admin-only deletion (204); the ResultDeleted event drives the reactions. */
+    void deleteResult(UUID teamId, UUID matchId);
+
+    /** One match's recorded result (members only); unknown → RESULT_NOT_FOUND. */
+    ResultInfo result(UUID teamId, UUID matchId);
+
+    /**
+     * The recompute read for the standings/career reactions (and the
+     * synchronous legacy import): the team's recorded results with their
+     * snapshotted sides, in recorded order — ONE batched query.
+     */
+    List<ResultInfo> resultsForTeam(UUID teamId);
 }

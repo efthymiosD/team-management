@@ -2,7 +2,8 @@
 -- deployed history to evolve: all tables ship together and later features
 -- EXTEND this file while the app stays unpublished). The event_publication
 -- registry is the only auto-DDL table (created by Spring Modulith, never by
--- Flyway).
+-- Flyway). FK constraints are INTRA-module only: cross-module references are
+-- plain typed columns whose integrity the owning domain enforces.
 
 -- ---------------------------------------------------------------------------
 -- Internal, application-owned account identity.
@@ -43,9 +44,9 @@ CREATE UNIQUE INDEX teams_name_unique ON teams (name);
 -- (one profile per account). The self-service contact set is a VALIDATED
 -- phone number (required on save) plus an optional birthday; nationality is
 -- an ISO 3166-1 alpha-2 country code (flag rendering is presentation-only).
--- `preferred_position` is the player's preferred on-pitch role
--- (GK/DEFENDER/MIDFIELDER/ATTACKER), NULL until set — imported players
--- may never have one and balance in the UNSPECIFIED bucket).
+-- The preferred positions are an ORDERED multi-selection (child table below):
+-- primary first; at least one is required on self-service save — imported
+-- players may have none (they balance on power only).
 -- photo_path is the uploaded photo's web path. claim_token_hash stores the
 -- SHA-256 of the single-use claim token — the RAW token appears exactly once
 -- (in the admin registration response / minted link) and never at rest
@@ -58,7 +59,6 @@ CREATE TABLE player_profiles
     phone           VARCHAR(32)  NULL,
     birth_date      DATE         NULL,
     nationality     VARCHAR(2)   NULL,
-    preferred_position VARCHAR(16) NULL,
     photo_path      TEXT         NULL,
     account_id      UUID         NULL,
     claim_token_hash VARCHAR(64) NULL,
@@ -67,12 +67,26 @@ CREATE TABLE player_profiles
     version     BIGINT       NOT NULL DEFAULT 0,
     CONSTRAINT player_profiles_name_length CHECK (char_length(full_name) BETWEEN 1 AND 200),
     CONSTRAINT player_profiles_nationality_check CHECK (nationality ~ '^[A-Z]{2}$'),
-    CONSTRAINT player_profiles_phone_check CHECK (phone ~ '^\+[0-9][0-9 -]{5,18}[0-9]$'),
-    CONSTRAINT player_profiles_position_check
-        CHECK (preferred_position IN ('GK', 'DEFENDER', 'MIDFIELDER', 'ATTACKER'))
+    CONSTRAINT player_profiles_phone_check CHECK (phone ~ '^\+[0-9][0-9 -]{5,18}[0-9]$')
 );
 CREATE UNIQUE INDEX player_profiles_account_unique ON player_profiles (account_id);
 CREATE UNIQUE INDEX player_profiles_claim_token_unique ON player_profiles (claim_token_hash);
+
+-- ---------------------------------------------------------------------------
+-- Preferred positions (per profile): the ORDERED multi-selection —
+-- `sort_order` 1..n is the list order (primary first). At least one entry is
+-- required on self-service save and duplicates are rejected (domain rule,
+-- not DB-enforceable with this shape); imported players may carry none.
+-- ---------------------------------------------------------------------------
+CREATE TABLE player_preferred_positions
+(
+    profile_id UUID         NOT NULL REFERENCES player_profiles (id),
+    position   VARCHAR(16)  NOT NULL,
+    sort_order INT          NOT NULL,
+    CONSTRAINT player_preferred_positions_pk PRIMARY KEY (profile_id, position),
+    CONSTRAINT player_preferred_positions_position_check
+        CHECK (position IN ('GK', 'DEFENDER', 'MIDFIELDER', 'ATTACKER'))
+);
 
 -- ---------------------------------------------------------------------------
 -- One-time team join invites (the open join link
@@ -85,10 +99,10 @@ CREATE TABLE team_invites
     id         UUID        NOT NULL PRIMARY KEY,
     team_id    UUID        NOT NULL REFERENCES teams (id),
     token_hash VARCHAR(64) NOT NULL UNIQUE,
-    created_by UUID        NOT NULL REFERENCES player_profiles (id),
+    created_by UUID        NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     used_at    TIMESTAMPTZ NULL,
-    used_by    UUID        NULL REFERENCES player_profiles (id)
+    used_by    UUID        NULL
 );
 CREATE INDEX team_invites_team_idx ON team_invites (team_id);
 
@@ -103,7 +117,7 @@ CREATE INDEX team_invites_team_idx ON team_invites (team_id);
 CREATE TABLE team_memberships
 (
     team_id    UUID        NOT NULL REFERENCES teams (id),
-    profile_id UUID        NOT NULL REFERENCES player_profiles (id),
+    profile_id UUID        NOT NULL,
     role       VARCHAR(16) NOT NULL,
     joined_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     version    BIGINT      NOT NULL DEFAULT 0,
@@ -128,7 +142,7 @@ CREATE INDEX team_memberships_profile_idx ON team_memberships (profile_id);
 CREATE TABLE matches
 (
     id                  UUID         NOT NULL PRIMARY KEY,
-    team_id             UUID         NOT NULL REFERENCES teams (id),
+    team_id             UUID         NOT NULL,
     label               VARCHAR(200) NULL,
     starts_at           TIMESTAMPTZ  NOT NULL,
     voting_closes_at    TIMESTAMPTZ  NOT NULL,
@@ -136,7 +150,7 @@ CREATE TABLE matches
     required_team_size  INT          NOT NULL,
     confirmed_at        TIMESTAMPTZ  NULL,
     confirmation_source VARCHAR(16)  NULL,
-    created_by          UUID         NOT NULL REFERENCES player_profiles (id),
+    created_by          UUID         NOT NULL,
     created_at          TIMESTAMPTZ  NOT NULL DEFAULT now(),
     locked_at           TIMESTAMPTZ  NULL,
     CONSTRAINT matches_label_length CHECK (label IS NULL OR char_length(label) BETWEEN 1 AND 200),
@@ -156,7 +170,7 @@ CREATE INDEX matches_team_idx ON matches (team_id);
 CREATE TABLE match_ballots
 (
     match_id   UUID        NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
-    profile_id UUID        NOT NULL REFERENCES player_profiles (id) ON DELETE CASCADE,
+    profile_id UUID        NOT NULL,
     voted_at   TIMESTAMPTZ NOT NULL,
     CONSTRAINT match_ballots_pk PRIMARY KEY (match_id, profile_id)
 );
@@ -187,11 +201,11 @@ CREATE TABLE match_participant_snapshots
 CREATE TABLE seasons
 (
     id         UUID        NOT NULL PRIMARY KEY,
-    team_id    UUID        NOT NULL REFERENCES teams (id),
+    team_id    UUID        NOT NULL,
     sequence   INT         NOT NULL,
     started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     ended_at   TIMESTAMPTZ NULL,
-    ended_by   UUID        NULL REFERENCES player_profiles (id),
+    ended_by   UUID        NULL,
     CONSTRAINT seasons_unique_per_team UNIQUE (team_id, sequence)
 );
 CREATE UNIQUE INDEX seasons_one_open_per_team ON seasons (team_id) WHERE ended_at IS NULL;
@@ -222,9 +236,9 @@ CREATE TABLE player_power
 -- ---------------------------------------------------------------------------
 CREATE TABLE player_stats
 (
-    team_id            UUID         NOT NULL REFERENCES teams (id),
-    season_id          UUID         NOT NULL REFERENCES seasons (id),
-    profile_id         UUID         NOT NULL REFERENCES player_profiles (id),
+    team_id            UUID         NOT NULL,
+    season_id          UUID         NOT NULL,
+    profile_id         UUID         NOT NULL,
     games              INT          NOT NULL,
     wins               INT          NOT NULL,
     draws              INT          NOT NULL,
@@ -247,8 +261,8 @@ CREATE TABLE player_stats
 -- ---------------------------------------------------------------------------
 CREATE TABLE career_stats
 (
-    team_id    UUID         NOT NULL REFERENCES teams (id),
-    profile_id UUID         NOT NULL REFERENCES player_profiles (id),
+    team_id    UUID         NOT NULL,
+    profile_id UUID         NOT NULL,
     games      INT          NOT NULL,
     wins       INT          NOT NULL,
     draws      INT          NOT NULL,
@@ -273,14 +287,14 @@ CREATE TABLE match_results
 (
     id          UUID         NOT NULL PRIMARY KEY,
     match_id    UUID         NULL REFERENCES matches (id),
-    team_id     UUID         NOT NULL REFERENCES teams (id),
+    team_id     UUID         NOT NULL,
     score_a     INT          NOT NULL,
     score_b     INT          NOT NULL,
-    season_id   UUID         NOT NULL REFERENCES seasons (id),
+    season_id   UUID         NOT NULL,
     dataset_id  VARCHAR      NULL,
     source_row  INT          NULL,
-    created_by  UUID         NOT NULL REFERENCES player_profiles (id),
-    updated_by  UUID         NOT NULL REFERENCES player_profiles (id),
+    created_by  UUID         NOT NULL,
+    updated_by  UUID         NOT NULL,
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at  TIMESTAMPTZ  NOT NULL,
     version     BIGINT       NOT NULL DEFAULT 0,
@@ -320,16 +334,16 @@ CREATE TABLE result_sides
 CREATE TABLE assignment_proposals
 (
     id            UUID        NOT NULL PRIMARY KEY,
-    match_id      UUID        NOT NULL REFERENCES matches (id),
+    match_id      UUID        NOT NULL,
     state         VARCHAR(16) NOT NULL,
     generation    INT         NOT NULL,
     seed          VARCHAR     NOT NULL,
     balance_score INT         NOT NULL,
     penalty_score INT         NOT NULL,
     adjusted      BOOLEAN     NOT NULL DEFAULT false,
-    proposed_by   UUID        NOT NULL REFERENCES player_profiles (id),
-    adjusted_by   UUID        NULL REFERENCES player_profiles (id),
-    finalized_by  UUID        NULL REFERENCES player_profiles (id),
+    proposed_by   UUID        NOT NULL,
+    adjusted_by   UUID        NULL,
+    finalized_by  UUID        NULL,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     adjusted_at   TIMESTAMPTZ NULL,
     finalized_at  TIMESTAMPTZ NULL,
@@ -357,7 +371,7 @@ CREATE TABLE assignment_sides
 -- ---------------------------------------------------------------------------
 -- Proposal strengths: the STRENGTH snapshot the balancer consumed
 -- — the RESOLVED power score (incl. the configured default) and the
--- preferred position (NULL = UNSPECIFIED bucket) at proposal time, so the
+-- preferred position list at proposal time, so the
 -- audit survives later power edits and the config changing.
 -- ---------------------------------------------------------------------------
 CREATE TABLE proposal_strengths
@@ -378,9 +392,9 @@ CREATE TABLE proposal_strengths
 -- ---------------------------------------------------------------------------
 CREATE TABLE assignment_history
 (
-    team_id    UUID         NOT NULL REFERENCES teams (id),
-    match_id   UUID         NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
-    profile_id UUID         NOT NULL REFERENCES player_profiles (id) ON DELETE CASCADE,
+    team_id    UUID         NOT NULL,
+    match_id   UUID         NOT NULL,
+    profile_id UUID         NOT NULL,
     side       VARCHAR(8)   NOT NULL,
     full_name  VARCHAR(200) NOT NULL,
     CONSTRAINT assignment_history_pk PRIMARY KEY (team_id, match_id, profile_id)
@@ -395,7 +409,7 @@ CREATE TABLE assignment_history
 -- ---------------------------------------------------------------------------
 CREATE TABLE season_ranking_rows
 (
-    season_id        UUID         NOT NULL REFERENCES seasons (id) ON DELETE CASCADE,
+    season_id        UUID         NOT NULL,
     profile_id       UUID         NOT NULL,
     games            INT          NOT NULL,
     wins             INT          NOT NULL,

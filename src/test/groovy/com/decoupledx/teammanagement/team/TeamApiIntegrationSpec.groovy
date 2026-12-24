@@ -67,7 +67,7 @@ class TeamApiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"fullName":"' + fullName + '","preferredPosition":"GK","phone":"'
+                .content('{"fullName":"' + fullName + '","preferredPositions":["GK"],"phone":"'
                         + (phone ?: "") + '"}'))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath('$.accountId').value(null))
@@ -190,7 +190,7 @@ class TeamApiIntegrationSpec extends PostgresIntegrationSpec {
         mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("member-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","preferredPosition":"GK"}'))
+                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"]}'))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath('$.title').value("NOT_TEAM_ADMIN"))
     }
@@ -200,12 +200,12 @@ class TeamApiIntegrationSpec extends PostgresIntegrationSpec {
         mvc.perform(post("/api/teams/" + teamIdOf("creator-1", "FC Dynamo") + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
         then:
         def outcome = mvc.perform(post("/api/teams/" + teamIdOf("creator-2", "Other Squad") + "/members")
                 .with(JwtSupport.account("creator-2"))
                 .contentType("application/json")
-                .content('{"fullName":"Piotr Zawadzki","preferredPosition":"GK"}'))
+                .content('{"fullName":"Piotr Zawadzki","preferredPositions":["GK"]}'))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath('$.accountId').value(null))
                 .andExpect(jsonPath('$.claimToken').isNotEmpty())
@@ -218,7 +218,7 @@ class TeamApiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def registered = json.readTree(body).get("profileId").textValue()
@@ -321,7 +321,7 @@ class TeamApiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def profileId = json.readTree(body).get("profileId").textValue()

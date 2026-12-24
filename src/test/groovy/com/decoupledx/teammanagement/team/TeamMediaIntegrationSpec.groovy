@@ -86,7 +86,7 @@ class TeamMediaIntegrationSpec extends PostgresIntegrationSpec {
         mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"fullName":"' + fullName + '","preferredPosition":"GK"}'))
+                .content('{"fullName":"' + fullName + '","preferredPositions":["GK"]}'))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath('$.accountId').value(null))
                 .andExpect(jsonPath('$.claimToken').isNotEmpty())

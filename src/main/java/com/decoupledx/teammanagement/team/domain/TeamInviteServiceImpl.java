@@ -3,11 +3,11 @@ package com.decoupledx.teammanagement.team.domain;
 import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.common.tokens.OneTimeTokens;
 import com.decoupledx.common.transaction.TransactionRunner;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamInviteInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
-import com.decoupledx.teammanagement.team.domain.port.CurrentPlayerProfile;
-import com.decoupledx.teammanagement.team.domain.port.PlayerProfileDataValue;
 import com.decoupledx.teammanagement.team.domain.port.TeamDataValue;
 import com.decoupledx.teammanagement.team.domain.port.TeamInviteDataValue;
 import com.decoupledx.teammanagement.team.domain.port.TeamInviteRepository;
@@ -24,7 +24,7 @@ import lombok.RequiredArgsConstructor;
 class TeamInviteServiceImpl implements TeamInviteService {
 
     private final TeamPermissionsService permissions;
-    private final CurrentPlayerProfile currentPlayer;
+    private final PlayerProfileApi players;
     private final TeamRepository teams;
     private final TeamMembershipRepository memberships;
     private final TeamInviteRepository invites;
@@ -42,7 +42,7 @@ class TeamInviteServiceImpl implements TeamInviteService {
                     .id(UUID.randomUUID())
                     .teamId(teamId)
                     .tokenHash(OneTimeTokens.hash(rawToken))
-                    .createdBy(currentPlayer.current().id())
+                    .createdBy(players.currentProfileId())
                     .createdAt(clock.instant())
                     .build());
             return TeamInviteInfo.builder()
@@ -98,20 +98,20 @@ class TeamInviteServiceImpl implements TeamInviteService {
         if (!invite.teamId().equals(teamId)) {
             throw new BusinessException(ErrorCode.INVITE_UNKNOWN);
         }
-        PlayerProfileDataValue profile = currentPlayer.current();
+        PlayerProfileInfo profile = players.currentProfile();
         return tx.run(() -> {
-            TeamMembershipDataValue existing = memberships.find(teamId, profile.id());
+            TeamMembershipDataValue existing = memberships.find(teamId, profile.profileId());
             if (existing != null) {
                 throw new BusinessException(ErrorCode.ALREADY_MEMBER);
             }
             // THE guarded consume: exactly one parallel caller matches a row;
             // the loser surfaces the honest already-used conflict (ADR-0003).
-            if (!invites.consume(invite.tokenHash(), profile.id(), clock.instant())) {
+            if (!invites.consume(invite.tokenHash(), profile.profileId(), clock.instant())) {
                 throw new BusinessException(ErrorCode.INVITE_ALREADY_USED);
             }
             TeamMembershipDataValue membership = memberships.save(TeamMembership
-                    .create(teamId, profile.id(), TeamMembershipRole.PLAYER, clock.instant()).toData());
-            return views.memberInfo(membership, profile, profile.id(), false);
+                    .create(teamId, profile.profileId(), TeamMembershipRole.PLAYER, clock.instant()).toData());
+            return views.memberInfo(membership, profile, profile.profileId(), false);
         });
     }
 

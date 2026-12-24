@@ -1,6 +1,8 @@
 package com.decoupledx.teammanagement.team.domain
 
 import com.decoupledx.common.error.BusinessException
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition
+import com.decoupledx.teammanagement.playerprofile.domain.PlayerProfile
 import spock.lang.Specification
 
 import java.time.Instant
@@ -50,7 +52,7 @@ class TeamDomainSpec extends Specification {
                 null, "token-123-hash", NOW)
         profile.getPhone() == null
         profile.getNationality() == null
-        profile.getPreferredPosition() == null
+        profile.getPreferredPositions() == []
     }
 
     def "unclaimed profile validates an optional phone and normalizes nationality"() {
@@ -66,17 +68,22 @@ class TeamDomainSpec extends Specification {
         thrown(BusinessException)
     }
 
-    def "the preferred position is validated against the four roles"() {
-        expect: "an admin registration with a valid role"
+    def "the ordered preferred-position list is validated: min one for the self-service save, optional for admin registration, no duplicates"() {
+        expect: "an admin registration with an ordered multi-selection"
         def profile = PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
-                PreferredPosition.DEFENDER, "token-123-hash", NOW)
-        profile.getPreferredPosition() == PreferredPosition.DEFENDER
-        and: "the legacy import may create a position-less player (UNSPECIFIED bucket)"
+                [PreferredPosition.DEFENDER, PreferredPosition.GK], "token-123-hash", NOW)
+        profile.getPreferredPositions() == [PreferredPosition.DEFENDER, PreferredPosition.GK]
+        and: "the legacy import may create a position-less player (balances on power only)"
         PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
-                null, "token-123-hash", NOW).getPreferredPosition() == null
+                null, "token-123-hash", NOW).getPreferredPositions() == []
         when: "an unknown role string"
         PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
                 PreferredPosition.from("GOALIE"), "token-123-hash", NOW)
+        then:
+        thrown(BusinessException)
+        when: "a DUPLICATE role in the provided list"
+        PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
+                [PreferredPosition.GK, PreferredPosition.GK], "token-123-hash", NOW)
         then:
         thrown(BusinessException)
     }
@@ -93,35 +100,36 @@ class TeamDomainSpec extends Specification {
         given:
         def profile = PlayerProfile.from(PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
                 null, "token-123-hash", NOW).toData())
-        when: "the full self-service edit with the required phone + position"
+        when: "the full self-service edit with the required phone + ordered positions"
         profile.updateDetails("Jan Nowak", "+48 600 000 000",
-                java.time.LocalDate.parse("1995-03-14"), "pl", PreferredPosition.GK, NOW)
+                java.time.LocalDate.parse("1995-03-14"), "pl",
+                [PreferredPosition.MIDFIELDER, PreferredPosition.GK], NOW)
         then:
         profile.getFullName() == "Jan Nowak"
         profile.getPhone() == "+48 600 000 000"
         profile.getBirthDate().toString() == "1995-03-14"
         profile.getNationality() == "PL"
-        profile.getPreferredPosition() == PreferredPosition.GK
+        profile.getPreferredPositions() == [PreferredPosition.MIDFIELDER, PreferredPosition.GK]
         profile.isComplete() == true
         and: "a blank phone is a validation error (required on save)"
         when:
         def profile2 = PlayerProfile.from(PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
                 null, "token-123-hash", NOW).toData())
-        profile2.updateDetails("Jan Nowak", "  ", null, null, PreferredPosition.GK, NOW)
+        profile2.updateDetails("Jan Nowak", "  ", null, null, [PreferredPosition.GK], NOW)
         then:
         thrown(BusinessException)
         and: "a malformed phone is a validation error"
         when:
         def profile3 = PlayerProfile.from(PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
                 null, "token-123-hash", NOW).toData())
-        profile3.updateDetails("Jan Nowak", "600-000-000", null, null, PreferredPosition.GK, NOW)
+        profile3.updateDetails("Jan Nowak", "600-000-000", null, null, [PreferredPosition.GK], NOW)
         then:
         thrown(BusinessException)
         and: "a non-ISO nationality is a validation error"
         when:
         def profile4 = PlayerProfile.from(PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
                 null, "token-123-hash", NOW).toData())
-        profile4.updateDetails("Jan Nowak", "+48 600 000 000", null, "Polska", PreferredPosition.GK, NOW)
+        profile4.updateDetails("Jan Nowak", "+48 600 000 000", null, "Polska", [PreferredPosition.GK], NOW)
         then:
         thrown(BusinessException)
         and: "a future birthday is a validation error"
@@ -129,13 +137,26 @@ class TeamDomainSpec extends Specification {
         def profile5 = PlayerProfile.from(PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
                 null, "token-123-hash", NOW).toData())
         profile5.updateDetails("Jan Nowak", "+48 600 000 000",
-                java.time.LocalDate.parse("2030-01-01"), null, PreferredPosition.GK, NOW)
+                java.time.LocalDate.parse("2030-01-01"), null, [PreferredPosition.GK], NOW)
         then:
         thrown(BusinessException)
-        and: "a MISSING position is a validation error (required on save)"
+        and: "a MISSING position list is a validation error (self-service min one)"
         when:
         profile.updateDetails("Jan Nowak", "+48 600 000 000",
                 java.time.LocalDate.parse("1995-03-14"), "pl", null, NOW)
+        then:
+        thrown(BusinessException)
+        and: "an EMPTY list is a validation error too"
+        when:
+        profile.updateDetails("Jan Nowak", "+48 600 000 000",
+                java.time.LocalDate.parse("1995-03-14"), "pl", [], NOW)
+        then:
+        thrown(BusinessException)
+        and: "a DUPLICATE in the list is a validation error"
+        when:
+        profile.updateDetails("Jan Nowak", "+48 600 000 000",
+                java.time.LocalDate.parse("1995-03-14"), "pl",
+                [PreferredPosition.GK, PreferredPosition.GK], NOW)
         then:
         thrown(BusinessException)
     }

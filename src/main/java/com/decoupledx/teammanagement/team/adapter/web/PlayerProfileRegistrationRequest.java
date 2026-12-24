@@ -1,15 +1,17 @@
 package com.decoupledx.teammanagement.team.adapter.web;
 
-import com.decoupledx.teammanagement.team.domain.PreferredPosition;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
+import java.util.List;
 
 /**
- * The admin member registration: the preferred position is
- * REQUIRED and enum-typed — a missing value fails bean validation (422); an
- * unknown name fails JSON binding cleanly (400). No string pattern checks.
+ * The admin member registration: the preferred positions are an OPTIONAL
+ * ordered multi-selection — an absent/empty list creates a position-less
+ * profile (the player completes it at first login via the completeness
+ * gate); provided values are enum-typed (an unknown name fails JSON binding
+ * cleanly, 400) and the domain rejects duplicates.
  */
 record PlayerProfileRegistrationRequest(
         @NotBlank @Size(max = 200) String fullName,
@@ -20,5 +22,5 @@ record PlayerProfileRegistrationRequest(
 
         @Size(max = 2) String nationality,
 
-        @NotNull PreferredPosition preferredPosition) {
+        List<PreferredPosition> preferredPositions) {
 }

@@ -60,12 +60,37 @@ abstract class PostgresIntegrationSpec extends Specification {
      * those must truncate the referencing tables in the SAME statement
      * (single TRUNCATE — FK ordering is a non-issue).
      */
+    /**
+     * Bounded wait for the ASYNC event reactions (the publication registry
+     * delivers after the publishing transaction commits): runs the probe
+     * closure repeatedly until it completes WITHOUT a thrown assertion and
+     * returns true, or the deadline passes. The reaction window is
+     * sub-second under test; every eventual-consistency assertion uses this
+     * instead of a sleep.
+     */
+    boolean awaitReaction(long timeoutMillis, groovy.lang.Closure<Boolean> probe) {
+        long deadline = System.currentTimeMillis() + timeoutMillis
+        while (true) {
+            try {
+                if (probe.call()) {
+                    return true
+                }
+            } catch (AssertionError | RuntimeException ignored) {
+                // the probe's own assertions count as "not yet"
+            }
+            if (System.currentTimeMillis() >= deadline) {
+                return false
+            }
+            Thread.sleep(50)
+        }
+    }
+
     void truncate(String... tables) {
         List<String> all = new ArrayList<>(Arrays.asList(tables));
         for (String autoTable : ["matches", "match_ballots", "match_participant_snapshots",
                                  "assignment_proposals", "assignment_sides", "proposal_strengths",
                                  "assignment_history", "match_results", "result_sides",
-                                 "seasons", "player_stats", "career_stats",
+                                 "seasons", "player_stats", "career_stats", "player_preferred_positions",
                                  "season_ranking_rows", "player_power"]) {
             if (!all.contains(autoTable)) {
                 all.add(autoTable);

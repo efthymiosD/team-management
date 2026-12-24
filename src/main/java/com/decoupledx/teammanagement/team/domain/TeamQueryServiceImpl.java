@@ -1,12 +1,12 @@
 package com.decoupledx.teammanagement.team.domain;
 import com.decoupledx.common.error.BusinessException;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamDirectoryInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamWithMembersInfo;
-import com.decoupledx.teammanagement.team.domain.port.PlayerProfileDataValue;
-import com.decoupledx.teammanagement.team.domain.port.PlayerProfileRepository;
 import com.decoupledx.teammanagement.team.domain.port.TeamDataValue;
 import com.decoupledx.teammanagement.team.domain.port.TeamMembershipDataValue;
 import com.decoupledx.teammanagement.team.domain.port.TeamMembershipRepository;
@@ -26,7 +26,7 @@ class TeamQueryServiceImpl implements TeamQueryService {
     private final TeamPermissionsService permissions;
     private final TeamRepository teams;
     private final TeamMembershipRepository memberships;
-    private final PlayerProfileRepository profiles;
+    private final PlayerProfileApi players;
     private final TeamViewsService views;
 
     @Override
@@ -46,9 +46,9 @@ class TeamQueryServiceImpl implements TeamQueryService {
             throw new BusinessException(ErrorCode.NOT_TEAM_MEMBER);
         }
         // Batch the profile lookups — never one query per member (AGENTS.md
-        Map<UUID, PlayerProfileDataValue> profilesById = profiles.findAllByIds(
+        Map<UUID, PlayerProfileInfo> profilesById = players.profilesByIds(
                 members.stream().map(TeamMembershipDataValue::profileId).toList()).stream()
-                .collect(Collectors.toMap(PlayerProfileDataValue::id, Function.identity()));
+                .collect(Collectors.toMap(PlayerProfileInfo::profileId, Function.identity()));
         boolean viewerAdmin = isAdmin(members, viewerProfileId);
 
         // only. The birthday is visible to all teammates.
@@ -88,7 +88,7 @@ class TeamQueryServiceImpl implements TeamQueryService {
                 .filter(candidate -> candidate.profileId().equals(profileId))
                 .findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
-        PlayerProfileDataValue profile = profiles.find(profileId);
+        PlayerProfileInfo profile = players.profile(profileId);
         return views.memberInfo(membership, profile, viewerProfileId,
                 isAdmin(members, viewerProfileId));
     }

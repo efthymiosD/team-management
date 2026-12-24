@@ -20,6 +20,9 @@
         <p class="member-nat-lg" th:if="${member.nationality != null}">
           <span aria-hidden="true" th:text="${nationalityFlag}">🇬🇷</span>&nbsp;<span th:text="${nationalityName}">Greece</span>
         </p>
+        <p class="muted" th:if="${memberPosition != null}">
+          <span th:text="#{member.position}">Preferred position:</span>&nbsp;<span th:text="${memberPosition}">Goalkeeper</span>
+        </p>
         <span class="role-badge" th:text="${member.admin} ? #{team.role.admin} : #{member.role.player}">Player</span>
         <!-- Pending state declared up front. -->
         <span class="pm-chip" th:if="${!member.claimed}">

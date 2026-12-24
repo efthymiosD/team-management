@@ -1,5 +1,7 @@
 package com.decoupledx.teammanagement.team.adapter.api;
 
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -14,6 +16,6 @@ import java.util.UUID;
  * the web layer gates admin affordances on it.</p>
  */
 public record TeamMemberInfo(UUID profileId, String fullName, String phone, String birthDate,
-        String nationality, String photoPath, boolean admin, boolean claimed, boolean mine,
-        boolean viewerIsAdmin) {
+        String nationality, List<PreferredPosition> preferredPositions, String photoPath,
+        boolean admin, boolean claimed, boolean mine, boolean viewerIsAdmin) {
 }

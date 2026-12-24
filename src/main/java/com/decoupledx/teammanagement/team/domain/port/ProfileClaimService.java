@@ -1,7 +1,7 @@
 package com.decoupledx.teammanagement.team.domain.port;
 
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
 import com.decoupledx.teammanagement.team.adapter.api.ClaimPreviewInfo;
-import com.decoupledx.teammanagement.team.adapter.api.PlayerProfileInfo;
 import java.util.UUID;
 
 /**

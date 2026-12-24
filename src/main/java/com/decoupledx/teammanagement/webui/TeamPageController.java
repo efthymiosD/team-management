@@ -4,6 +4,7 @@ import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.common.i18n.Countries;
 import com.decoupledx.common.i18n.WebMessages;
 import com.decoupledx.common.web.Uploads;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import java.time.Clock;
@@ -13,6 +14,10 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.FormatStyle;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -57,6 +62,8 @@ class TeamPageController {
             var team = teamApi.team(teamId);
             model.addAttribute("team", team);
             model.addAttribute("countries", countries);
+            model.addAttribute("positionRoles", List.of(PreferredPosition.values()));
+            model.addAttribute("positionLabels", positionLabels());
             model.addAttribute("adminCount",
                     team.members().stream().filter(TeamMemberInfo::admin).count());
             // Birthday cake: members whose BIRTHDAY is today
@@ -107,6 +114,11 @@ class TeamPageController {
             if (member.nationality() != null) {
                 model.addAttribute("nationalityName", countries.name(member.nationality()));
                 model.addAttribute("nationalityFlag", Countries.flagOf(member.nationality()));
+            }
+            if (member.preferredPositions() != null
+                    && !member.preferredPositions().isEmpty()) {
+                model.addAttribute("memberPosition", joinedLabels(
+                        member.preferredPositions()));
             }
             if (member.birthDate() != null) {
                 // Locale-format HERE (never #temporals on a String: 500s);
@@ -187,11 +199,11 @@ class TeamPageController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate birthDate,
             @RequestParam(required = false) String nationality,
-            @RequestParam(required = false) String preferredPosition,
+            @RequestParam(required = false) List<String> preferredPosition,
             RedirectAttributes redirect) {
         try {
             var member = teamApi.registerMember(teamId, fullName, phone, birthDate, nationality,
-                    preferredPosition);
+                    postedPositions(preferredPosition));
             redirect.addFlashAttribute("claimLink", baseUrl + "/teams/" + teamId + "/members/"
                     + member.profileId() + "/claim/" + member.claimToken());
         } catch (BusinessException exception) {
@@ -293,5 +305,36 @@ class TeamPageController {
         } catch (DateTimeParseException malformed) {
             return false;
         }
+    }
+
+    /**
+     * The admin add-member positions are OPTIONAL: an absent/empty list
+     * creates a position-less profile; provided values convert individually
+     * (an unknown value is the honest field error).
+     */
+    private List<PreferredPosition> postedPositions(List<String> preferredPosition) {
+        if (preferredPosition == null) {
+            return List.of();
+        }
+        List<PreferredPosition> roles = new ArrayList<>();
+        for (String raw : preferredPosition) {
+            roles.add(PreferredPosition.from(raw));
+        }
+        return roles;
+    }
+
+    private String joinedLabels(List<PreferredPosition> roles) {
+        Map<String, String> labels = positionLabels();
+        return roles.stream().map(role -> labels.get(role.name()))
+                .collect(Collectors.joining(", "));
+    }
+
+    private Map<String, String> positionLabels() {
+        Map<String, String> labels = new LinkedHashMap<>();
+        for (PreferredPosition role : PreferredPosition.values()) {
+            labels.put(role.name(),
+                    messages.get("position." + role.name().toLowerCase()));
+        }
+        return labels;
     }
 }

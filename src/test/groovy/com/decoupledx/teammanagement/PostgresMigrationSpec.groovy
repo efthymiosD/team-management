@@ -50,23 +50,42 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
                   "proposal_strengths", "assignment_history", "season_ranking_rows"]
     }
 
-    def "player_profiles carries the preferred-position column with its role CHECK"() {
-        given: "a team + profile with an out-of-set position"
+    def "the preferred positions live in the ordered child table with the role CHECK"() {
+        given: "a profile"
         def teamId = insertTeam()
         def profileId = insertProfile()
 
-        when: "a valid role is stored"
-        jdbc.update("UPDATE player_profiles SET preferred_position = 'GK' WHERE id = ?",
-                profileId)
+        when: "an ordered multi-selection is stored (primary first)"
+        jdbc.update("INSERT INTO player_preferred_positions (profile_id, position, sort_order) "
+                + "VALUES (?, 'DEFENDER', 1), (?, 'GK', 2)", profileId, profileId)
         then:
-        jdbc.queryForObject("SELECT preferred_position FROM player_profiles WHERE id = ?",
-                String.class, profileId) == "GK"
+        jdbc.queryForList("SELECT position FROM player_preferred_positions "
+                + "WHERE profile_id = ? ORDER BY sort_order", String.class, profileId)
+                == ["DEFENDER", "GK"]
 
         when: "an unknown role is rejected"
-        jdbc.update("UPDATE player_profiles SET preferred_position = 'GOALIE' WHERE id = ?",
-                profileId)
+        jdbc.update("INSERT INTO player_preferred_positions (profile_id, position, sort_order) "
+                + "VALUES (?, 'GOALIE', 1)", profileId)
         then:
         thrown(DataIntegrityViolationException)
+
+        when: "a duplicate role for the profile is rejected by the PK"
+        jdbc.update("INSERT INTO player_preferred_positions (profile_id, position, sort_order) "
+                + "VALUES (?, 'GK', 1)", profileId)
+        then:
+        thrown(DuplicateKeyException)
+    }
+
+    def "the position child table references its profile inside the playerprofile module"() {
+        expect: "exactly ONE FK — to player_profiles (intra-module)"
+        jdbc.queryForObject(
+                "SELECT count(*) FROM pg_constraint WHERE conrelid = 'player_preferred_positions'::regclass "
+                        + "AND contype = 'f' AND confrelid = 'player_profiles'::regclass",
+                Integer.class) == 1
+        and: "the profiles row carries NO position column anymore"
+        jdbc.queryForObject(
+                "SELECT count(*) FROM information_schema.columns WHERE table_name = 'player_profiles' "
+                        + "AND column_name = 'preferred_position'", Integer.class) == 0
     }
 
     def "one open season per team is enforced by the partial-unique index"() {

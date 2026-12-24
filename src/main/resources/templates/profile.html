@@ -27,6 +27,9 @@
           <p class="member-nat-lg" th:if="${profile.nationality != null}">
             <span aria-hidden="true" th:text="${countries.flagOf(profile.nationality)}">🇬🇷</span>&nbsp;<span th:text="${nationalityName}">Greece</span>
           </p>
+          <p class="muted" th:if="${profilePositionLabels != null}">
+            <span th:text="#{member.position}">Preferred position:</span>&nbsp;<span th:text="${profilePositionLabels}">Goalkeeper (GK), Defender</span>
+          </p>
         </div>
       </div>
       <div class="upload-row">
@@ -58,6 +61,23 @@
                pattern="\+[0-9][0-9 -]{5,18}[0-9]"
                th:value="${profileForm?.phone != null} ? ${profileForm.phone} : ${profile.phone}">
         <p class="hint" th:text="#{profile.phone.hint}">International format, e.g. +30 694 000 0000.</p>
+      </div>
+
+      <div class="field">
+        <label for="preferredPosition" th:text="#{profile.position}">Preferred position</label>
+        <select class="input" id="preferredPosition" name="preferredPosition" multiple size="4" required
+                th:aria-invalid="${profileForm?.fieldErrors?.get('preferredPosition') != null} ? 'true' : null">
+          <option th:each="role : ${positionRoles}" th:value="${role.name()}"
+                  th:text="${positionLabels[role.name()]}"
+                  th:selected="${profileForm?.preferredPositions != null and !profileForm.preferredPositions.isEmpty()} ? ${profileForm.preferredPositions.contains(role.name())} : ${profile.preferredPositions != null and profile.preferredPositions.contains(role)}">
+            Goalkeeper
+          </option>
+        </select>
+        <p class="hint" th:if="${profileForm?.fieldErrors?.get('preferredPosition') != null}"
+           id="preferredPositionHint" role="alert"
+           th:text="${profileForm.fieldErrors['preferredPosition']}">Pick the player's preferred position.</p>
+        <p class="hint" th:if="${profileForm?.fieldErrors?.get('preferredPosition') == null}"
+           th:text="#{profile.position.hintMultiple}">Pick one or more; the first is the primary position.</p>
       </div>
 
       <div class="field">

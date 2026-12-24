@@ -56,7 +56,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"fullName":"' + fullName + '","preferredPosition":"GK"}'))
+                .content('{"fullName":"' + fullName + '","preferredPositions":["GK"]}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
     }
@@ -121,7 +121,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def janId = json.readTree(body).get("profileId").textValue()
@@ -446,7 +446,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def rawToken = json.readTree(body).get("claimToken").textValue()
@@ -478,7 +478,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def janId = json.readTree(body).get("profileId").textValue()
@@ -510,7 +510,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def janId = json.readTree(body).get("profileId").textValue()
@@ -574,7 +574,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def rawToken = json.readTree(body).get("claimToken").textValue()
@@ -595,7 +595,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","preferredPosition":"GK","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def janId = json.readTree(body).get("profileId").textValue()
