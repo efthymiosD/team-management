@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.architecture
 
+import com.decoupledx.common.event.DomainEvent
 import com.tngtech.archunit.base.DescribedPredicate
 import com.tngtech.archunit.core.domain.JavaClass
 import com.tngtech.archunit.core.domain.JavaClasses
@@ -130,6 +131,17 @@ class ModuleStructureSpec extends Specification {
                 .because("nested records hurt discoverability (ADR-0003): "
                         + "every record gets its own top-level file")
                 .allowEmptyShould(true)
+                .check(CLASSES)
+    }
+
+    def "feature event payloads are public records in module APIs, outside the shared kernel"() {
+        expect:
+        classes()
+                .that().implement(DomainEvent)
+                .should().beRecords()
+                .andShould().bePublic()
+                .andShould().resideInAPackage("com.decoupledx.teammanagement.*.adapter.api")
+                .andShould().resideOutsideOfPackage("com.decoupledx.teammanagement.shared..")
                 .check(CLASSES)
     }
 }

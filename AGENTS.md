@@ -161,8 +161,10 @@ source ~/tools/env.sh          # JDK 26 + Maven 3.9.16
 - ADR-0004 (events): contracts in decoupledx-common (`com.decoupledx.common.event`:
   `DomainEvent`, `DomainEventPublisher` port, `DomainEventListener`,
   `OnDomainEvent` composed annotation, `SpringDomainEventPublisher` — the
-  one Modulith seam, auto-registered); payloads = records in the publishing-or-REACTIVE module's
-  `adapter/api` (cycle-break rule); one logic-free `adapter/listeners/` class
+  one Modulith seam, auto-registered); payloads are records exported from the
+  publishing module's `adapter/api`. Keep feature events out of `shared`;
+  arrange subscribers so their dependencies do not introduce module cycles.
+  One logic-free `adapter/listeners/` class
   per module with composed `@OnDomainEvent` methods; events carry the actor
   explicitly; reactions idempotent. Registry: starter-jdbc, completion-mode
   DELETE, republish-on-restart; `event_publication` auto-DDL = the one
