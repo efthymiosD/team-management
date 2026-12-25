@@ -2,6 +2,7 @@ package com.decoupledx.teammanagement.match.domain.port;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -16,6 +17,8 @@ public interface MatchBallotRepository {
 
     /** Opt-in counts for the given matches (absent key = zero ballots). */
     Map<UUID, Integer> ballotCounts(Collection<UUID> matchIds);
+
+    Map<UUID, List<MatchParticipantDataValue>> liveRosters(Collection<UUID> matchIds);
 
     /** The subset of the given matches where the profile holds a ballot. */
     Set<UUID> ballotMatchIdsOf(Collection<UUID> matchIds, UUID profileId);

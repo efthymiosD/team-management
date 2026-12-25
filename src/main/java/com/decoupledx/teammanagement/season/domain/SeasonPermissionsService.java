@@ -28,9 +28,8 @@ class SeasonPermissionsService {
         return mine(team).profileId();
     }
 
-    /** Member gate for season reads. */
-    UUID requireSeasonMember(UUID teamId) {
-        return mine(teams.team(teamId)).profileId();
+    void requireSeasonMember(UUID teamId) {
+        mine(teams.team(teamId));
     }
 
     private TeamMemberInfo mine(TeamWithMembersInfo team) {

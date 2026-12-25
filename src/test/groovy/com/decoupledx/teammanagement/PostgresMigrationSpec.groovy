@@ -50,6 +50,14 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
                   "proposal_strengths", "assignment_history", "season_ranking_rows"]
     }
 
+    def "matches carries the REQUIRED duration column"() {
+        expect:
+        jdbc.queryForObject(
+                "SELECT count(*) FROM information_schema.columns WHERE table_name = 'matches' "
+                        + "AND column_name = 'duration_minutes' AND is_nullable = 'NO'",
+                Integer.class) == 1
+    }
+
     def "the preferred positions live in the ordered child table with the role CHECK"() {
         given: "a profile"
         def teamId = insertTeam()
@@ -188,16 +196,16 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
         UUID authorId = insertProfile()
 
         when: "the required team size is outside the predefined options {10, 12, 15, 18}"
-        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, created_by, created_at) "
-                + "VALUES (?, ?, now(), now(), 11, ?, now())",
+        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, duration_minutes, created_by, created_at) "
+                + "VALUES (?, ?, now(), now(), 11, 90, ?, now())",
                 UUID.randomUUID(), teamId, authorId)
 
         then:
         thrown(DataIntegrityViolationException)
 
         when: "the confirmation source is outside QUORUM/MANUAL"
-        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, confirmed_at, confirmation_source, created_by, created_at) "
-                + "VALUES (?, ?, now(), now(), 10, now(), 'AUTO', ?, now())",
+        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, duration_minutes, confirmed_at, confirmation_source, created_by, created_at) "
+                + "VALUES (?, ?, now(), now(), 10, 90, now(), 'AUTO', ?, now())",
                 UUID.randomUUID(), teamId, authorId)
 
         then:
@@ -243,8 +251,8 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
 
     private UUID insertMatch() {
         UUID id = UUID.randomUUID()
-        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, created_by, created_at) "
-                + "VALUES (?, ?, now(), now(), 10, ?, now())",
+        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, duration_minutes, created_by, created_at) "
+                + "VALUES (?, ?, now(), now(), 10, 90, ?, now())",
                 id, insertTeam(), insertProfile())
         id
     }

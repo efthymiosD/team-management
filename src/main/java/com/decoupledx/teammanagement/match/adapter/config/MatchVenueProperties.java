@@ -1,16 +1,17 @@
 package com.decoupledx.teammanagement.match.adapter.config;
 
+import java.time.DateTimeException;
 import java.time.LocalTime;
+import java.time.ZoneId;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/**
- * The venue opening-window + display-zone configuration: ONE daily window,
- * no overnight — {@code opensAt < closesAt}
- * and a valid IANA {@code timezone} FAIL FAST at binding (a config defect is
- * a boot failure, never a request error). {@code slotDaysAhead} is the
- * webui's enforced day-select horizon (presentation-only — the domain rule
- * stays grid + window + strict future).
- */
+/// The venue opening-window + display-zone configuration: ONE daily window,
+/// no overnight — `opensAt < closesAt`
+/// and a valid IANA `timezone` FAIL FAST at binding (a config defect is
+/// a boot failure, never a request error). `slotDaysAhead` is the
+/// webui's enforced day-select horizon (presentation-only — the domain rule
+/// stays grid + window + strict future).
 @ConfigurationProperties("app.match.venue")
 public record MatchVenueProperties(LocalTime opensAt, LocalTime closesAt, String timezone,
         Integer slotDaysAhead) {
@@ -22,8 +23,8 @@ public record MatchVenueProperties(LocalTime opensAt, LocalTime closesAt, String
                             + "(one daily window — overnight windows are out)");
         }
         try {
-            java.time.ZoneId.of(timezone);
-        } catch (java.time.DateTimeException invalidZone) {
+            ZoneId.of(timezone);
+        } catch (DateTimeException invalidZone) {
             throw new IllegalStateException(
                     "app.match.venue.timezone is not a valid IANA zone id: " + timezone);
         }

@@ -20,7 +20,7 @@ import lombok.RequiredArgsConstructor;
  * recorded results — never from deltas — so edits, deletes and event-order
  * races all converge on the truth. Registration order is allocated once
  * per (team, player) at first appearance and never reassigned. The career
- * accumulator is playerprofile's reaction and lives there.
+ * accumulator is player profile's reaction and lives there.
  */
 @RequiredArgsConstructor
 class StatsRecalculation implements StatsDerivationService {

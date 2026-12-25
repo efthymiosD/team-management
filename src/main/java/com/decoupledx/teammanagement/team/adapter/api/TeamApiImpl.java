@@ -12,6 +12,7 @@ import com.decoupledx.teammanagement.team.domain.port.TeamProfileManagementServi
 import com.decoupledx.teammanagement.team.domain.port.TeamQueryService;
 import com.decoupledx.teammanagement.team.domain.port.TeamRegistrationService;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -51,6 +52,12 @@ class TeamApiImpl implements TeamApi {
     @Override
     public TeamMemberInfo memberProfile(UUID teamId, UUID profileId) {
         return teamQuery.memberProfile(teamId, profileId);
+    }
+
+    @Override
+    public List<TeamMemberPreviewInfo> memberPreviews(Collection<UUID> teamIds,
+            Collection<UUID> profileIds) {
+        return teamQuery.memberPreviews(teamIds, profileIds);
     }
 
     @Override

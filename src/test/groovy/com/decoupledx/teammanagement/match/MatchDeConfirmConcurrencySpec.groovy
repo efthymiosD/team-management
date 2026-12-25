@@ -62,7 +62,7 @@ class MatchDeConfirmConcurrencySpec extends PostgresIntegrationSpec {
         def matchId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
                 .with(JwtSupport.account("admin-1"))
                 .contentType("application/json")
-                .content('{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}'))
+                .content('{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString).get("id").textValue()
         def member1ProfileId = myProfileIdOf("member-1", teamId)

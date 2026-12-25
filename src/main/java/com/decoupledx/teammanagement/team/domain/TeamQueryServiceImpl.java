@@ -6,12 +6,14 @@ import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamDirectoryInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
+import com.decoupledx.teammanagement.team.adapter.api.TeamMemberPreviewInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamWithMembersInfo;
 import com.decoupledx.teammanagement.team.domain.port.TeamDataValue;
 import com.decoupledx.teammanagement.team.domain.port.TeamMembershipDataValue;
 import com.decoupledx.teammanagement.team.domain.port.TeamMembershipRepository;
 import com.decoupledx.teammanagement.team.domain.port.TeamQueryService;
 import com.decoupledx.teammanagement.team.domain.port.TeamRepository;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -91,6 +93,34 @@ class TeamQueryServiceImpl implements TeamQueryService {
         PlayerProfileInfo profile = players.profile(profileId);
         return views.memberInfo(membership, profile, viewerProfileId,
                 isAdmin(members, viewerProfileId));
+    }
+
+    @Override
+    public List<TeamMemberPreviewInfo> memberPreviews(Collection<UUID> teamIds,
+            Collection<UUID> profileIds) {
+        if (teamIds.isEmpty() || profileIds.isEmpty()) {
+            return List.of();
+        }
+        UUID viewer = permissions.viewerProfileIdOrNull();
+        if (viewer == null) {
+            return List.of();
+        }
+        List<UUID> visibleTeams = memberships.findByProfile(viewer).stream()
+                .map(TeamMembershipDataValue::teamId).filter(teamIds::contains).toList();
+        if (visibleTeams.isEmpty()) {
+            return List.of();
+        }
+        var teammates = memberships.findByTeamsAndProfiles(visibleTeams, profileIds);
+        var profiles = players.profilesByIds(teammates.stream()
+                .map(TeamMembershipDataValue::profileId).distinct().toList()).stream()
+                .collect(Collectors.toMap(PlayerProfileInfo::profileId, Function.identity()));
+        return teammates.stream()
+                .filter(member -> profiles.containsKey(member.profileId()))
+                .map(member -> {
+                    var profile = profiles.get(member.profileId());
+                    return new TeamMemberPreviewInfo(member.teamId(), member.profileId(),
+                            profile.photoPath(), profile.preferredPositions());
+                }).toList();
     }
 
     @Override

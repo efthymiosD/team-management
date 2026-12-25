@@ -5,6 +5,8 @@ import com.decoupledx.common.i18n.Countries;
 import com.decoupledx.common.i18n.WebMessages;
 import com.decoupledx.common.web.Uploads;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
+import com.decoupledx.teammanagement.ranking.adapter.api.RankingApi;
+import com.decoupledx.teammanagement.season.adapter.api.SeasonApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import java.time.Clock;
@@ -47,6 +49,8 @@ class TeamPageController {
     private static final String LOGO_PREFIX = "logo-";
 
     private final TeamApi teamApi;
+    private final SeasonApi seasonApi;
+    private final RankingApi rankingApi;
     private final WebMessages messages;
     private final Uploads uploads;
     private final Countries countries;
@@ -86,6 +90,13 @@ class TeamPageController {
                                                         java.time.ZoneOffset.UTC).toString())))
                                 .toList());
             }
+            if (team.viewerIsAdmin()) {
+                var open = seasonApi.seasons(teamId).stream()
+                        .filter(season -> season.seasonId() != null)
+                        .toList();
+                model.addAttribute("openSeasonSequence", open.isEmpty() ? null
+                        : open.get(open.size() - 1).sequence());
+            }
             model.addAttribute("createdAt", DateTimeFormatter
                     .ofLocalizedDate(FormatStyle.MEDIUM)
                     .withLocale(org.springframework.context.i18n.LocaleContextHolder.getLocale())
@@ -111,6 +122,7 @@ class TeamPageController {
             var member = teamApi.memberProfile(teamId, profileId);
             model.addAttribute("member", member);
             model.addAttribute("teamId", teamId);
+            model.addAttribute("performance", rankingApi.playerPerformance(teamId, profileId));
             if (member.nationality() != null) {
                 model.addAttribute("nationalityName", countries.name(member.nationality()));
                 model.addAttribute("nationalityFlag", Countries.flagOf(member.nationality()));
@@ -321,6 +333,24 @@ class TeamPageController {
             roles.add(PreferredPosition.from(raw));
         }
         return roles;
+    }
+
+    /**
+     * The admin season end — TEMPORARY placement on the team page; it
+     * relocates to the season leaderboard page when that page is built.
+     * The flash restates the hand-off; the domain gates admins and honest
+     * conflicts.
+     */
+    @PostMapping("/teams/{teamId}/seasons/end")
+    String endSeason(@PathVariable UUID teamId, RedirectAttributes redirect) {
+        try {
+            var ended = seasonApi.endSeason(teamId);
+            redirect.addFlashAttribute("message", messages.get("season.end.flash",
+                    ended.archivedSequence(), ended.newSequence()));
+        } catch (BusinessException exception) {
+            redirect.addFlashAttribute("error", messages.errorMessage(exception));
+        }
+        return "redirect:/teams/" + teamId;
     }
 
     private String joinedLabels(List<PreferredPosition> roles) {

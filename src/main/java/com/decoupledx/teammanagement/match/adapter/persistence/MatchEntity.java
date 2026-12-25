@@ -37,6 +37,9 @@ class MatchEntity {
     @Column(name = "required_team_size", nullable = false)
     private Integer requiredTeamSize;
 
+    @Column(name = "duration_minutes")
+    private Integer durationMinutes;
+
     @Column(name = "confirmed_at")
     private Instant confirmedAt;
 
@@ -60,6 +63,7 @@ class MatchEntity {
         this.votingClosesAt = data.votingClosesAt();
         this.closesPreset = data.closesPreset();
         this.requiredTeamSize = data.requiredTeamSize();
+        this.durationMinutes = data.durationMinutes();
         this.confirmedAt = data.confirmedAt();
         this.confirmationSource = data.confirmationSource();
         this.createdBy = data.createdBy();
@@ -73,6 +77,7 @@ class MatchEntity {
         this.votingClosesAt = data.votingClosesAt();
         this.closesPreset = data.closesPreset();
         this.requiredTeamSize = data.requiredTeamSize();
+        this.durationMinutes = data.durationMinutes();
         this.confirmedAt = data.confirmedAt();
         this.confirmationSource = data.confirmationSource();
         this.lockedAt = data.lockedAt();
@@ -87,6 +92,7 @@ class MatchEntity {
                 .votingClosesAt(votingClosesAt)
                 .closesPreset(closesPreset)
                 .requiredTeamSize(requiredTeamSize)
+                .durationMinutes(durationMinutes)
                 .confirmedAt(confirmedAt)
                 .confirmationSource(confirmationSource)
                 .createdBy(createdBy)

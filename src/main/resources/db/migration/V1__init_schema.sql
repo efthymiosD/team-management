@@ -136,8 +136,10 @@ CREATE INDEX team_memberships_profile_idx ON team_memberships (profile_id);
 -- the match is confirmed (lazily at quorum, or manually by an admin) once
 -- opt-ins ≥ required_team_size — `confirmed_at` + `confirmation_source` are
 -- both NULL while unconfirmed and are reset together on de-confirm.
--- `locked_at` is the kick-off finalization marker: the first access at/after
--- start writes the final participant snapshot (confirmation-independent).
+-- `duration_minutes` is the REQUIRED announced game duration (one of the
+-- configured presets); the card's end instant derives as start + duration. `locked_at` is the kick-off finalization marker: the first
+-- access at/after start writes the final participant snapshot
+-- (confirmation-independent).
 -- ---------------------------------------------------------------------------
 CREATE TABLE matches
 (
@@ -148,6 +150,7 @@ CREATE TABLE matches
     voting_closes_at    TIMESTAMPTZ  NOT NULL,
     closes_preset       VARCHAR(24)  NOT NULL DEFAULT 'KICKOFF',
     required_team_size  INT          NOT NULL,
+    duration_minutes    INT          NOT NULL,
     confirmed_at        TIMESTAMPTZ  NULL,
     confirmation_source VARCHAR(16)  NULL,
     created_by          UUID         NOT NULL,

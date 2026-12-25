@@ -222,20 +222,183 @@
     }
   });
 
-  // Truthful UTC server render, progressive local rewrite: the text becomes
-  // browser-local, the datetime
-  // attribute stays canonical, the original UTC text moves into the title.
-  var timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  document.querySelectorAll("time[datetime]").forEach(function (time) {
-    var date = new Date(time.getAttribute("datetime"));
-    if (isNaN(date)) {
+  function localizeMatchTimes(schedules, deadlines) {
+    if (!schedules.length && !deadlines.length) {
       return;
     }
-    var local = date.toLocaleString(undefined, {
-      weekday: "short", year: "numeric", month: "short", day: "numeric",
-      hour: "2-digit", minute: "2-digit"
+    var dateFormat = new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
+      weekday: "short", year: "numeric", month: "short", day: "numeric"
     });
-    time.setAttribute("title", time.textContent);
-    time.textContent = local + " (" + timezone + ")";
+    var timeFormat;
+    try {
+      timeFormat = new Intl.DateTimeFormat("en", {
+        hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "shortOffset"
+      });
+    } catch (error) {
+      return;
+    }
+
+    function part(parts, type) {
+      return parts.find(function (entry) { return entry.type === type; }).value;
+    }
+
+    function endpoint(date) {
+      var parts = timeFormat.formatToParts(date);
+      return {
+        time: part(parts, "hour") + ":" + part(parts, "minute"),
+        offset: part(parts, "timeZoneName").replace(/^GMT/, "UTC")
+      };
+    }
+
+    function datedTime(date, time) {
+      return dateFormat.format(date) + ", " + time;
+    }
+
+    schedules.forEach(function (schedule) {
+      var startTime = schedule.querySelector("[data-match-start]");
+      var endTime = schedule.querySelector("[data-match-end]");
+      var startsAt = new Date(startTime.getAttribute("datetime"));
+      var endsAt = new Date(endTime.getAttribute("datetime"));
+      if (isNaN(startsAt) || isNaN(endsAt)) {
+        return;
+      }
+
+      var start = endpoint(startsAt);
+      var end = endpoint(endsAt);
+      if (!start.offset.startsWith("UTC") || !end.offset.startsWith("UTC")) {
+        return;
+      }
+      var sameDate = startsAt.toDateString() === endsAt.toDateString();
+      startTime.textContent = datedTime(startsAt, start.time);
+      endTime.textContent = sameDate ? end.time : datedTime(endsAt, end.time);
+      var startOffset = schedule.querySelector("[data-match-start-offset]");
+      startOffset.textContent = "(" + start.offset + ")";
+      startOffset.hidden = start.offset === end.offset;
+      schedule.querySelector("[data-match-end-offset]").textContent = "(" + end.offset + ")";
+
+      var row = schedule.closest(".compact-row");
+      if (row) {
+        var date = dateFormat.formatToParts(startsAt);
+        row.querySelector(".datebox .d").textContent = part(date, "day");
+        row.querySelector(".datebox .m").textContent = part(date, "month");
+      }
+    });
+
+    deadlines.forEach(function (deadline) {
+      var time = deadline.querySelector("time");
+      var date = new Date(time.dateTime);
+      if (isNaN(date)) {
+        return;
+      }
+      var local = endpoint(date);
+      if (local.offset.startsWith("UTC")) {
+        time.textContent = datedTime(date, local.time);
+        deadline.querySelector("small").textContent = "(" + local.offset + ")";
+      }
+    });
+  }
+
+  localizeMatchTimes(document.querySelectorAll("[data-match-schedule]"),
+    document.querySelectorAll("[data-match-deadline]"));
+
+  document.querySelectorAll(".upcoming-matches").forEach(function (group) {
+    var matches = group.querySelectorAll("details[name='upcoming-matches']");
+    matches.forEach(function (match) {
+      match.addEventListener("toggle", function () {
+        if (match.open) {
+          matches.forEach(function (other) {
+            if (other !== match) {
+              other.open = false;
+            }
+          });
+        }
+      });
+    });
   });
+
+  function enablePlayerPreviews(links) {
+    if (!links.length) {
+      return;
+    }
+
+    var active;
+    var timer;
+    function hide() {
+      clearTimeout(timer);
+      if (active) {
+        active.preview.hidden = true;
+        active = null;
+      }
+    }
+
+    function place() {
+      if (!active) {
+        return;
+      }
+      var anchor = active.link.getBoundingClientRect();
+      if (!anchor.width || anchor.bottom < 0 || anchor.top > window.innerHeight) {
+        hide();
+        return;
+      }
+      var gap = 8;
+      var above = anchor.top - active.preview.offsetHeight;
+      var below = anchor.bottom;
+      var top = below + active.preview.offsetHeight <= window.innerHeight - gap ? below : above;
+      var right = window.innerWidth - active.preview.offsetWidth - gap;
+      active.preview.style.top = Math.max(gap, top) + "px";
+      active.preview.style.left = Math.max(gap, Math.min(anchor.left, right)) + "px";
+    }
+
+    function show(link, preview) {
+      hide();
+      active = { link: link, preview: preview };
+      preview.hidden = false;
+      place();
+    }
+
+    function scheduleHide() {
+      clearTimeout(timer);
+      if (!active || !active.link.matches(":focus-visible")) {
+        timer = setTimeout(hide, 180);
+      }
+    }
+
+    links.forEach(function (link) {
+      var preview = link.nextElementSibling;
+      link.addEventListener("pointerenter", function (event) {
+        if (event.pointerType === "mouse") {
+          clearTimeout(timer);
+          timer = setTimeout(function () { show(link, preview); }, 160);
+        }
+      });
+      link.addEventListener("pointerleave", scheduleHide);
+      link.addEventListener("focus", function () {
+        if (link.matches(":focus-visible")) {
+          show(link, preview);
+        }
+      });
+      link.addEventListener("blur", function () {
+        if (active && active.link === link) {
+          hide();
+        }
+      });
+      preview.addEventListener("pointerenter", function () { clearTimeout(timer); });
+      preview.addEventListener("pointerleave", scheduleHide);
+    });
+
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        hide();
+      }
+    });
+    document.addEventListener("toggle", function (event) {
+      if (active && !event.target.open && event.target.contains(active.link)) {
+        hide();
+      }
+    }, true);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, { passive: true });
+  }
+
+  enablePlayerPreviews(document.querySelectorAll("[data-player-link]"));
 })();

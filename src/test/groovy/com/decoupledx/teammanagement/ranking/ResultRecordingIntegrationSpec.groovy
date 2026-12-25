@@ -79,7 +79,7 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
         json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"startsAt":"2026-09-05T18:30:00Z","requiredTeamSize":' + requiredTeamSize + '}'))
+                .content('{"startsAt":"2026-09-05T18:30:00Z","requiredTeamSize":' + requiredTeamSize + ',"durationMinutes":90}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString).get("id").textValue()
     }

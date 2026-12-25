@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view
 
@@ -160,6 +161,58 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         teammateView.contains("Jan Nowak")
         !teammateView.contains("+48 600 000 000")
         teammateView.contains('data-testid="contact-locked"')
+        teammateView.contains("No recorded results for this season yet.")
+    }
+
+    def "the teammate profile shows recorded season and team career totals without leaking other teams"() {
+        given:
+        def teamId = teamIdOf("creator-1", "FC Dynamo")
+        def otherTeamId = teamIdOf("creator-2", "FC Athena")
+        joinTeam("member-1", teamId)
+        joinViaToken(mintToken("creator-2", otherTeamId), "member-1", otherTeamId)
+        joinTeam("viewer-1", teamId)
+        def team = UUID.fromString(teamId)
+        def otherTeam = UUID.fromString(otherTeamId)
+        def player = UUID.fromString(json.readTree(apiTeam("member-1", teamId)).get("members")
+                .find { it.get("mine").booleanValue() }.get("profileId").textValue())
+        def first = UUID.randomUUID()
+        def current = UUID.randomUUID()
+        def otherSeason = UUID.randomUUID()
+        jdbc.update("INSERT INTO seasons (id, team_id, sequence, ended_at) VALUES (?, ?, 1, now())", first, team)
+        jdbc.update("INSERT INTO seasons (id, team_id, sequence) VALUES (?, ?, 2), (?, ?, 1)",
+                current, team, otherSeason, otherTeam)
+        seedImportedResult(team, first, player, "B", 1, 2)
+        seedImportedResult(team, current, player, "A", 2, 2)
+        seedImportedResult(team, current, player, "A", 0, 3)
+        seedImportedResult(otherTeam, otherSeason, player, "A", 5, 0)
+        def profile = "/teams/${teamId}/members/${player}"
+
+        expect:
+        def page = mvc.perform(get(profile).with(JwtSupport.account("viewer-1")))
+                .andExpect(status().isOk()).andReturn().response.contentAsString
+        def season = page.substring(page.indexOf('id="member-season-stats"'), page.indexOf('id="member-career-stats"'))
+        season.contains("Season 2")
+        season.contains("<dt>Played</dt><dd>2</dd>")
+        season.contains("<dt>Losses</dt><dd>1</dd>")
+        season.contains("<dt>Points</dt><dd>1</dd>")
+        def career = page.substring(page.indexOf('id="member-career-stats"'))
+        career.contains("<dt>Played</dt><dd>3</dd>")
+        career.contains("<dt>Wins</dt><dd>1</dd>")
+        career.contains("<dt>Points</dt><dd>4</dd>")
+        and: "a member of the other team cannot read this team's profile"
+        mvc.perform(get(profile).with(JwtSupport.account("creator-2")))
+                .andExpect(redirectedUrl("/teams/" + teamId))
+    }
+
+    private void seedImportedResult(UUID team, UUID season, UUID player, String side, int scoreA, int scoreB) {
+        def result = UUID.randomUUID()
+        jdbc.update("""
+                INSERT INTO match_results (id, team_id, season_id, dataset_id, source_row,
+                                           score_a, score_b, created_by, updated_by, updated_at)
+                VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, now())
+                """, result, team, season, result.toString(), scoreA, scoreB, player, player)
+        jdbc.update("INSERT INTO result_sides (result_id, profile_id, side, full_name) VALUES (?, ?, ?, ?)",
+                result, player, side, "Stats Player")
     }
 
     def "team page contact privacy: non-admin member rows carry no phone"() {

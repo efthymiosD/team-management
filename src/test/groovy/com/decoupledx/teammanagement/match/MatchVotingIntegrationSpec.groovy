@@ -111,7 +111,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         def viewerProfileId = myProfileIdOf("member-1", teamId)
 
         expect: "the opt-in lands with the post-mutation view"
@@ -138,7 +138,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         optIn("member-1", teamId, matchId).andExpect(status().isCreated())
 
         when:
@@ -158,7 +158,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
         addMember("admin-1", "member-1", teamId)
         addMember("admin-1", "member-2", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         optIn("member-1", teamId, matchId).andExpect(status().isCreated())
 
         expect: "the second opt-in without a reversal is the honest conflict"
@@ -182,7 +182,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
 
         expect:
         optIn("outsider-1", teamId, matchId)
@@ -201,7 +201,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
         addMember("admin-1", "member-1", teamId)
         addMember("admin-1", "member-2", teamId)
         def closedMatchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-01T16:00:00Z","closesPreset":"TWENTY_FOUR_HOURS","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-01T16:00:00Z","closesPreset":"TWENTY_FOUR_HOURS","requiredTeamSize":10,"durationMinutes":90}')
 
         expect: "the close is INCLUSIVE: an opt-in AT the close instant is rejected"
         optIn("member-1", teamId, closedMatchId)
@@ -240,7 +240,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
 
         when: "a QUORUM-confirmed match, window still open"
         seedConfirmation(matchId, "QUORUM")
@@ -266,7 +266,7 @@ class MatchVotingIntegrationSpec extends PostgresIntegrationSpec {
         addMember("admin-1", "member-1", teamId)
         addMember("admin-1", "member-2", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         optIn("member-1", teamId, matchId).andExpect(status().isCreated())
         seedConfirmation(matchId, "QUORUM")
 

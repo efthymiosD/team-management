@@ -108,7 +108,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         seedOptIns("admin-1", teamId, matchId, 10)
         seedConfirmation(matchId, "QUORUM")
 
@@ -131,7 +131,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
         given: "an unconfirmed size-12 match with ten opt-ins in, window open"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":12}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":12,"durationMinutes":90}')
         seedOptIns("admin-1", teamId, matchId, 10)
 
         expect: "the lower to exactly the opt-in count confirms (quorum)"
@@ -142,7 +142,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(jsonPath('$.confirmationSource').value("QUORUM"))
         and: "a lower ABOVE the opt-in count (18 → 12, optIns 10) reopens a confirmed match"
         def confirmedMatchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":18}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":18,"durationMinutes":90}')
         seedOptIns("admin-1", teamId, confirmedMatchId, 10)
         seedConfirmation(confirmedMatchId, "QUORUM")
         changeTeamSize("admin-1", teamId, confirmedMatchId, 12)
@@ -159,7 +159,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-01T16:00:00Z","closesPreset":"TWENTY_FOUR_HOURS","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-01T16:00:00Z","closesPreset":"TWENTY_FOUR_HOURS","requiredTeamSize":10,"durationMinutes":90}')
         seedOptIns("admin-1", teamId, matchId, 10)
 
         expect: "the raise leaves the frozen state untouched"
@@ -186,7 +186,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
         given: "a size-12 match with twelve opt-ins in, window open"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":12}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":12,"durationMinutes":90}')
         seedOptIns("admin-1", teamId, matchId, 12)
 
         when: "an out-of-set target that would also be below the opt-ins"
@@ -213,7 +213,7 @@ class MatchTeamSizeChangeIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
 
         expect:
         changeTeamSize("member-1", teamId, matchId, 12)

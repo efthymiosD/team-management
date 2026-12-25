@@ -33,6 +33,24 @@
     </div>
   </section>
 
+  <section class="card" aria-labelledby="member-season-stats">
+    <h2 id="member-season-stats" th:text="#{member.stats.season}">Current season</h2>
+    <p class="muted" th:text="#{member.stats.seasonNumber(${performance.seasonSequence})}">Season 1</p>
+    <p class="muted" th:if="${performance.season.played == 0}"
+       th:text="#{member.stats.seasonEmpty}">No recorded results for this season yet.</p>
+    <th:block th:if="${performance.season.played > 0}">
+      <dl th:replace="~{fragments/player-stats :: record(${performance.season})}"></dl>
+    </th:block>
+  </section>
+  <section class="card" aria-labelledby="member-career-stats">
+    <h2 id="member-career-stats" th:text="#{member.stats.career}">Career with this team</h2>
+    <p class="muted" th:if="${performance.career.played == 0}"
+       th:text="#{member.stats.careerEmpty}">No recorded results with this team yet.</p>
+    <th:block th:if="${performance.career.played > 0}">
+      <dl th:replace="~{fragments/player-stats :: record(${performance.career})}"></dl>
+    </th:block>
+  </section>
+
   <!-- The claim affordance is its own admins-only card —
        minting returns to the team page where the fresh link is shown once. -->
   <section class="card" th:if="${member.viewerIsAdmin and !member.claimed}">

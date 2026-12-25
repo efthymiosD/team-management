@@ -4,6 +4,7 @@ import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.teammanagement.match.domain.ResultSide;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultRepository;
+import com.decoupledx.teammanagement.match.domain.port.PlayerSeasonResultsDataValue;
 import com.decoupledx.teammanagement.match.domain.port.RecordedSideDataValue;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import java.sql.PreparedStatement;
@@ -12,6 +13,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -94,6 +96,40 @@ class MatchResultPersistenceAdapter implements MatchResultRepository {
     public List<MatchResultDataValue> findByTeam(UUID teamId) {
         return jdbc.query(SELECT + "WHERE r.team_id = ? "
                 + "ORDER BY r.created_at, r.id, s.side, s.profile_id", RESULTS, teamId);
+    }
+
+    @Override
+    public List<PlayerSeasonResultsDataValue> countPlayerResultsBySeason(UUID teamId, UUID profileId) {
+        return jdbc.query("""
+                SELECT r.season_id, COUNT(*) AS played,
+                       COUNT(*) FILTER (WHERE (s.side = ? AND r.score_a > r.score_b)
+                                            OR (s.side = ? AND r.score_b > r.score_a)) AS wins,
+                       COUNT(*) FILTER (WHERE r.score_a = r.score_b) AS draws
+                FROM match_results r
+                JOIN result_sides s ON s.result_id = r.id AND s.profile_id = ?
+                WHERE r.team_id = ?
+                GROUP BY r.season_id
+                """, (rs, _) -> new PlayerSeasonResultsDataValue(rs.getObject("season_id", UUID.class),
+                rs.getLong("played"), rs.getLong("wins"), rs.getLong("draws")),
+                ResultSide.A.name(), ResultSide.B.name(), profileId, teamId);
+    }
+
+    @Override
+    public Map<UUID, MatchResultDataValue> findByMatchIds(Collection<UUID> matchIds) {
+        if (matchIds.isEmpty()) {
+            return Map.of();
+        }
+        List<MatchResultDataValue> rows = jdbc.query(SELECT + "WHERE r.match_id IN ("
+                + String.join(",", java.util.Collections.nCopies(matchIds.size(), "?"))
+                + ") ORDER BY r.created_at, r.id, s.side, s.profile_id",
+                RESULTS, matchIds.toArray());
+        Map<UUID, MatchResultDataValue> byMatch = new LinkedHashMap<>();
+        for (MatchResultDataValue row : rows) {
+            if (row.matchId() != null) {
+                byMatch.put(row.matchId(), row);
+            }
+        }
+        return byMatch;
     }
 
     @Override

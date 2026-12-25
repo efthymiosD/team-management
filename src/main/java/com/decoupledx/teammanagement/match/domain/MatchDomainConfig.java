@@ -2,6 +2,7 @@ package com.decoupledx.teammanagement.match.domain;
 
 import com.decoupledx.common.event.DomainEventPublisher;
 import com.decoupledx.common.transaction.TransactionRunner;
+import com.decoupledx.teammanagement.match.adapter.config.MatchDurationProperties;
 import com.decoupledx.teammanagement.match.adapter.config.MatchVenueProperties;
 import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotRepository;
@@ -25,12 +26,17 @@ import org.springframework.context.annotation.Configuration;
  * venue properties bind here and feed the framework-free KickOffSlotRules.
  */
 @Configuration
-@EnableConfigurationProperties(MatchVenueProperties.class)
+@EnableConfigurationProperties({MatchVenueProperties.class, MatchDurationProperties.class})
 class MatchDomainConfig {
 
     @Bean
     KickOffSlotRules kickOffSlotRules(MatchVenueProperties venue) {
         return new KickOffSlotRules(ZoneId.of(venue.timezone()), venue.opensAt(), venue.closesAt());
+    }
+
+    @Bean
+    MatchDurationRules matchDurationRules(MatchDurationProperties duration) {
+        return new MatchDurationRules(duration);
     }
 
     @Bean
@@ -46,8 +52,9 @@ class MatchDomainConfig {
     @Bean
     MatchCreationService matchCreationService(MatchPermissionsService permissions,
             MatchRepository matches, MatchViewsService views, Clock clock, TransactionRunner tx,
-            KickOffSlotRules kickOffSlots) {
-        return new MatchCreationServiceImpl(permissions, matches, views, clock, tx, kickOffSlots);
+            KickOffSlotRules kickOffSlots, MatchDurationRules durationRules) {
+        return new MatchCreationServiceImpl(permissions, matches, views, clock, tx, kickOffSlots,
+                durationRules);
     }
 
     @Bean

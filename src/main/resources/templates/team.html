@@ -222,6 +222,12 @@
           <button type="submit" class="btn btn-primary" th:text="#{member.add.button}">Add member</button>
         </div>
       </form>
+      <form th:if="${team.viewerIsAdmin}" th:action="@{/teams/{teamId}/seasons/end(teamId=${team.teamId})}"
+            method="post" class="inline-form" style="grid-column:1 / -1;margin-top:.4rem">
+        <button type="submit" class="btn btn-ghost" th:text="#{season.end.button}">End season</button>
+        <span class="muted" th:if="${openSeasonSequence != null}"
+              th:text="#{season.end.hint(${openSeasonSequence})}">Closes Season 1 and opens Season 2.</span>
+      </form>
       <datalist id="countryList">
         <option th:each="country : ${countries.all()}" th:value="${country.code}"
                 th:label="${country.flag} + ' ' + ${country.name}"></option>

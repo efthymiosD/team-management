@@ -1,7 +1,9 @@
 package com.decoupledx.teammanagement.match.domain.port;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -24,6 +26,11 @@ public interface MatchResultRepository {
 
     /** The team's results with their sides, in recorded order (recompute read). */
     List<MatchResultDataValue> findByTeam(UUID teamId);
+
+    List<PlayerSeasonResultsDataValue> countPlayerResultsBySeason(UUID teamId, UUID profileId);
+
+    /** The results of the given matches, keyed by match id (card display). */
+    Map<UUID, MatchResultDataValue> findByMatchIds(Collection<UUID> matchIds);
 
     /**
      * The version-guarded score edit: bumps {@code version} only when the

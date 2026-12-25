@@ -75,7 +75,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         expect: "15:00Z = 17:00 CEST — on-grid, inside 10:00–22:00"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath('$.startsAt').value("2026-09-05T15:00:00Z"))
         jdbc.queryForObject("SELECT starts_at FROM matches", OffsetDateTime.class)
@@ -88,7 +88,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         when: "16:15Z = 18:15 CEST — inside the window, off-grid"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T16:15:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T16:15:00Z","requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath('$.title').value("MATCH_KICK_OFF_NOT_ON_GRID"))
         then: "no match row"
@@ -101,7 +101,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         when: "05:00Z = 07:00 CEST — on-grid, before the 10:00 opening"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T05:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T05:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath('$.title').value("MATCH_KICK_OFF_OUTSIDE_OPENING"))
         then: "no match row"
@@ -114,20 +114,20 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         expect: "start == opensAt (10:00 CEST) is INCLUSIVE"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T08:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T08:00:00Z","durationMinutes":90,"requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isCreated())
         and: "start == closesAt (22:00 CEST) is EXCLUSIVE"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T20:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T20:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath('$.title').value("MATCH_KICK_OFF_OUTSIDE_OPENING"))
         and: "beyond the window likewise"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T21:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T21:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isBadRequest())
         and: "the winter offset resolves the same wall clock one zone-hour later (DST correctness)"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-12-05T16:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-12-05T16:00:00Z","durationMinutes":90,"requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isCreated())
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 2
     }
@@ -140,7 +140,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         when:
         def response = performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","label":null,"requiredTeamSize":12}')
+                '{"startsAt":"2026-09-05T18:00:00Z","label":null,"durationMinutes":90,"requiredTeamSize":12,"durationMinutes":90}')
                 .andExpect(status().isCreated())
 
         then: "the KICKOFF preset default: close == the start, exact UTC instants"
@@ -167,7 +167,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         expect: "created at 10:00 for a 12:00 kick-off — the KICKOFF preset default window is open"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-01T12:00:00Z","requiredTeamSize":12}')
+                '{"startsAt":"2026-09-01T12:00:00Z","durationMinutes":90,"requiredTeamSize":12,"durationMinutes":90}')
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath('$.votingClosesAt').value("2026-09-01T12:00:00Z"))
                 .andExpect(jsonPath('$.votingOpen').value(true))
@@ -181,17 +181,17 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         expect: "a plain member is NOT_TEAM_ADMIN (a claimed PLAYER)"
         performCreate("member-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath('$.title').value("NOT_TEAM_ADMIN"))
         and: "a non-member is NOT_TEAM_MEMBER"
         performCreate("outsider-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath('$.title').value("NOT_TEAM_MEMBER"))
         and: "an unknown team is TEAM_NOT_FOUND"
         performCreate("admin-1", UUID.randomUUID().toString(),
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath('$.title').value("TEAM_NOT_FOUND"))
         and: "no match row was created by any rejection"
@@ -204,7 +204,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         when: "each preset — the server resolves close = startsAt − duration"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","closesPreset":"' + preset + '","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","closesPreset":"' + preset + '","requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isCreated())
         then: "the resolved instant is exact and the preset is the persisted audit"
         jdbc.queryForObject(
@@ -227,14 +227,14 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         expect: "absent preset → the KICKOFF default"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","durationMinutes":90,"requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath('$.votingClosesAt').value("2026-09-05T18:00:00Z"))
         jdbc.queryForObject("SELECT closes_preset FROM matches", String.class) == "KICKOFF"
 
         when: "an unknown preset value"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","closesPreset":"YESTERDAY","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","closesPreset":"YESTERDAY","requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath('$.title').value("VALIDATION_FAILED"))
         then: "nothing created"
@@ -248,7 +248,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         when: "strictly in the past"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-01T09:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-01T09:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath('$.title').value("MATCH_KICKOFF_IN_PAST"))
         then: "no match row"
@@ -256,7 +256,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         when: "exactly now — equality rejects (de facto unselectable)"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-01T10:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-01T10:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath('$.title').value("MATCH_KICKOFF_IN_PAST"))
         then:
@@ -264,7 +264,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         when: "one second past the clock is accepted"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-01T10:00:01Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-01T10:00:01Z","durationMinutes":90,"requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isCreated())
         then:
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 1
@@ -276,7 +276,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         expect:
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":' + players + '}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":' + players + ',"durationMinutes":90}')
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath('$.requiredTeamSize').value(players))
 
@@ -290,7 +290,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         when: "size 11 is outside the option set"
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":11}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":11,"durationMinutes":90}')
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath('$.title').value("MATCH_TEAM_SIZE_INVALID"))
         then:
@@ -310,7 +310,7 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
 
         expect:
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":' + players + '}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":' + players + ',"durationMinutes":90}')
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath('$.sideStructure').value(structure))
 
@@ -326,12 +326,62 @@ class MatchCreationIntegrationSpec extends PostgresIntegrationSpec {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","durationMinutes":90,"requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isCreated())
 
         expect: "no side/partition columns exist on the matches table"
         jdbc.queryForObject("SELECT count(*) FROM information_schema.columns "
                 + "WHERE table_name = 'matches' AND column_name LIKE '%side%'",
                 Integer.class) == 0
+    }
+
+
+    // --- match duration (config presets + open-ended play) -------------------
+
+    /** 15:00Z + the preset minutes — the exact end instant the view derives. */
+    private static String endOf(int preset) {
+        def end = java.time.Instant.parse("2026-09-05T15:00:00Z")
+                .plusSeconds(preset * 60L)
+        return end.toString()
+    }
+
+    def "each configured duration preset stores the exact end instant (BV-053)"() {
+        given: "the default config presets 60/90/120/150"
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+        def presets = [60, 90, 120, 150]
+        when:
+        presets.each { preset ->
+            performCreate("admin-1", teamId,
+                    '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":'
+                            + preset + '}')
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath('$.durationMinutes').value(preset))
+                    .andExpect(jsonPath('$.matchEndInstant').value(endOf(preset)))
+        }
+        then: "each row carries its exact duration"
+        presets.each { preset ->
+            jdbc.queryForObject(
+                    "SELECT count(*) FROM matches WHERE duration_minutes = " + preset,
+                    Integer.class) == 1
+        }
+        and: "the count of preset rows equals the presets tried"
+        jdbc.queryForObject("SELECT count(*) FROM matches WHERE duration_minutes IS NOT NULL",
+                Integer.class) == 4
+    }
+
+
+    def "an out-of-config duration is 400 VALIDATION_FAILED listing the options (BV-055)"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+        when: "45 minutes is NOT a generated preset (60 + 30 steps)"
+        performCreate("admin-1", teamId,
+                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":45}')
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath('$.title').value("VALIDATION_FAILED"))
+                .andExpect(jsonPath('$.detail').value(
+                        "durationMinutes must be one of the configured presets "
+                                + "[60, 90, 120, 150]"))
+        then: "nothing was created"
+        jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
     }
 }

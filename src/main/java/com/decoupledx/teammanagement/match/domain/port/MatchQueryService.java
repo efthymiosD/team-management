@@ -2,7 +2,9 @@ package com.decoupledx.teammanagement.match.domain.port;
 
 import com.decoupledx.teammanagement.match.adapter.api.MatchInfo;
 import com.decoupledx.teammanagement.match.adapter.api.MyMatchesInfo;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -22,6 +24,15 @@ public interface MatchQueryService {
      * team's recorded results with their sides, in recorded order.
      */
     List<MatchResultDataValue> resultsForTeam(UUID teamId);
+
+    List<PlayerSeasonResultsDataValue> playerSeasonResults(UUID teamId, UUID profileId);
+
+    /**
+     * The card-display read: the recorded results for the given matches,
+     * keyed by match id (ONE batched query — the matches pages show the
+     * outcome without N+1).
+     */
+    Map<UUID, MatchResultDataValue> resultsForMatches(Collection<UUID> matchIds);
 
     /**
      * The aggregate across the viewer's CURRENT teams: the

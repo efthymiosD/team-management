@@ -36,7 +36,7 @@ class MatchController {
     @ResponseStatus(HttpStatus.CREATED)
     MatchInfo create(@PathVariable UUID teamId, @Valid @RequestBody MatchCreateRequest request) {
         return matchCreation.create(teamId, request.startsAt(), request.closesPreset(),
-                request.label(), request.requiredTeamSize());
+                request.label(), request.requiredTeamSize(), request.durationMinutes());
     }
 
     @GetMapping("/api/teams/{teamId}/matches")

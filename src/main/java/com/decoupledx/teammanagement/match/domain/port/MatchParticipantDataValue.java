@@ -3,10 +3,6 @@ package com.decoupledx.teammanagement.match.domain.port;
 import java.time.Instant;
 import java.util.UUID;
 
-/**
- * One frozen post-kick-off participant: the denormalized full name (history
- * survives profile edits and profile deletion — no profile FK by design)
- * plus the moment the participant opted in.
- */
+/// A live ballot or a frozen opt-in. The live name may be missing if the profile was deleted.
 public record MatchParticipantDataValue(UUID profileId, String fullName, Instant votedAt) {
 }

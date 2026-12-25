@@ -140,7 +140,7 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         def seeded = seedOptIns("admin-1", teamId, matchId, 2)
         optIn("member-1", teamId, matchId).andExpect(status().isCreated())
         shiftPastKickOff(matchId)
@@ -175,7 +175,7 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         seedOptIns("admin-1", teamId, matchId, 2)
         shiftPastKickOff(matchId)
 
@@ -194,7 +194,7 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         optIn("member-1", teamId, matchId).andExpect(status().isCreated())
         def removedRow = myMemberRow("member-1", teamId)
         def removedProfileId = removedRow.get("profileId").textValue()
@@ -218,7 +218,7 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
         addMember("admin-1", "member-1", teamId)
         addMember("admin-1", "member-2", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         optIn("member-1", teamId, matchId).andExpect(status().isCreated())
         optIn("member-2", teamId, matchId).andExpect(status().isCreated())
         confirm("admin-1", teamId, matchId).andExpect(status().isOk())
@@ -243,7 +243,7 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
         given: "a finalized match with one seeded participant"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         def profileId = seedOptIns("admin-1", teamId, matchId, 1)[0]
         shiftPastKickOff(matchId)
         matchDetail("admin-1", teamId, matchId)

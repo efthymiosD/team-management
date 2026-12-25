@@ -3,6 +3,7 @@ package com.decoupledx.teammanagement.team.adapter.api;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -22,6 +23,9 @@ public interface TeamApi {
 
     /** One member's profile in a team context (the member-profile page). */
     TeamMemberInfo memberProfile(UUID teamId, UUID profileId);
+
+    /// Preview fields for current members of the viewer's teams.
+    List<TeamMemberPreviewInfo> memberPreviews(Collection<UUID> teamIds, Collection<UUID> profileIds);
 
     List<TeamInfo> myTeams();
 

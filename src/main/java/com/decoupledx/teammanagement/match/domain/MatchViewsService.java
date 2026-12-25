@@ -49,15 +49,20 @@ class MatchViewsService {
         boolean kickedOff = !now.isBefore(match.startsAt());
         List<MatchParticipantInfo> participants = null;
         if (kickedOff && snapshot != null) {
-            participants = snapshot.stream()
-                    .map(participant -> new MatchParticipantInfo(participant.profileId(),
-                            participant.fullName(), participant.votedAt()))
-                    .toList();
+            participants = participants(snapshot);
         }
         return new MatchInfo(match.id(), match.label(), match.startsAt(), match.votingClosesAt(),
                 match.confirmedAt() == null && now.isBefore(match.votingClosesAt()),
-                myBallot, participantCount, match.requiredTeamSize(), match.confirmedAt() != null,
-                match.confirmationSource(), MatchTeamSize.of(match.requiredTeamSize()).sideStructure(),
-                participants);
+                myBallot, participantCount, match.requiredTeamSize(), match.durationMinutes(),
+                match.startsAt().plus(match.durationMinutes(),
+                        java.time.temporal.ChronoUnit.MINUTES),
+                match.confirmedAt() != null, match.confirmationSource(),
+                MatchTeamSize.of(match.requiredTeamSize()).sideStructure(), participants);
+    }
+
+    List<MatchParticipantInfo> participants(List<MatchParticipantDataValue> rows) {
+        return rows.stream()
+                .map(row -> new MatchParticipantInfo(row.profileId(), row.fullName(), row.votedAt()))
+                .toList();
     }
 }

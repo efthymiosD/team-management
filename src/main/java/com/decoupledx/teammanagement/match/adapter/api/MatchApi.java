@@ -2,6 +2,7 @@ package com.decoupledx.teammanagement.match.adapter.api;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -18,7 +19,7 @@ public interface MatchApi {
      * preset (server-resolved; the KICKOFF default).
      */
     MatchInfo create(UUID teamId, Instant startsAt, String closesPreset, String label,
-            int requiredTeamSize);
+            int requiredTeamSize, Integer durationMinutes);
 
     /** The team's matches (members only), closest kick-off first. */
     List<MatchInfo> list(UUID teamId);
@@ -53,6 +54,9 @@ public interface MatchApi {
 
     /** The configured kick-off slots + venue zone (the webui form enforces them). */
     KickOffSlotInfo kickOffSlots();
+
+    /** The configured duration presets, ascending (the webui form's options). */
+    List<Integer> durationPresets();
 
     /**
      * The aggregate across the viewer's CURRENT teams: the
@@ -96,4 +100,14 @@ public interface MatchApi {
      * snapshotted sides, in recorded order — ONE batched query.
      */
     List<ResultInfo> resultsForTeam(UUID teamId);
+
+    /// Recorded outcomes for one player, grouped by season, for member-facing stats.
+    List<PlayerSeasonResultsInfo> playerSeasonResults(UUID teamId, UUID profileId);
+
+    /**
+     * The card-display read: the recorded results for the given matches,
+     * keyed by match id (ONE batched query — the matches pages show the
+     * outcome without N+1).
+     */
+    Map<UUID, ResultInfo> resultsForMatches(List<UUID> matchIds);
 }

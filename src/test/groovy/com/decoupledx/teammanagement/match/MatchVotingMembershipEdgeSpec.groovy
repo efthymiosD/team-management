@@ -90,7 +90,7 @@ class MatchVotingMembershipEdgeSpec extends PostgresIntegrationSpec {
         given: "a match older than the new member's join"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         addMember("admin-1", "late-joiner", teamId)
 
         expect:
@@ -106,7 +106,7 @@ class MatchVotingMembershipEdgeSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         optIn("member-1", teamId, matchId).andExpect(status().isCreated())
         def removedProfileId = myProfileIdOf("member-1", teamId)
 

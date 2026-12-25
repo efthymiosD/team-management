@@ -110,6 +110,13 @@ app:
       # The webui's enforced day-select horizon (presentation-only):
       # two months covers rolling league-season scheduling.
       slot-days-ahead: ${APP_VENUE_SLOT_DAYS_AHEAD:60}
+    # The match duration presets (generated from min by step up to max):
+    # REQUIRED at creation — the creation form offers these, the card shows
+    # the computed end instant.
+    duration:
+      min-minutes: ${APP_MATCH_DURATION_MIN:60}
+      max-minutes: ${APP_MATCH_DURATION_MAX:150}
+      step-minutes: ${APP_MATCH_DURATION_STEP:30}
   # The power-score default for players without a
   # player_power row (lazy default — reads resolve it at read time) and the
   # visibility flag for the player-profile power display (the off-switch;

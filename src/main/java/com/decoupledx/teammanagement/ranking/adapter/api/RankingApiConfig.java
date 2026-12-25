@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.ranking.adapter.api;
 
+import com.decoupledx.teammanagement.ranking.domain.port.PlayerPerformanceService;
 import com.decoupledx.teammanagement.ranking.domain.port.StatsDerivationService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -8,7 +9,7 @@ import org.springframework.context.annotation.Configuration;
 class RankingApiConfig {
 
     @Bean
-    RankingApi rankingApi(StatsDerivationService recalc) {
-        return new RankingApiImpl(recalc);
+    RankingApi rankingApi(StatsDerivationService recalc, PlayerPerformanceService performance) {
+        return new RankingApiImpl(recalc, performance);
     }
 }

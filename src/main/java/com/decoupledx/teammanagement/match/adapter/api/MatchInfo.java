@@ -21,6 +21,8 @@ public record MatchInfo(
         boolean myBallot,
         int participantCount,
         int requiredTeamSize,
+        Integer durationMinutes,
+        Instant matchEndInstant,
         boolean confirmed,
         String confirmationSource,
         String sideStructure,

@@ -1,6 +1,7 @@
 package com.decoupledx.teammanagement.team.adapter.persistence;
 
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -13,6 +14,9 @@ interface TeamMembershipJpaRepository extends JpaRepository<TeamMembershipEntity
     List<TeamMembershipEntity> findByTeamIdOrderByJoinedAt(UUID teamId);
 
     List<TeamMembershipEntity> findByProfileId(UUID profileId);
+
+    List<TeamMembershipEntity> findByTeamIdInAndProfileIdIn(Collection<UUID> teamIds,
+            Collection<UUID> profileIds);
 
     TeamMembershipEntity findByTeamIdAndProfileId(UUID teamId, UUID profileId);
 

@@ -3,6 +3,7 @@ import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.domain.port.TeamMembershipDataValue;
 import com.decoupledx.teammanagement.team.domain.port.TeamMembershipRepository;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -51,6 +52,13 @@ class TeamMembershipPersistenceAdapter implements TeamMembershipRepository {
     @Override
     public List<TeamMembershipDataValue> findByProfile(UUID profileId) {
         return memberships.findByProfileId(profileId).stream()
+                .map(TeamMembershipEntity::toData).toList();
+    }
+
+    @Override
+    public List<TeamMembershipDataValue> findByTeamsAndProfiles(Collection<UUID> teamIds,
+            Collection<UUID> profileIds) {
+        return memberships.findByTeamIdInAndProfileIdIn(teamIds, profileIds).stream()
                 .map(TeamMembershipEntity::toData).toList();
     }
 

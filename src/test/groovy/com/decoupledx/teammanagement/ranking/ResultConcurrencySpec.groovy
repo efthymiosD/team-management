@@ -77,7 +77,7 @@ class ResultConcurrencySpec extends PostgresIntegrationSpec {
         json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"startsAt":"2026-09-05T18:30:00Z","requiredTeamSize":10}'))
+                .content('{"startsAt":"2026-09-05T18:30:00Z","requiredTeamSize":10,"durationMinutes":90}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString).get("id").textValue()
     }
@@ -159,9 +159,14 @@ class ResultConcurrencySpec extends PostgresIntegrationSpec {
         rows("match_results", "") == 1
         rows("seasons", " WHERE team_id = ?", UUID.fromString(teamId)) == 1
         rows("result_sides", "") == 2
-        rows("player_stats", " WHERE team_id = ?", UUID.fromString(teamId)) == 2
-        jdbc.queryForObject("SELECT count(*) FROM player_stats WHERE team_id = ? AND draws = 1",
-                Integer.class, UUID.fromString(teamId)) == 2
+        and: "the standings derive from the winning event (async window)"
+        def derived = awaitReaction(5000) {
+            rows("player_stats", " WHERE team_id = ?", UUID.fromString(teamId)) == 2
+                    && jdbc.queryForObject(
+                            "SELECT count(*) FROM player_stats WHERE team_id = ? AND draws = 1",
+                            Integer.class, UUID.fromString(teamId)) == 2
+        }
+        derived
     }
 
     def "parallel score edits with the same base version: one wins, one gets RESULT_EDIT_CONFLICT (BV-008)"() {
@@ -192,7 +197,10 @@ class ResultConcurrencySpec extends PostgresIntegrationSpec {
         (jdbc.queryForObject("SELECT score_a FROM match_results", Integer.class)
                 + jdbc.queryForObject("SELECT score_b FROM match_results", Integer.class)) in [1, 5]
         jdbc.queryForObject("SELECT version FROM match_results", Long.class) == 1L
-        jdbc.queryForObject("SELECT count(*) FROM player_stats WHERE team_id = ?",
-                Integer.class, UUID.fromString(teamId)) == 2
+        and: "the standings reflect the winning edit (async window)"
+        awaitReaction(5000) {
+            jdbc.queryForObject("SELECT count(*) FROM player_stats WHERE team_id = ?",
+                    Integer.class, UUID.fromString(teamId)) == 2
+        }
     }
 }

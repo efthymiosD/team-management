@@ -11,12 +11,14 @@ import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
 import com.decoupledx.teammanagement.match.domain.port.MatchRepository;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultRepository;
+import com.decoupledx.teammanagement.match.domain.port.PlayerSeasonResultsDataValue;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamDirectoryInfo;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +60,16 @@ class MatchQueryServiceImpl implements MatchQueryService {
     @Override
     public List<MatchResultDataValue> resultsForTeam(UUID teamId) {
         return results.findByTeam(teamId);
+    }
+
+    @Override
+    public List<PlayerSeasonResultsDataValue> playerSeasonResults(UUID teamId, UUID profileId) {
+        return results.countPlayerResultsBySeason(teamId, profileId);
+    }
+
+    @Override
+    public Map<UUID, MatchResultDataValue> resultsForMatches(Collection<UUID> matchIds) {
+        return results.findByMatchIds(matchIds);
     }
 
     @Override
@@ -104,43 +116,45 @@ class MatchQueryServiceImpl implements MatchQueryService {
         if (myMatches.isEmpty()) {
             return new MyMatchesInfo(List.of(), 0, null);
         }
-        List<UUID> matchIds = myMatches.stream().map(MatchDataValue::id).toList();
         List<UUID> kickedOff = kickedOffIds(myMatches, now);
         finalizeUnlocked(myMatches, kickedOff, now);
-        Map<UUID, Integer> ballotCounts = ballots.ballotCounts(matchIds);
-        // The viewer's profile id rides the directory (same on every entry).
+        Map<UUID, List<MatchParticipantDataValue>> liveRosters = ballots.liveRosters(myMatches.stream()
+                .filter(match -> now.isBefore(match.startsAt())).map(MatchDataValue::id).toList());
+        Map<UUID, Integer> ballotCounts = ballots.ballotCounts(kickedOff);
         UUID myProfileId = directory.get(0).profileId();
-        Set<UUID> myBallotMatchIds = ballots.ballotMatchIdsOf(matchIds, myProfileId);
+        Set<UUID> myBallotMatchIds = ballots.ballotMatchIdsOf(kickedOff, myProfileId);
         Map<UUID, List<MatchParticipantDataValue>> snapshots = matches.snapshotsByMatches(kickedOff);
         Map<UUID, TeamDirectoryInfo> teamsById = directory.stream()
                 .collect(Collectors.toMap(TeamDirectoryInfo::teamId, Function.identity(),
                         (a, b) -> a, LinkedHashMap::new));
         List<MatchWithTeamInfo> rows = myMatches.stream()
-                .map(match -> withTeam(match, teamsById.get(match.teamId()), myBallotMatchIds,
-                        ballotCounts, snapshots, now))
+                .map(match -> {
+                    if (now.isBefore(match.startsAt())) {
+                        var roster = liveRosters.getOrDefault(match.id(), List.of());
+                        return withTeam(match, teamsById.get(match.teamId()),
+                                roster.stream().anyMatch(player -> myProfileId.equals(player.profileId())),
+                                roster.size(), null, roster, now);
+                    }
+                    return withTeam(match, teamsById.get(match.teamId()),
+                            myBallotMatchIds.contains(match.id()), ballotCounts.getOrDefault(match.id(), 0),
+                            snapshots.get(match.id()), List.of(), now);
+                })
                 .toList();
         int needsMyVote = (int) rows.stream()
                 .filter(row -> row.match().votingOpen() && !row.match().myBallot())
                 .count();
-        // Hero = the earliest kick-off among NON-STARTED matches (sorted asc —
-        // the first future row); null when every match has kicked off.
-        MatchWithTeamInfo hero = rows.stream()
-                .filter(row -> now.isBefore(row.match().startsAt()))
+        MatchWithTeamInfo next = rows.stream()
+                .filter(row -> !row.kickedOff())
                 .findFirst().orElse(null);
-        return new MyMatchesInfo(rows, needsMyVote, hero);
+        return new MyMatchesInfo(rows, needsMyVote, next);
     }
 
     private MatchWithTeamInfo withTeam(MatchDataValue match, TeamDirectoryInfo team,
-            Set<UUID> myBallotMatchIds, Map<UUID, Integer> ballotCounts,
-            Map<UUID, List<MatchParticipantDataValue>> snapshots, Instant now) {
-        boolean kickedOff = !now.isBefore(match.startsAt());
-        MatchInfo info = views.detail(match,
-                myBallotMatchIds.contains(match.id()),
-                ballotCounts.getOrDefault(match.id(), 0),
-                kickedOff ? snapshots.get(match.id()) : null,
-                now);
+            boolean myBallot, int ballotCount, List<MatchParticipantDataValue> snapshot,
+            List<MatchParticipantDataValue> liveRoster, Instant now) {
+        MatchInfo info = views.detail(match, myBallot, ballotCount, snapshot, now);
         return new MatchWithTeamInfo(info, team.teamId(), team.name(), team.logoPath(),
-                team.admin(), match.closesPreset());
+                team.admin(), match.closesPreset(), !now.isBefore(match.startsAt()), views.participants(liveRoster));
     }
 
     @Override

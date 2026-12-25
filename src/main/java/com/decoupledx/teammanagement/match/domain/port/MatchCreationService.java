@@ -14,5 +14,5 @@ import java.util.UUID;
 public interface MatchCreationService {
 
     MatchInfo create(UUID teamId, Instant startsAt, String closesPreset, String label,
-            int requiredTeamSize);
+            int requiredTeamSize, Integer durationMinutes);
 }

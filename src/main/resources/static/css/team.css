@@ -1203,13 +1203,6 @@ a:hover { text-underline-offset: 2px; }
   box-shadow: var(--shadow);
 }
 
-.match-head {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  flex-wrap: wrap;
-}
-
 .match-title {
   margin: 0;
   font-size: 1.02rem;
@@ -1577,22 +1570,6 @@ a:hover { text-underline-offset: 2px; }
   background: var(--card);
 }
 
-.hero-card {
-  background: linear-gradient(160deg, var(--accent-soft) 0%, var(--card) 62%);
-  border: 1px solid var(--accent);
-  border-radius: 1rem;
-  padding: 1.5rem 1.4rem;
-  box-shadow: var(--shadow);
-}
-
-.hero-when {
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: var(--heading);
-  letter-spacing: -0.02em;
-  line-height: 1.25;
-}
-
 .meter {
   margin-top: 0.9rem;
   background: var(--nav-hover-bg);
@@ -1735,3 +1712,121 @@ a:hover { text-underline-offset: 2px; }
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
+
+.upcoming-match {
+  margin-bottom: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.upcoming-match[open] {
+  border-color: var(--accent);
+  background: linear-gradient(160deg, var(--accent-soft), var(--card) 65%);
+}
+
+.upcoming-match > summary {
+  position: relative;
+  padding-inline-end: 2rem;
+  list-style: none;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.upcoming-match > summary::-webkit-details-marker { display: none; }
+.upcoming-match > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.upcoming-match summary .cr-body { min-width: 0; }
+.upcoming-match summary .cr-title, .match-when { display: block; }
+.upcoming-match[open] .match-when { color: var(--heading); font-size: 1.05rem; font-weight: 700; }
+.upcoming-match[open] .cr-side .count-pill { display: none; }
+
+.match-chevron {
+  position: absolute;
+  inset-inline-end: 0.9rem;
+  inset-block-start: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-inline-end: 2px solid var(--muted);
+  border-block-end: 2px solid var(--muted);
+  transform: translateY(-50%) rotate(-45deg);
+}
+
+.upcoming-match[open] .match-chevron { transform: translateY(-65%) rotate(45deg); }
+.upcoming-panel { padding: 0 0.9rem 0.85rem; }
+.match-deadline { margin: 0; font-size: 0.9rem; }
+.match-deadline small, .match-when small { color: var(--muted); font-weight: 500; white-space: nowrap; }
+.match-roster { margin: 0.75rem 0 0; }
+.compact-row > .match-roster { flex-basis: 100%; margin-top: 0; }
+.match-roster summary { width: fit-content; color: var(--link); font-weight: 650; cursor: pointer; }
+
+.match-roster-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.35rem 0.75rem;
+  max-width: 34rem;
+  padding: 0;
+  margin: 0.4rem 0 0;
+  list-style: none;
+}
+
+.match-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.match-player-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--crest-text);
+}
+
+.match-player-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.match-player-avatar svg { width: 70%; }
+.match-player-preview:not([hidden]) { display: flex; }
+
+.match-player-preview {
+  position: fixed;
+  z-index: 20;
+  gap: 0.6rem;
+  align-items: flex-start;
+  width: min(17rem, calc(100vw - 1rem));
+  max-height: calc(100vh - 1rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--card);
+  box-shadow: 0 0.35rem 1rem rgb(0 0 0 / 22%);
+}
+
+.match-player-preview .match-player-avatar { width: 2.25rem; height: 2.25rem; }
+.match-player-preview p { margin: 0.15rem 0 0; font-size: 0.85rem; }
+
+@media (max-width: 36rem) {
+  .upcoming-match summary .cr-side { flex-basis: 100%; }
+}
+
+.player-stat-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5.25rem, 1fr));
+  gap: 0.5rem;
+  margin: 0.65rem 0 0;
+}
+
+.player-stat-list > div { background: var(--bg); border-radius: 0.5rem; padding: 0.55rem; }
+.player-stat-list dt { color: var(--muted); font-size: 0.8rem; }
+.player-stat-list dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
