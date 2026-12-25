@@ -11,13 +11,13 @@
   <div class="flash flash-warn" th:if="${profile.phone == null}" role="alert"
        th:text="#{profile.completeFirst}">Please complete your profile.</div>
 
-  <!-- ONE form for the whole page (owner feedback: a separate photo form
-       discarded pending detail edits): every submit persists the full visible
+  <!-- ONE form for the whole page (a separate photo form discarded
+       pending detail edits): every submit persists the full visible
        state — details + the OPTIONAL photo part. -->
   <form th:action="@{/players/me/profile}" method="post" enctype="multipart/form-data">
     <section class="card">
       <div class="profile-head">
-        <!-- Approved mockup §6/§8: no letter-initial avatar; photo or person glyph. -->
+        <!-- No letter-initial avatar; photo or person glyph. -->
         <img class="profile-photo" th:if="${profile.photoPath != null}" th:src="${profile.photoPath}" alt="">
         <span class="profile-photo profile-photo-ph" th:if="${profile.photoPath == null}" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8.2" r="4.2"/><path d="M12 13.6c-4.6 0-8 2.6-8 6v.9h16v-.9c0-3.4-3.4-6-8-6z"/></svg>
@@ -26,6 +26,9 @@
           <h1 th:text="${profile.fullName}">Name</h1>
           <p class="member-nat-lg" th:if="${profile.nationality != null}">
             <span aria-hidden="true" th:text="${countries.flagOf(profile.nationality)}">🇬🇷</span>&nbsp;<span th:text="${nationalityName}">Greece</span>
+          </p>
+          <p class="muted" th:if="${profilePositionLabels != null}">
+            <span th:text="#{member.position}">Preferred position:</span>&nbsp;<span th:text="${profilePositionLabels}">Goalkeeper (GK), Defender</span>
           </p>
         </div>
       </div>
@@ -58,6 +61,23 @@
                pattern="\+[0-9][0-9 -]{5,18}[0-9]"
                th:value="${profileForm?.phone != null} ? ${profileForm.phone} : ${profile.phone}">
         <p class="hint" th:text="#{profile.phone.hint}">International format, e.g. +30 694 000 0000.</p>
+      </div>
+
+      <div class="field">
+        <label for="preferredPosition" th:text="#{profile.position}">Preferred position</label>
+        <select class="input" id="preferredPosition" name="preferredPosition" multiple size="4" required
+                th:aria-invalid="${profileForm?.fieldErrors?.get('preferredPosition') != null} ? 'true' : null">
+          <option th:each="role : ${positionRoles}" th:value="${role.name()}"
+                  th:text="${positionLabels[role.name()]}"
+                  th:selected="${profileForm?.preferredPositions != null and !profileForm.preferredPositions.isEmpty()} ? ${profileForm.preferredPositions.contains(role.name())} : ${profile.preferredPositions != null and profile.preferredPositions.contains(role)}">
+            Goalkeeper
+          </option>
+        </select>
+        <p class="hint" th:if="${profileForm?.fieldErrors?.get('preferredPosition') != null}"
+           id="preferredPositionHint" role="alert"
+           th:text="${profileForm.fieldErrors['preferredPosition']}">Pick the player's preferred position.</p>
+        <p class="hint" th:if="${profileForm?.fieldErrors?.get('preferredPosition') == null}"
+           th:text="#{profile.position.hintMultiple}">Pick one or more; the first is the primary position.</p>
       </div>
 
       <div class="field">

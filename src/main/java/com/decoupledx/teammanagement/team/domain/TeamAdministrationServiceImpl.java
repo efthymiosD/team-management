@@ -1,10 +1,9 @@
 package com.decoupledx.teammanagement.team.domain;
 import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.common.transaction.TransactionRunner;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
-import com.decoupledx.teammanagement.team.domain.port.PlayerProfileDataValue;
-import com.decoupledx.teammanagement.team.domain.port.PlayerProfileRepository;
 import com.decoupledx.teammanagement.team.domain.port.TeamAdministrationService;
 import com.decoupledx.teammanagement.team.domain.port.TeamMembershipDataValue;
 import com.decoupledx.teammanagement.team.domain.port.TeamMembershipRepository;
@@ -15,7 +14,7 @@ import lombok.RequiredArgsConstructor;
 class TeamAdministrationServiceImpl implements TeamAdministrationService {
 
     private final TeamPermissionsService permissions;
-    private final PlayerProfileRepository profiles;
+    private final PlayerProfileApi players;
     private final TeamMembershipRepository memberships;
     private final TeamViewsService views;
     private final TransactionRunner tx;
@@ -25,10 +24,9 @@ class TeamAdministrationServiceImpl implements TeamAdministrationService {
         return tx.run(() -> {
             permissions.requireAdmin(teamId);
             TeamMembershipDataValue membership = membership(teamId, profileId);
-            // Owner decision 2026-11-16: a PENDING member (no linked account)
-            // cannot be promoted — they claim first, then become eligible.
-            PlayerProfileDataValue candidate = profiles.find(profileId);
-            if (candidate != null && candidate.accountId() == null) {
+            // A PENDING member (no linked account) cannot be promoted —
+            // they claim first, then become eligible.
+            if (players.isPending(profileId)) {
                 throw new BusinessException(ErrorCode.MEMBER_PENDING);
             }
             if (TeamMembershipRole.PLAYER.name().equals(membership.role())) {
@@ -36,7 +34,7 @@ class TeamAdministrationServiceImpl implements TeamAdministrationService {
                 changed.promote();
                 membership = memberships.save(changed.toData());
             }
-            return views.memberInfo(membership, profiles.find(profileId),
+            return views.memberInfo(membership, players.profile(profileId),
                     permissions.viewerProfileIdOrNull(), true);
         });
     }
@@ -53,7 +51,7 @@ class TeamAdministrationServiceImpl implements TeamAdministrationService {
             TeamMembership changed = TeamMembership.from(membership);
             changed.demote();
             TeamMembershipDataValue saved = memberships.save(changed.toData());
-            return views.memberInfo(saved, profiles.find(profileId),
+            return views.memberInfo(saved, players.profile(profileId),
                     permissions.viewerProfileIdOrNull(), true);
         });
     }
@@ -67,12 +65,10 @@ class TeamAdministrationServiceImpl implements TeamAdministrationService {
                 throw new BusinessException(ErrorCode.LAST_ADMIN);
             }
             memberships.delete(membership);
-            // Owner decision 2026-11-15: removing a PENDING member (unclaimed
-            if (memberships.findByProfile(profileId).isEmpty()) {
-                PlayerProfileDataValue profile = profiles.find(profileId);
-                if (profile != null && profile.accountId() == null) {
-                    profiles.deleteById(profileId);
-                }
+            // A removed member with no memberships left and a still-unclaimed
+            // profile is hard-deleted.
+            if (memberships.findByProfile(profileId).isEmpty() && players.isPending(profileId)) {
+                players.deleteUnclaimedProfile(profileId);
             }
             return null;
         });

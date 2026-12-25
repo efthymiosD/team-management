@@ -2,13 +2,19 @@ package com.decoupledx.teammanagement.match.adapter.api;
 
 import com.decoupledx.teammanagement.match.adapter.config.MatchVenueProperties;
 import com.decoupledx.teammanagement.match.domain.KickOffSlotRules;
+import com.decoupledx.teammanagement.match.domain.MatchDurationRules;
+import com.decoupledx.teammanagement.match.domain.ResultSide;
 import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
 import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
+import com.decoupledx.teammanagement.match.domain.port.MatchResultDataValue;
+import com.decoupledx.teammanagement.match.domain.port.ResultRecordingService;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -23,12 +29,20 @@ class MatchApiImpl implements MatchApi {
     private final MatchBallotService matchBallots;
     private final MatchAdministrationService matchAdministration;
     private final KickOffSlotRules kickOffSlots;
+    private final MatchDurationRules durationRules;
     private final MatchVenueProperties venue;
+    private final ResultRecordingService results;
 
     @Override
     public MatchInfo create(UUID teamId, Instant startsAt, String closesPreset, String label,
-            int requiredTeamSize) {
-        return matchCreation.create(teamId, startsAt, closesPreset, label, requiredTeamSize);
+            int requiredTeamSize, Integer durationMinutes) {
+        return matchCreation.create(teamId, startsAt, closesPreset, label, requiredTeamSize,
+                durationMinutes);
+    }
+
+    @Override
+    public List<Integer> durationPresets() {
+        return durationRules.presets();
     }
 
     @Override
@@ -39,6 +53,59 @@ class MatchApiImpl implements MatchApi {
     @Override
     public MatchInfo detail(UUID teamId, UUID matchId) {
         return matchQuery.detail(teamId, matchId);
+    }
+
+    @Override
+    public ResultInfo recordResult(UUID teamId, UUID matchId, int scoreA, int scoreB,
+            List<UUID> sideA, List<UUID> sideB) {
+        return view(results.record(teamId, matchId, scoreA, scoreB, sideA, sideB));
+    }
+
+    @Override
+    public ResultInfo editResult(UUID teamId, UUID matchId, int scoreA, int scoreB, long version) {
+        return view(results.edit(teamId, matchId, scoreA, scoreB, version));
+    }
+
+    @Override
+    public void deleteResult(UUID teamId, UUID matchId) {
+        view(results.delete(teamId, matchId));
+    }
+
+    @Override
+    public ResultInfo result(UUID teamId, UUID matchId) {
+        return view(results.byMatch(teamId, matchId));
+    }
+
+    @Override
+    public List<ResultInfo> resultsForTeam(UUID teamId) {
+        return matchQuery.resultsForTeam(teamId).stream().map(this::view).toList();
+    }
+
+    @Override
+    public List<PlayerSeasonResultsInfo> playerSeasonResults(UUID teamId, UUID profileId) {
+        return matchQuery.playerSeasonResults(teamId, profileId).stream()
+                .map(row -> new PlayerSeasonResultsInfo(row.seasonId(), row.played(), row.wins(), row.draws()))
+                .toList();
+    }
+
+    @Override
+    public Map<UUID, ResultInfo> resultsForMatches(List<UUID> matchIds) {
+        return matchQuery.resultsForMatches(matchIds).entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey,
+                        entry -> view(entry.getValue())));
+    }
+
+    private ResultInfo view(MatchResultDataValue result) {
+        List<ResultParticipantInfo> sideA = result.sides().stream()
+                .filter(side -> side.side() == ResultSide.A)
+                .map(side -> new ResultParticipantInfo(side.profileId(), side.fullName()))
+                .toList();
+        List<ResultParticipantInfo> sideB = result.sides().stream()
+                .filter(side -> side.side() == ResultSide.B)
+                .map(side -> new ResultParticipantInfo(side.profileId(), side.fullName()))
+                .toList();
+        return new ResultInfo(result.id(), result.matchId(), result.seasonId(), result.scoreA(),
+                result.scoreB(), sideA, sideB, result.version());
     }
 
     @Override

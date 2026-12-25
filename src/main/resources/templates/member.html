@@ -20,8 +20,11 @@
         <p class="member-nat-lg" th:if="${member.nationality != null}">
           <span aria-hidden="true" th:text="${nationalityFlag}">🇬🇷</span>&nbsp;<span th:text="${nationalityName}">Greece</span>
         </p>
+        <p class="muted" th:if="${memberPosition != null}">
+          <span th:text="#{member.position}">Preferred position:</span>&nbsp;<span th:text="${memberPosition}">Goalkeeper</span>
+        </p>
         <span class="role-badge" th:text="${member.admin} ? #{team.role.admin} : #{member.role.player}">Player</span>
-        <!-- §13.2 (approved): pending state declared up front. -->
+        <!-- Pending state declared up front. -->
         <span class="pm-chip" th:if="${!member.claimed}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
           <span th:text="#{member.pendingDetail}">Pending — not linked to an account yet</span>
@@ -30,7 +33,25 @@
     </div>
   </section>
 
-  <!-- §13.2 (approved): the claim affordance is its own admins-only card —
+  <section class="card" aria-labelledby="member-season-stats">
+    <h2 id="member-season-stats" th:text="#{member.stats.season}">Current season</h2>
+    <p class="muted" th:text="#{member.stats.seasonNumber(${performance.seasonSequence})}">Season 1</p>
+    <p class="muted" th:if="${performance.season.played == 0}"
+       th:text="#{member.stats.seasonEmpty}">No recorded results for this season yet.</p>
+    <th:block th:if="${performance.season.played > 0}">
+      <dl th:replace="~{fragments/player-stats :: record(${performance.season})}"></dl>
+    </th:block>
+  </section>
+  <section class="card" aria-labelledby="member-career-stats">
+    <h2 id="member-career-stats" th:text="#{member.stats.career}">Career with this team</h2>
+    <p class="muted" th:if="${performance.career.played == 0}"
+       th:text="#{member.stats.careerEmpty}">No recorded results with this team yet.</p>
+    <th:block th:if="${performance.career.played > 0}">
+      <dl th:replace="~{fragments/player-stats :: record(${performance.career})}"></dl>
+    </th:block>
+  </section>
+
+  <!-- The claim affordance is its own admins-only card —
        minting returns to the team page where the fresh link is shown once. -->
   <section class="card" th:if="${member.viewerIsAdmin and !member.claimed}">
     <div class="section-head">

@@ -23,8 +23,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Black-box HTTP API integration over real PostgreSQL (single baseline
  * migration): the member-facing match list + detail — the teammates-only
- * gate, the extended MatchView (D-P04), the pre-kickoff live count vs the
- * post-kickoff frozen snapshot (D10) and the batched loads (no N+1, proven
+ * gate, the extended MatchView, the pre-kickoff live count vs the
+ * post-kickoff frozen snapshot and the batched loads (no N+1, proven
  * via Hibernate query statistics).
  */
 @AutoConfigureMockMvc
@@ -78,7 +78,7 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"fullName":"' + fullName + '","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"' + fullName + '","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         json.readTree(body).get("profileId").textValue()
@@ -125,15 +125,15 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
 
     // --- scenarios ---------------------------------------------------------
 
-    def "a member sees the team's matches closest kick-off first with the live state (BV-005)"() {
+    def "a member sees the team's matches closest kick-off first with the live state"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","label":"Sunday game","requiredTeamSize":12}')
+                '{"startsAt":"2026-09-05T18:00:00Z","label":"Sunday game","requiredTeamSize":12,"durationMinutes":90}')
                 .andExpect(status().isCreated())
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-02T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-02T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
                 .andExpect(status().isCreated())
 
         when:
@@ -145,7 +145,7 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         list.size() == 2
         list.get(0).get("startsAt").textValue() == "2026-09-02T18:00:00Z"
         list.get(1).get("startsAt").textValue() == "2026-09-05T18:00:00Z"
-        and: "the full member-facing view per match (D-P04)"
+        and: "the full member-facing view per match"
         list.get(0).get("label").isNull()
         list.get(1).get("label").textValue() == "Sunday game"
         list.get(0).get("votingClosesAt").textValue() == "2026-09-02T18:00:00Z"
@@ -162,13 +162,13 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         list.get(0).get("participants").isNull()
     }
 
-    def "the detail view shows the viewer's ballot and the live opt-in count (BV-005)"() {
+    def "the detail view shows the viewer's ballot and the live opt-in count"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def viewerProfileId = myMemberOf("member-1", teamId).get("profileId").textValue()
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) VALUES (?, ?, ?)",
                 UUID.fromString(matchId), UUID.fromString(viewerProfileId),
                 OffsetDateTime.ofInstant(Instant.parse("2026-09-01T09:00:00Z"), ZoneOffset.UTC))
@@ -184,15 +184,15 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         match.get("participants").isNull()
     }
 
-    def "reads are teammates-only and honest about unknown or foreign matches (BV-005)"() {
+    def "reads are teammates-only and honest about unknown or foreign matches"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         def otherTeamId = teamIdOf("admin-2", "FC Athena")
         def foreignMatchId = createdMatchId("admin-2", otherTeamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
 
         expect: "a non-member is rejected on the list and the detail"
         performList("outsider-1", teamId)
@@ -211,7 +211,7 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(jsonPath('$.title').value("MATCH_NOT_FOUND"))
     }
 
-    def "post-kickoff the detail shows the frozen participants instead of a live count (BV-005)"() {
+    def "post-kickoff the detail shows the frozen participants instead of a live count"() {
         given: "a match whose kick-off is in the past (fixed clock 2026-09-01T10:00:00Z)"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
@@ -219,7 +219,7 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         def viewerProfileId = viewer.get("profileId").textValue()
         def petrProfileId = registerMember("admin-1", teamId, "Petr Novak")
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
                 OffsetDateTime.ofInstant(Instant.parse("2026-08-30T18:00:00Z"), ZoneOffset.UTC),
                 OffsetDateTime.ofInstant(Instant.parse("2026-08-30T17:00:00Z"), ZoneOffset.UTC),
@@ -267,19 +267,19 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         list.get(0).get("participants").size() == 2
     }
 
-    def "listing batch-loads: the query count does not grow with the match count (BV-005)"() {
+    def "listing batch-loads: the query count does not grow with the match count"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         2.times {
             performCreate("admin-1", teamId,
-                    '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                    '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
                     .andExpect(status().isCreated())
         }
         def queriesWithTwo = listQueryCount("member-1", teamId)
         2.times {
             performCreate("admin-1", teamId,
-                    '{"startsAt":"2026-09-06T18:00:00Z","requiredTeamSize":10}')
+                    '{"startsAt":"2026-09-06T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
                     .andExpect(status().isCreated())
         }
         def queriesWithFour = listQueryCount("member-1", teamId)

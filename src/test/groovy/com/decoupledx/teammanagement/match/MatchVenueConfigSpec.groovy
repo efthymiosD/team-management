@@ -5,7 +5,7 @@ import java.time.LocalTime
 import spock.lang.Specification
 
 /**
- * The venue configuration fail-fast (plan-v4 delta D16): an inverted/equal
+ * The venue configuration fail-fast: an inverted/equal
  * window (overnight OUT — ack 3) or an invalid IANA zone id is a CONFIG
  * defect that fails at binding — a boot failure, never a request error.
  */

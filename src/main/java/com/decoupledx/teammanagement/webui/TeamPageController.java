@@ -4,6 +4,9 @@ import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.common.i18n.Countries;
 import com.decoupledx.common.i18n.WebMessages;
 import com.decoupledx.common.web.Uploads;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
+import com.decoupledx.teammanagement.ranking.adapter.api.RankingApi;
+import com.decoupledx.teammanagement.season.adapter.api.SeasonApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import java.time.Clock;
@@ -13,6 +16,10 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.FormatStyle;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -28,11 +35,11 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
- * The team details page (approved mockup §1): team identity header (logo,
- * name, member count, creation date), the players GRID (photo + name +
- * nationality flag; each card links to the member's profile page — mockup
- * §2), per-card admin controls, and the invite section with the FULL
- * absolute join link + copy/share (mockup §4). Consumes the team module API;
+ * The team details page: team identity header (logo, name, member count,
+ * creation date), the players GRID (photo + name + nationality flag; each
+ * card links to the member's profile page), per-card admin controls, and
+ * the invite section with the FULL absolute join link + copy/share.
+ * Consumes the team module API;
  * business errors surface as translated flashes (WebMessages).
  */
 @Controller
@@ -42,6 +49,8 @@ class TeamPageController {
     private static final String LOGO_PREFIX = "logo-";
 
     private final TeamApi teamApi;
+    private final SeasonApi seasonApi;
+    private final RankingApi rankingApi;
     private final WebMessages messages;
     private final Uploads uploads;
     private final Countries countries;
@@ -57,16 +66,18 @@ class TeamPageController {
             var team = teamApi.team(teamId);
             model.addAttribute("team", team);
             model.addAttribute("countries", countries);
+            model.addAttribute("positionRoles", List.of(PreferredPosition.values()));
+            model.addAttribute("positionLabels", positionLabels());
             model.addAttribute("adminCount",
                     team.members().stream().filter(TeamMemberInfo::admin).count());
-            // Birthday cake (owner feedback): members whose BIRTHDAY is today
+            // Birthday cake: members whose BIRTHDAY is today
             var today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
             var birthdayIds = team.members().stream()
                     .filter(m -> isBirthday(m.birthDate(), today))
                     .map(m -> m.profileId().toString())
                     .collect(Collectors.toSet());
             model.addAttribute("birthdayIds", birthdayIds);
-            // §12.1: the invite card lists the ACTIVE one-time invites (no
+            // The invite card lists the ACTIVE one-time invites (no
             // raw tokens — hash-only storage); the mint flash carries the
             // freshly minted link exactly once.
             if (team.viewerIsAdmin()) {
@@ -78,6 +89,13 @@ class TeamPageController {
                                                 java.time.LocalDate.ofInstant(invite.createdAt(),
                                                         java.time.ZoneOffset.UTC).toString())))
                                 .toList());
+            }
+            if (team.viewerIsAdmin()) {
+                var open = seasonApi.seasons(teamId).stream()
+                        .filter(season -> season.seasonId() != null)
+                        .toList();
+                model.addAttribute("openSeasonSequence", open.isEmpty() ? null
+                        : open.get(open.size() - 1).sequence());
             }
             model.addAttribute("createdAt", DateTimeFormatter
                     .ofLocalizedDate(FormatStyle.MEDIUM)
@@ -92,7 +110,7 @@ class TeamPageController {
     }
 
     /**
-     * Another member's profile page (mockup §2): read-only, reached from the
+     * Another member's profile page: read-only, reached from the
      * grid; contact details appear only if the domain's privacy rule allowed
      * them (team admins, the member themself). Teammates-only — the module
      * rejects outsiders with NOT_TEAM_MEMBER.
@@ -104,13 +122,19 @@ class TeamPageController {
             var member = teamApi.memberProfile(teamId, profileId);
             model.addAttribute("member", member);
             model.addAttribute("teamId", teamId);
+            model.addAttribute("performance", rankingApi.playerPerformance(teamId, profileId));
             if (member.nationality() != null) {
                 model.addAttribute("nationalityName", countries.name(member.nationality()));
                 model.addAttribute("nationalityFlag", Countries.flagOf(member.nationality()));
             }
+            if (member.preferredPositions() != null
+                    && !member.preferredPositions().isEmpty()) {
+                model.addAttribute("memberPosition", joinedLabels(
+                        member.preferredPositions()));
+            }
             if (member.birthDate() != null) {
                 // Locale-format HERE (never #temporals on a String: 500s);
-                // the age renders next to the birthday (owner feedback).
+                // the age renders next to the birthday.
                 LocalDate birth = LocalDate.parse(member.birthDate());
                 model.addAttribute("memberBirthDate", formattedDate(member.birthDate()));
                 long age = Period.between(birth,
@@ -119,7 +143,7 @@ class TeamPageController {
                 model.addAttribute("memberAge", messages.get("member.age", age));
             }
             if (member.phone() != null) {
-                // Readable spacing + a clickable tel: link (owner feedback).
+                // Readable spacing + a clickable tel: link.
                 model.addAttribute("memberPhoneDisplay", PhoneDisplay.display(member.phone()));
                 model.addAttribute("memberPhoneHref", PhoneDisplay.href(member.phone()));
             }
@@ -131,7 +155,7 @@ class TeamPageController {
     }
 
     /**
-     * ONE submit for the team header's staged changes (owner feedback: a
+     * ONE submit for the team header's staged changes (a
      * name edit + a picked logo were lost when only one form was saved):
      * applies BOTH the optional new logo and the rename, with ALL validation
      * before ANYTHING is applied — never a half-applied team.
@@ -187,15 +211,18 @@ class TeamPageController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate birthDate,
             @RequestParam(required = false) String nationality,
+            @RequestParam(required = false) List<String> preferredPosition,
             RedirectAttributes redirect) {
         try {
-            var member = teamApi.registerMember(teamId, fullName, phone, birthDate, nationality);
+            var member = teamApi.registerMember(teamId, fullName, phone, birthDate, nationality,
+                    postedPositions(preferredPosition));
             redirect.addFlashAttribute("claimLink", baseUrl + "/teams/" + teamId + "/members/"
                     + member.profileId() + "/claim/" + member.claimToken());
         } catch (BusinessException exception) {
             redirect.addFlashAttribute("error", messages.errorMessage(exception));
             redirect.addFlashAttribute("memberDraft", new MemberDraft(fullName, phone,
-                    birthDate == null ? null : birthDate.toString(), nationality));
+                    birthDate == null ? null : birthDate.toString(), nationality,
+                    preferredPosition));
         }
         return "redirect:/teams/" + teamId;
     }
@@ -290,5 +317,54 @@ class TeamPageController {
         } catch (DateTimeParseException malformed) {
             return false;
         }
+    }
+
+    /**
+     * The admin add-member positions are OPTIONAL: an absent/empty list
+     * creates a position-less profile; provided values convert individually
+     * (an unknown value is the honest field error).
+     */
+    private List<PreferredPosition> postedPositions(List<String> preferredPosition) {
+        if (preferredPosition == null) {
+            return List.of();
+        }
+        List<PreferredPosition> roles = new ArrayList<>();
+        for (String raw : preferredPosition) {
+            roles.add(PreferredPosition.from(raw));
+        }
+        return roles;
+    }
+
+    /**
+     * The admin season end — TEMPORARY placement on the team page; it
+     * relocates to the season leaderboard page when that page is built.
+     * The flash restates the hand-off; the domain gates admins and honest
+     * conflicts.
+     */
+    @PostMapping("/teams/{teamId}/seasons/end")
+    String endSeason(@PathVariable UUID teamId, RedirectAttributes redirect) {
+        try {
+            var ended = seasonApi.endSeason(teamId);
+            redirect.addFlashAttribute("message", messages.get("season.end.flash",
+                    ended.archivedSequence(), ended.newSequence()));
+        } catch (BusinessException exception) {
+            redirect.addFlashAttribute("error", messages.errorMessage(exception));
+        }
+        return "redirect:/teams/" + teamId;
+    }
+
+    private String joinedLabels(List<PreferredPosition> roles) {
+        Map<String, String> labels = positionLabels();
+        return roles.stream().map(role -> labels.get(role.name()))
+                .collect(Collectors.joining(", "));
+    }
+
+    private Map<String, String> positionLabels() {
+        Map<String, String> labels = new LinkedHashMap<>();
+        for (PreferredPosition role : PreferredPosition.values()) {
+            labels.put(role.name(),
+                    messages.get("position." + role.name().toLowerCase()));
+        }
+        return labels;
     }
 }

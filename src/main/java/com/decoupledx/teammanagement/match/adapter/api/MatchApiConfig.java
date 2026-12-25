@@ -2,10 +2,12 @@ package com.decoupledx.teammanagement.match.adapter.api;
 
 import com.decoupledx.teammanagement.match.adapter.config.MatchVenueProperties;
 import com.decoupledx.teammanagement.match.domain.KickOffSlotRules;
+import com.decoupledx.teammanagement.match.domain.MatchDurationRules;
 import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
 import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
+import com.decoupledx.teammanagement.match.domain.port.ResultRecordingService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -15,8 +17,9 @@ class MatchApiConfig {
     @Bean
     MatchApi matchApi(MatchCreationService matchCreation, MatchQueryService matchQuery,
             MatchBallotService matchBallots, MatchAdministrationService matchAdministration,
-            KickOffSlotRules kickOffSlots, MatchVenueProperties venue) {
+            KickOffSlotRules kickOffSlots, MatchDurationRules durationRules,
+            MatchVenueProperties venue, ResultRecordingService results) {
         return new MatchApiImpl(matchCreation, matchQuery, matchBallots, matchAdministration,
-                kickOffSlots, venue);
+                kickOffSlots, durationRules, venue, results);
     }
 }

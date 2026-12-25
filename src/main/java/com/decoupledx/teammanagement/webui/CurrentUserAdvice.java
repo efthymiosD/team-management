@@ -41,7 +41,7 @@ class CurrentUserAdvice {
                 .getLocale().getLanguage();
     }
 
-    /** The request path for the nav's aria-current state (plan-v5 D2). */
+    /** The request path for the nav's aria-current state. */
     @ModelAttribute("currentPath")
     String currentPath(jakarta.servlet.http.HttpServletRequest request) {
         return request.getRequestURI();
@@ -50,7 +50,7 @@ class CurrentUserAdvice {
     /**
      * The manual theme choice for the current request (null = AUTO): read
      * from the "theme" cookie so the first paint already carries the
-     * data-theme attribute (no wrong-theme flash — approved mockup §11).
+     * data-theme attribute (no wrong-theme flash).
      */
     @ModelAttribute("theme")
     String theme(jakarta.servlet.http.HttpServletRequest request) {

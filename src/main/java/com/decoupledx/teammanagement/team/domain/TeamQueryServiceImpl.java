@@ -1,17 +1,19 @@
 package com.decoupledx.teammanagement.team.domain;
 import com.decoupledx.common.error.BusinessException;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamDirectoryInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
+import com.decoupledx.teammanagement.team.adapter.api.TeamMemberPreviewInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamWithMembersInfo;
-import com.decoupledx.teammanagement.team.domain.port.PlayerProfileDataValue;
-import com.decoupledx.teammanagement.team.domain.port.PlayerProfileRepository;
 import com.decoupledx.teammanagement.team.domain.port.TeamDataValue;
 import com.decoupledx.teammanagement.team.domain.port.TeamMembershipDataValue;
 import com.decoupledx.teammanagement.team.domain.port.TeamMembershipRepository;
 import com.decoupledx.teammanagement.team.domain.port.TeamQueryService;
 import com.decoupledx.teammanagement.team.domain.port.TeamRepository;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -26,7 +28,7 @@ class TeamQueryServiceImpl implements TeamQueryService {
     private final TeamPermissionsService permissions;
     private final TeamRepository teams;
     private final TeamMembershipRepository memberships;
-    private final PlayerProfileRepository profiles;
+    private final PlayerProfileApi players;
     private final TeamViewsService views;
 
     @Override
@@ -36,7 +38,7 @@ class TeamQueryServiceImpl implements TeamQueryService {
             throw new BusinessException(ErrorCode.TEAM_NOT_FOUND);
         }
         List<TeamMembershipDataValue> members = memberships.findByTeam(teamId);
-        // Membership gate (owner feedback 2026-11-15): team pages are a
+        // Membership gate: team pages are a
         // teammates-only surface — a non-member (including a removed former
         // member) gets the honest 403, never the roster.
         UUID viewerProfileId = permissions.viewerProfileIdOrNull();
@@ -46,12 +48,12 @@ class TeamQueryServiceImpl implements TeamQueryService {
             throw new BusinessException(ErrorCode.NOT_TEAM_MEMBER);
         }
         // Batch the profile lookups — never one query per member (AGENTS.md
-        Map<UUID, PlayerProfileDataValue> profilesById = profiles.findAllByIds(
+        Map<UUID, PlayerProfileInfo> profilesById = players.profilesByIds(
                 members.stream().map(TeamMembershipDataValue::profileId).toList()).stream()
-                .collect(Collectors.toMap(PlayerProfileDataValue::id, Function.identity()));
+                .collect(Collectors.toMap(PlayerProfileInfo::profileId, Function.identity()));
         boolean viewerAdmin = isAdmin(members, viewerProfileId);
 
-        // only. The birthday is visible to all teammates (owner decision).
+        // only. The birthday is visible to all teammates.
         List<TeamMemberInfo> memberInfos = members.stream()
                 .sorted(Comparator
                         .comparing((TeamMembershipDataValue m) -> TeamMembershipRole.ADMIN.name().equals(m.role()) ? 0 : 1)
@@ -81,16 +83,44 @@ class TeamQueryServiceImpl implements TeamQueryService {
         UUID viewerProfileId = permissions.viewerProfileIdOrNull();
         if (viewerProfileId == null || members.stream()
                 .noneMatch(membership -> membership.profileId().equals(viewerProfileId))) {
-            // Member profiles are a teammates-only surface (owner decision).
+            // Member profiles are a teammates-only surface.
             throw new BusinessException(ErrorCode.NOT_TEAM_MEMBER);
         }
         TeamMembershipDataValue membership = members.stream()
                 .filter(candidate -> candidate.profileId().equals(profileId))
                 .findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
-        PlayerProfileDataValue profile = profiles.find(profileId);
+        PlayerProfileInfo profile = players.profile(profileId);
         return views.memberInfo(membership, profile, viewerProfileId,
                 isAdmin(members, viewerProfileId));
+    }
+
+    @Override
+    public List<TeamMemberPreviewInfo> memberPreviews(Collection<UUID> teamIds,
+            Collection<UUID> profileIds) {
+        if (teamIds.isEmpty() || profileIds.isEmpty()) {
+            return List.of();
+        }
+        UUID viewer = permissions.viewerProfileIdOrNull();
+        if (viewer == null) {
+            return List.of();
+        }
+        List<UUID> visibleTeams = memberships.findByProfile(viewer).stream()
+                .map(TeamMembershipDataValue::teamId).filter(teamIds::contains).toList();
+        if (visibleTeams.isEmpty()) {
+            return List.of();
+        }
+        var teammates = memberships.findByTeamsAndProfiles(visibleTeams, profileIds);
+        var profiles = players.profilesByIds(teammates.stream()
+                .map(TeamMembershipDataValue::profileId).distinct().toList()).stream()
+                .collect(Collectors.toMap(PlayerProfileInfo::profileId, Function.identity()));
+        return teammates.stream()
+                .filter(member -> profiles.containsKey(member.profileId()))
+                .map(member -> {
+                    var profile = profiles.get(member.profileId());
+                    return new TeamMemberPreviewInfo(member.teamId(), member.profileId(),
+                            profile.photoPath(), profile.preferredPositions());
+                }).toList();
     }
 
     @Override
@@ -117,7 +147,7 @@ class TeamQueryServiceImpl implements TeamQueryService {
         if (viewerProfileId == null) {
             return List.of();
         }
-        // ONE membership query + ONE batched team lookup (plan-v5 D-P01 rev):
+        // ONE membership query + ONE batched team lookup:
         // attribution + admin flags for the caller's current teams — removed
         // teams are excluded by construction (hard membership delete).
         List<TeamMembershipDataValue> myMemberships = memberships.findByProfile(viewerProfileId);

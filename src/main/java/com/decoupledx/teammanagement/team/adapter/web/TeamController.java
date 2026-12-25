@@ -1,6 +1,6 @@
 package com.decoupledx.teammanagement.team.adapter.web;
 
-import com.decoupledx.teammanagement.team.adapter.api.PlayerProfileInfo;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamInviteInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamWithMembersInfo;
@@ -86,6 +86,6 @@ class TeamController {
     PlayerProfileInfo registerPlayer(@PathVariable UUID teamId,
             @Valid @RequestBody PlayerProfileRegistrationRequest request) {
         return registrations.registerPlayer(teamId, request.fullName(), request.phone(),
-                request.birthDate(), request.nationality());
+                request.birthDate(), request.nationality(), request.preferredPositions());
     }
 }

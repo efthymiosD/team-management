@@ -8,8 +8,7 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * The close-preset resolution (plan-v5 REQ-20) and the strict-future rule
- * (REQ-21) as pure logic: voting closes at `starts_at − duration` (KICKOFF →
+ * The close-preset resolution and the strict-future rule as pure logic: voting closes at `starts_at − duration` (KICKOFF →
  * the kick-off itself); a kick-off at or before the server clock is
  * MATCH_KICKOFF_IN_PAST (equality rejects — an exactly-now kick-off is de
  * facto unselectable). Creation persists unconfirmed + unlocked. No Spring,
@@ -22,7 +21,7 @@ class MatchDeadlineSpec extends Specification {
 
     def "voting closes at kick-off minus the preset's duration"() {
         when:
-        def match = Match.create(UUID.randomUUID(), START, preset, null, 10,
+        def match = Match.create(UUID.randomUUID(), START, preset, null, 10, 90,
                 UUID.randomUUID(), NOW)
 
         then:
@@ -52,17 +51,17 @@ class MatchDeadlineSpec extends Specification {
         e.errorCode() == ErrorCode.VALIDATION_FAILED
     }
 
-    def "a kick-off at or before the server clock is MATCH_KICKOFF_IN_PAST (REQ-21)"() {
+    def "a kick-off at or before the server clock is MATCH_KICKOFF_IN_PAST"() {
         when: "strictly in the past"
         Match.create(UUID.randomUUID(), Instant.parse("2026-09-01T09:00:00Z"),
-                MatchClosePreset.KICKOFF, null, 10, UUID.randomUUID(), NOW)
+                MatchClosePreset.KICKOFF, null, 10, 90, UUID.randomUUID(), NOW)
 
         then:
         def past = thrown(BusinessException)
         past.errorCode() == ErrorCode.MATCH_KICKOFF_IN_PAST
 
         when: "exactly now — equality rejects too (de facto unselectable)"
-        Match.create(UUID.randomUUID(), NOW, MatchClosePreset.KICKOFF, null, 10,
+        Match.create(UUID.randomUUID(), NOW, MatchClosePreset.KICKOFF, null, 10, 90,
                 UUID.randomUUID(), NOW)
 
         then:
@@ -70,7 +69,7 @@ class MatchDeadlineSpec extends Specification {
 
         when: "strictly future is accepted (one second past the clock)"
         def match = Match.create(UUID.randomUUID(), NOW.plusSeconds(1),
-                MatchClosePreset.KICKOFF, null, 10, UUID.randomUUID(), NOW)
+                MatchClosePreset.KICKOFF, null, 10, 90, UUID.randomUUID(), NOW)
 
         then:
         match.getVotingClosesAt() == NOW.plusSeconds(1)
@@ -79,7 +78,7 @@ class MatchDeadlineSpec extends Specification {
     def "a created match is unconfirmed, unlocked and sized from the option set"() {
         when:
         def match = Match.create(UUID.randomUUID(), START, MatchClosePreset.KICKOFF,
-                "Friday game", 12, UUID.randomUUID(), NOW)
+                "Friday game", 12, 90, UUID.randomUUID(), NOW)
 
         then:
         match.getConfirmedAt() == null
@@ -90,7 +89,7 @@ class MatchDeadlineSpec extends Specification {
 
     def "a blank label is stored as none and an oversized label is rejected"() {
         expect:
-        Match.create(UUID.randomUUID(), START, MatchClosePreset.KICKOFF, label, 10,
+        Match.create(UUID.randomUUID(), START, MatchClosePreset.KICKOFF, label, 10, 90,
                 UUID.randomUUID(), NOW).getLabel() == stored
 
         where:

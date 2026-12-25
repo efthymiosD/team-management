@@ -8,7 +8,7 @@ import java.time.ZoneId
 import spock.lang.Specification
 
 /**
- * The kick-off slot rules (plan-v4 delta D16–D18), framework-free: the
+ * The kick-off slot rules, framework-free: the
  * grid + window evaluate on the VENUE-ZONE WALL CLOCK (a non-whole-hour
  * offset zone proves the wall-clock test is authoritative, not the epoch
  * arithmetic), opens is inclusive / closes exclusive (ack 4), slotTimes is
@@ -107,7 +107,7 @@ class MatchKickOffSlotSpec extends Specification {
         atClose.errorCode() == ErrorCode.MATCH_KICK_OFF_OUTSIDE_OPENING
     }
 
-    def "remainingSlots: full list for future dates, remaining for today, none for past (REQ-22)"() {
+    def "remainingSlots: full list for future dates, remaining for today, none for past"() {
         given: "the server clock is 2026-09-01T10:00:00Z = 12:00 Warsaw (CEST)"
         def now = Instant.parse("2026-09-01T10:00:00Z")
 

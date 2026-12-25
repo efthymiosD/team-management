@@ -17,7 +17,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 /**
- * Black-box concurrency over real PostgreSQL (BV-031): parallel admin size
+ * Black-box concurrency over real PostgreSQL: parallel admin size
  * changes serialize on the match row — last writer wins the stored size, and
  * the confirmation state stays consistent with that final size vs the
  * opt-in count. No request errors.
@@ -36,7 +36,7 @@ class MatchSizeChangeConcurrencySpec extends PostgresIntegrationSpec {
                 "team_invites", "team_memberships", "player_profiles", "teams")
     }
 
-    def "parallel size changes serialize: last writer wins, state consistent (BV-031)"() {
+    def "parallel size changes serialize: last writer wins, state consistent"() {
         given: "an open size-10 match with two opt-ins in"
         def body = mvc.perform(post("/api/teams")
                 .with(JwtSupport.account("admin-1"))
@@ -48,14 +48,14 @@ class MatchSizeChangeConcurrencySpec extends PostgresIntegrationSpec {
         def matchId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
                 .with(JwtSupport.account("admin-1"))
                 .contentType("application/json")
-                .content('{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}'))
+                .content('{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString).get("id").textValue()
         for (int i in 1..2) {
             def profileId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/members")
                     .with(JwtSupport.account("admin-1"))
                     .contentType("application/json")
-                    .content('{"fullName":"Player ' + i + '","phone":"+48 600 000 000"}'))
+                    .content('{"fullName":"Player ' + i + '","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                     .andExpect(status().isCreated())
                     .andReturn().response.contentAsString).get("profileId").textValue()
             jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) "

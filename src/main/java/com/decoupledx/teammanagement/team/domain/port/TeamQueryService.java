@@ -3,7 +3,9 @@ package com.decoupledx.teammanagement.team.domain.port;
 import com.decoupledx.teammanagement.team.adapter.api.TeamDirectoryInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
+import com.decoupledx.teammanagement.team.adapter.api.TeamMemberPreviewInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamWithMembersInfo;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -33,6 +35,8 @@ public interface TeamQueryService {
 
     /** One member's profile in a team context (the member-profile page). */
     TeamMemberInfo memberProfile(UUID teamId, UUID profileId);
+
+    List<TeamMemberPreviewInfo> memberPreviews(Collection<UUID> teamIds, Collection<UUID> profileIds);
 
     List<TeamInfo> myTeams();
 }

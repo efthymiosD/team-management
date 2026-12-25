@@ -4,8 +4,8 @@
 <body>
 <div th:replace="~{fragments/navigation :: navigation}"></div>
 <main class="container" id="main">
-  <!-- Approved mockup §12.3: one page for used / revoked / unknown tokens —
-       no oracle between the reasons, token never echoed back. -->
+  <!-- One page for used / revoked / unknown tokens — the reasons are
+       indistinguishable; the token is never echoed back. -->
   <section class="card card-narrow empty-state">
     <span class="empty-glyph" aria-hidden="true">🔒</span>
     <h1 th:text="#{invalid.heading}">This link is no longer valid</h1>

@@ -36,7 +36,7 @@ class MatchController {
     @ResponseStatus(HttpStatus.CREATED)
     MatchInfo create(@PathVariable UUID teamId, @Valid @RequestBody MatchCreateRequest request) {
         return matchCreation.create(teamId, request.startsAt(), request.closesPreset(),
-                request.label(), request.requiredTeamSize());
+                request.label(), request.requiredTeamSize(), request.durationMinutes());
     }
 
     @GetMapping("/api/teams/{teamId}/matches")
@@ -49,7 +49,7 @@ class MatchController {
         return matchQuery.detail(teamId, matchId);
     }
 
-    /** REQ-22: the remaining slots for a date — a bare JSON array of HH:mm strings. */
+    /** The remaining slots for a date — a bare JSON array of HH:mm strings. */
     @GetMapping("/api/teams/{teamId}/kick-off-slots")
     List<String> kickOffSlots(@PathVariable UUID teamId,
             @RequestParam(required = false) String date) {

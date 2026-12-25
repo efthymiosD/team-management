@@ -14,8 +14,7 @@ import lombok.NoArgsConstructor;
 
 /**
  * A frozen post-kick-off participant (denormalized full name, no profile FK
- * — D-P03); written lazily at first post-kick-off access by the finalization
- * subtask, read here.
+ * by design); written lazily at the first post-kick-off access, read here.
  */
 @Entity
 @Table(name = "match_participant_snapshots")

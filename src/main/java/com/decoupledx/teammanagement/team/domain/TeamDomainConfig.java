@@ -1,13 +1,9 @@
 package com.decoupledx.teammanagement.team.domain;
 
 import com.decoupledx.common.transaction.TransactionRunner;
-import com.decoupledx.teammanagement.identity.adapter.api.AccountDirectoryApi;
 import com.decoupledx.teammanagement.identity.adapter.api.CurrentAccountApi;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.team.domain.port.CreateTeamService;
-import com.decoupledx.teammanagement.team.domain.port.CurrentPlayerProfile;
-import com.decoupledx.teammanagement.team.domain.port.PlayerProfilePhotoService;
-import com.decoupledx.teammanagement.team.domain.port.PlayerProfileRepository;
-import com.decoupledx.teammanagement.team.domain.port.PlayerProfileService;
 import com.decoupledx.teammanagement.team.domain.port.ProfileClaimService;
 import com.decoupledx.teammanagement.team.domain.port.TeamAdministrationService;
 import com.decoupledx.teammanagement.team.domain.port.TeamInviteRepository;
@@ -24,24 +20,24 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * Domain-internal wiring; nothing here is visible to other modules (ADR-0001
- * rule 3: the only framework annotation inside the domain package).
+ * rule 3: the only framework annotation inside the domain package). The
+ * person's profile facts come from the playerprofile edge.
  */
 @Configuration
 class TeamDomainConfig {
 
     @Bean
-    CreateTeamService createTeamService(CurrentPlayerProfile currentPlayerProfile,
-            TeamRepository teams, TeamMembershipRepository memberships, TeamQueryService teamQuery,
-            Clock clock, TransactionRunner tx) {
-        return new CreateTeamServiceImpl(currentPlayerProfile, teams, memberships, teamQuery,
-                clock, tx);
+    CreateTeamService createTeamService(PlayerProfileApi players, TeamRepository teams,
+                                        TeamMembershipRepository memberships, TeamQueryService teamQuery, Clock clock,
+                                        TransactionRunner tx) {
+        return new CreateTeamServiceImpl(players, teams, memberships, teamQuery, clock, tx);
     }
 
     @Bean
     TeamQueryService teamQueryService(TeamPermissionsService permissions, TeamRepository teams,
-            TeamMembershipRepository memberships, PlayerProfileRepository profiles,
+            TeamMembershipRepository memberships, PlayerProfileApi players,
             TeamViewsService views) {
-        return new TeamQueryServiceImpl(permissions, teams, memberships, profiles, views);
+        return new TeamQueryServiceImpl(permissions, teams, memberships, players, views);
     }
 
     @Bean
@@ -52,18 +48,16 @@ class TeamDomainConfig {
 
     @Bean
     TeamRegistrationService teamRegistrationService(TeamPermissionsService permissions,
-            CurrentPlayerProfile currentPlayerProfile, TeamRepository teams,
-            TeamMembershipRepository memberships, PlayerProfileRepository profiles,
-            TeamViewsService views, Clock clock, TransactionRunner tx) {
-        return new TeamRegistrationServiceImpl(permissions, currentPlayerProfile, teams,
-                memberships, profiles, views, clock, tx);
+                                                    PlayerProfileApi players, TeamMembershipRepository memberships, Clock clock,
+                                                    TransactionRunner tx) {
+        return new TeamRegistrationServiceImpl(permissions, players, memberships, clock, tx);
     }
 
     @Bean
     TeamAdministrationService teamAdministrationService(TeamPermissionsService permissions,
-            PlayerProfileRepository profiles, TeamMembershipRepository memberships,
-            TeamViewsService views, TransactionRunner tx) {
-        return new TeamAdministrationServiceImpl(permissions, profiles, memberships, views, tx);
+                                                        PlayerProfileApi players, TeamMembershipRepository memberships,
+                                                        TeamViewsService views, TransactionRunner tx) {
+        return new TeamAdministrationServiceImpl(permissions, players, memberships, views, tx);
     }
 
     @Bean
@@ -73,49 +67,30 @@ class TeamDomainConfig {
     }
 
     @Bean
-    PlayerProfilePhotoService playerProfilePhotoService(CurrentPlayerProfile currentPlayerProfile,
-            PlayerProfileRepository profiles, TeamViewsService views, Clock clock) {
-        return new PlayerProfilePhotoServiceImpl(currentPlayerProfile, profiles, views, clock);
-    }
-
-    @Bean
-    PlayerProfileService playerProfileService(CurrentPlayerProfile currentPlayerProfile,
-            PlayerProfileRepository profiles, TeamViewsService views, Clock clock) {
-        return new PlayerProfileServiceImpl(currentPlayerProfile, profiles, views, clock);
-    }
-
-    @Bean
-    ProfileClaimService profileClaimService(CurrentAccountApi accounts, PlayerProfileRepository profiles,
+    ProfileClaimService profileClaimService(CurrentAccountApi accounts, PlayerProfileApi players,
             TeamMembershipRepository memberships, TeamRepository teams,
-            TeamPermissionsService permissions, TeamViewsService views, Clock clock,
-            TransactionRunner tx) {
-        return new ProfileClaimServiceImpl(accounts, profiles, memberships, teams, permissions,
-                views, clock, tx);
+            TeamPermissionsService permissions, TransactionRunner tx) {
+        return new ProfileClaimServiceImpl(accounts, players, memberships, teams, permissions,
+                tx);
     }
 
     @Bean
-    TeamViewsService teamViews(AccountDirectoryApi directory) {
-        return new TeamViewsService(directory);
+    TeamViewsService teamViews() {
+        return new TeamViewsService();
     }
 
     @Bean
-    CurrentPlayerProfile currentPlayerProfile(CurrentAccountApi accounts,
-            AccountDirectoryApi directory, PlayerProfileRepository profiles, Clock clock) {
-        return new CurrentPlayerProfileImpl(accounts, directory, profiles, clock);
-    }
-
-    @Bean
-    TeamPermissionsService teamPermissions(CurrentAccountApi accounts, PlayerProfileRepository profiles,
+    TeamPermissionsService teamPermissions(CurrentAccountApi accounts, PlayerProfileApi players,
             TeamMembershipRepository memberships) {
-        return new TeamPermissionsService(accounts, profiles, memberships);
+        return new TeamPermissionsService(accounts, players, memberships);
     }
 
     @Bean
     TeamInviteService teamInviteService(TeamPermissionsService permissions,
-            CurrentPlayerProfile currentPlayerProfile, TeamRepository teams,
-            TeamMembershipRepository memberships, TeamInviteRepository invites,
-            TeamViewsService views, Clock clock, TransactionRunner tx) {
-        return new TeamInviteServiceImpl(permissions, currentPlayerProfile, teams, memberships,
-                invites, views, clock, tx);
+                                        PlayerProfileApi players, TeamRepository teams,
+                                        TeamMembershipRepository memberships, TeamInviteRepository invites,
+                                        TeamViewsService views, Clock clock, TransactionRunner tx) {
+        return new TeamInviteServiceImpl(permissions, players, teams, memberships, invites,
+                views, clock, tx);
     }
 }

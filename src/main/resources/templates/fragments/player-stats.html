@@ -1,0 +1,10 @@
+<dl xmlns:th="http://www.thymeleaf.org" class="player-stat-list" th:fragment="record(stats)">
+  <div><dt th:text="#{member.stats.played}">Played</dt><dd th:text="${stats.played}">8</dd></div>
+  <div><dt th:text="#{member.stats.wins}">Wins</dt><dd th:text="${stats.wins}">5</dd></div>
+  <div><dt th:text="#{member.stats.draws}">Draws</dt><dd th:text="${stats.draws}">1</dd></div>
+  <div><dt th:text="#{member.stats.losses}">Losses</dt><dd th:text="${stats.losses}">2</dd></div>
+  <div><dt th:text="#{member.stats.points}">Points</dt><dd th:text="${stats.points}">16</dd></div>
+  <div><dt th:text="#{member.stats.winRate}">Win rate</dt>
+    <dd th:text="${#numbers.formatPercent(1.0 * stats.wins / stats.played, 1, 1)}">62.5%</dd>
+  </div>
+</dl>

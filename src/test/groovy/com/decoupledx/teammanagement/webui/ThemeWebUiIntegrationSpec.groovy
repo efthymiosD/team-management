@@ -15,7 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view
 
 /**
- * The manual theme switch (approved mockup §11, black-box): the "theme"
+ * The manual theme switch (black-box): the "theme"
  * cookie decides the server-rendered data-theme attribute on <html> —
  * first paint is correct with no JS; AUTO (the default) renders NO
  * attribute so prefers-color-scheme stays the fallback; out-of-set values

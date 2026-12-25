@@ -6,11 +6,11 @@ import java.time.Duration;
 import java.time.Instant;
 
 /**
- * When voting closes, relative to kick-off (plan-v5 REQ-20): the creator
+ * When voting closes, relative to kick-off: the creator
  * picks the preset, the SERVER resolves the close instant
  * (`starts_at − duration`) and persists both the instant and the preset as
  * the audit of the choice. Unknown values are a request-validation failure
- * (400 VALIDATION_FAILED — BV-042).
+ * (400 VALIDATION_FAILED).
  */
 public enum MatchClosePreset {
 
@@ -35,7 +35,7 @@ public enum MatchClosePreset {
         return startsAt.minus(duration);
     }
 
-    /** Absent/blank → the KICKOFF default (D12 retained); unknown → 400 VALIDATION_FAILED. */
+    /** Absent/blank → the KICKOFF default; unknown → 400 VALIDATION_FAILED. */
     static MatchClosePreset from(String raw) {
         if (raw == null || raw.isBlank()) {
             return KICKOFF;

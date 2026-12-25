@@ -18,9 +18,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Black-box HTTP API integration over real PostgreSQL: the confirmation
- * lifecycle — the INCLUSIVE lazy quorum auto-confirm (D8), the admin manual
- * confirm below size incl. past-close (rule 8/D13), the idempotent
- * re-confirm (DRV-4) and the authorization/kick-off gates.
+ * lifecycle — the INCLUSIVE lazy quorum auto-confirm, the admin manual
+ * confirm below size incl. past-close, the idempotent re-confirm and the
+ * authorization/kick-off gates.
  */
 @AutoConfigureMockMvc
 class MatchConfirmationIntegrationSpec extends PostgresIntegrationSpec {
@@ -63,7 +63,7 @@ class MatchConfirmationIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"fullName":"' + fullName + '","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"' + fullName + '","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         json.readTree(body).get("profileId").textValue()
@@ -121,7 +121,7 @@ class MatchConfirmationIntegrationSpec extends PostgresIntegrationSpec {
                 UUID.fromString(matchId))
     }
 
-    /** Simulates the clock advancing past kick-off (REQ-21: past matches can
+    /** Simulates the clock advancing past kick-off (past matches can
      *  only exist by creating future + shifting — the domain rejects the past). */
     void shiftToPast(String matchId) {
         jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
@@ -132,13 +132,13 @@ class MatchConfirmationIntegrationSpec extends PostgresIntegrationSpec {
 
     // --- scenarios ---------------------------------------------------------
 
-    def "the size-th opt-in confirms at the inclusive boundary; further opt-ins are rejected (BV-020)"() {
+    def "the size-th opt-in confirms at the inclusive boundary; further opt-ins are rejected"() {
         given: "a size-10 match with nine opt-ins in"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         addMember("admin-1", "late-member", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         seedOptIns("admin-1", teamId, matchId, 9)
 
         expect: "the 10th opt-in lands AND confirms lazily (source QUORUM)"
@@ -161,25 +161,25 @@ class MatchConfirmationIntegrationSpec extends PostgresIntegrationSpec {
                 Integer.class, UUID.fromString(matchId)) == 10
     }
 
-    def "manual confirm works below size, window open AND past close (BV-025)"() {
+    def "manual confirm works below size, window open AND past close"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def openMatchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         def pastCloseMatchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","closesAt":"2026-08-31T09:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","closesAt":"2026-08-31T09:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
 
-        expect: "admin confirm below the required size (rule 8), window open"
+        expect: "admin confirm below the required size, window open"
         confirm("admin-1", teamId, openMatchId)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath('$.confirmed').value(true))
                 .andExpect(jsonPath('$.confirmationSource').value("MANUAL"))
-        and: "opt-ins are now rejected while the window is open (DRV-3)"
+        and: "opt-ins are now rejected while the window is open"
         optIn("member-1", teamId, openMatchId)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath('$.title').value("MATCH_ALREADY_CONFIRMED"))
-        and: "a past-close UNCONFIRMED match can still be confirmed (D13)"
+        and: "a past-close UNCONFIRMED match can still be confirmed"
         confirm("admin-1", teamId, pastCloseMatchId)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath('$.confirmed').value(true))
@@ -188,11 +188,11 @@ class MatchConfirmationIntegrationSpec extends PostgresIntegrationSpec {
                 Boolean.class, UUID.fromString(pastCloseMatchId))
     }
 
-    def "re-confirm is idempotent and never overwrites the source (BV-026)"() {
+    def "re-confirm is idempotent and never overwrites the source"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         seedConfirmation(matchId, "QUORUM", Instant.parse("2026-08-31T08:00:00Z"))
 
         when: "a manual confirm on the QUORUM-confirmed match"
@@ -218,7 +218,7 @@ class MatchConfirmationIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
 
         expect: "a plain member is inside the team but not an admin"
         confirm("member-1", teamId, matchId)
@@ -244,7 +244,7 @@ class MatchConfirmationIntegrationSpec extends PostgresIntegrationSpec {
         given: "a match whose kick-off is in the past (fixed clock)"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         shiftToPast(matchId)
 
         expect:

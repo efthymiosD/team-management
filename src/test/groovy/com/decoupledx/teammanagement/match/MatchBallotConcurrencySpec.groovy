@@ -33,7 +33,7 @@ class MatchBallotConcurrencySpec extends PostgresIntegrationSpec {
                 "team_invites", "team_memberships", "player_profiles", "teams")
     }
 
-    def "parallel identical opt-ins: exactly one 201, honest 409s, one row (BV-015)"() {
+    def "parallel identical opt-ins: exactly one 201, honest 409s, one row"() {
         given:
         def body = mvc.perform(post("/api/teams")
                 .with(JwtSupport.account("admin-1"))
@@ -53,7 +53,7 @@ class MatchBallotConcurrencySpec extends PostgresIntegrationSpec {
         def matchId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
                 .with(JwtSupport.account("admin-1"))
                 .contentType("application/json")
-                .content('{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}'))
+                .content('{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString).get("id").textValue()
         and:

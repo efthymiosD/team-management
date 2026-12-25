@@ -1,7 +1,7 @@
 package com.decoupledx.teammanagement.team.domain.port;
 
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
 import com.decoupledx.teammanagement.team.adapter.api.ClaimPreviewInfo;
-import com.decoupledx.teammanagement.team.adapter.api.PlayerProfileInfo;
 import java.util.UUID;
 
 /**
@@ -11,7 +11,7 @@ import java.util.UUID;
  * a successful claim the token is cleared, and the unique claim-token/account
  * columns make any race an honest 409 (the DB is the truth). An account that
  * already has a profile MERGES instead: their own profile wins, the
- * placeholder is hard-deleted (owner decision 2026-11-15).
+ * placeholder is hard-deleted.
  */
 public interface ProfileClaimService {
 

@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
- * The claim page per approved mockup §12.2 (login-first) with the §13
+ * The claim page (login-first) with the
  * per-member deeplink shape: /teams/{teamId}/members/{profileId}/claim/
  * {token} — the path names the player; the RANDOM token is the sole
  * authority and must belong to that exact team+profile. Claiming binds the

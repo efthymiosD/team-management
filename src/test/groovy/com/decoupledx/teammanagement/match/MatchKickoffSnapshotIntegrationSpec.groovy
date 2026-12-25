@@ -20,12 +20,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Black-box HTTP API integration over real PostgreSQL: the kick-off
- * finalization (D10/D-P02) — the first post-kick-off access locks the match
- * and freezes the participant snapshot (ALL opt-ins, confirmation-independent
- * D-P13); the snapshot is stable and survives later profile edits (D-P03).
+ * finalization — the first post-kick-off access locks the match
+ * and freezes the participant snapshot (ALL opt-ins, confirmation-
+ * independent); the snapshot is stable and survives later profile edits.
  * The fixed clock cannot advance, so a live vote history is recorded on a
  * FUTURE match and the row's starts_at/voting_closes_at are then shifted into
- * the past via jdbc — the manifest's "clock advanced past starts_at".
+ * the past via jdbc (simulating a clock past starts_at).
  */
 @AutoConfigureMockMvc
 class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
@@ -68,7 +68,7 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"fullName":"' + fullName + '","phone":"+48 600 000 000"}'))
+                .content('{"fullName":"' + fullName + '","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         json.readTree(body).get("profileId").textValue()
@@ -135,12 +135,12 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
 
     // --- scenarios ---------------------------------------------------------
 
-    def "the first post-kickoff access finalizes: snapshot == all opt-ins, stable (BV-011)"() {
+    def "the first post-kickoff access finalizes: snapshot == all opt-ins, stable"() {
         given: "a never-confirmed match, three opt-ins recorded live, then kick-off passes"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         def seeded = seedOptIns("admin-1", teamId, matchId, 2)
         optIn("member-1", teamId, matchId).andExpect(status().isCreated())
         shiftPastKickOff(matchId)
@@ -170,12 +170,12 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
                 Integer.class, UUID.fromString(matchId)) == 3
     }
 
-    def "the LIST finalizes kicked-off matches too (BV-011)"() {
+    def "the LIST finalizes kicked-off matches too"() {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         seedOptIns("admin-1", teamId, matchId, 2)
         shiftPastKickOff(matchId)
 
@@ -189,12 +189,12 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
                 Boolean.class, UUID.fromString(matchId))
     }
 
-    def "a removed member's opt-in is in the snapshot with their name (BV-013 read half)"() {
+    def "a removed member's opt-in is in the snapshot with their name (read half)"() {
         given: "a member opts in live and is then removed (claimed profile survives)"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         optIn("member-1", teamId, matchId).andExpect(status().isCreated())
         def removedRow = myMemberRow("member-1", teamId)
         def removedProfileId = removedRow.get("profileId").textValue()
@@ -212,13 +212,13 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
         participants.get(0).get("votedAt").textValue() == "2026-09-01T10:00:00Z"
     }
 
-    def "the snapshot captures the full reopen history; mutations are kicked off (BV-027)"() {
+    def "the snapshot captures the full reopen history; mutations are kicked off"() {
         given: "a live vote history on a future match"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         addMember("admin-1", "member-2", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         optIn("member-1", teamId, matchId).andExpect(status().isCreated())
         optIn("member-2", teamId, matchId).andExpect(status().isCreated())
         confirm("admin-1", teamId, matchId).andExpect(status().isOk())
@@ -230,7 +230,7 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
         def participants = matchDetail("member-1", teamId, matchId).get("participants")
         participants.size() == 2
         participants.get(1).get("votedAt").textValue() == "2026-09-01T10:00:00Z"
-        and: "ballot mutations at/after kick-off are MATCH_KICKED_OFF (DRV-6)"
+        and: "ballot mutations at/after kick-off are MATCH_KICKED_OFF"
         optIn("member-1", teamId, matchId)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath('$.title').value("MATCH_KICKED_OFF"))
@@ -239,11 +239,11 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(jsonPath('$.title').value("MATCH_KICKED_OFF"))
     }
 
-    def "the denormalized name survives later profile edits (BV-011/D-P03)"() {
+    def "the denormalized name survives later profile edits"() {
         given: "a finalized match with one seeded participant"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}')
+                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
         def profileId = seedOptIns("admin-1", teamId, matchId, 1)[0]
         shiftPastKickOff(matchId)
         matchDetail("admin-1", teamId, matchId)

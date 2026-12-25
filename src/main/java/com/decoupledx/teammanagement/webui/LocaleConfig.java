@@ -94,7 +94,7 @@ class LocaleConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(localeChangeInterceptor());
-        // Post-registration completeness gate (owner feedback #6): the gate
+        // Post-registration completeness gate: the gate
         // itself exempts the surfaces it must not trap and only ever acts on
         // the server-rendered UI — never on /api/**.
         registry.addInterceptor(profileCompletionGate()).addPathPatterns("/**")

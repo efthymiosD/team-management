@@ -46,7 +46,7 @@ class MatchBallotServiceImpl implements MatchBallotService {
             int optIns = mutations.optIns(matchId);
             MatchDataValue post = match;
             if (optIns >= match.requiredTeamSize()) {
-                // D8, inclusive: the size-th opt-in confirms lazily (source
+                // Inclusive: the size-th opt-in confirms lazily (source
                 // QUORUM) in the SAME tx — further opt-ins see the
                 // confirmation (rule 5).
                 Match aggregate = Match.from(match);
@@ -69,8 +69,8 @@ class MatchBallotServiceImpl implements MatchBallotService {
                 throw new BusinessException(ErrorCode.NO_BALLOT_RECORDED);
             }
             if (match.confirmedAt() != null) {
-                // D7: the retraction de-confirms — the guarded UPDATE runs in
-                // the SAME tx as the delete (D-P05); the match row lock makes
+                // The retraction de-confirms — the guarded UPDATE runs in
+                // the SAME tx as the delete; the match row lock makes
                 // the ordering race structurally impossible.
                 matches.deConfirm(matchId);
             }
@@ -78,7 +78,7 @@ class MatchBallotServiceImpl implements MatchBallotService {
         });
     }
 
-    /** DRV-1/D12 window (inclusive close) — the kick-off gate ran first. */
+    /** The window (inclusive close) — the kick-off gate ran first. */
     private static void requireOpenWindow(MatchDataValue match, Instant now) {
         if (!now.isBefore(match.votingClosesAt())) {
             throw new BusinessException(ErrorCode.VOTING_CLOSED);

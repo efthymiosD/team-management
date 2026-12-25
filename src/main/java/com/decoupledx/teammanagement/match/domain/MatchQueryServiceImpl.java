@@ -9,12 +9,16 @@ import com.decoupledx.teammanagement.match.domain.port.MatchDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchParticipantDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
 import com.decoupledx.teammanagement.match.domain.port.MatchRepository;
+import com.decoupledx.teammanagement.match.domain.port.MatchResultDataValue;
+import com.decoupledx.teammanagement.match.domain.port.MatchResultRepository;
+import com.decoupledx.teammanagement.match.domain.port.PlayerSeasonResultsDataValue;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamDirectoryInfo;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +34,7 @@ class MatchQueryServiceImpl implements MatchQueryService {
     private final MatchPermissionsService permissions;
     private final MatchRepository matches;
     private final MatchBallotRepository ballots;
+    private final MatchResultRepository results;
     private final MatchViewsService views;
     private final Clock clock;
     private final KickOffSlotRules kickOffSlots;
@@ -53,6 +58,21 @@ class MatchQueryServiceImpl implements MatchQueryService {
     }
 
     @Override
+    public List<MatchResultDataValue> resultsForTeam(UUID teamId) {
+        return results.findByTeam(teamId);
+    }
+
+    @Override
+    public List<PlayerSeasonResultsDataValue> playerSeasonResults(UUID teamId, UUID profileId) {
+        return results.countPlayerResultsBySeason(teamId, profileId);
+    }
+
+    @Override
+    public Map<UUID, MatchResultDataValue> resultsForMatches(Collection<UUID> matchIds) {
+        return results.findByMatchIds(matchIds);
+    }
+
+    @Override
     public MatchInfo detail(UUID teamId, UUID matchId) {
         UUID viewer = permissions.requireMatchMember(teamId);
         MatchDataValue match = matches.find(matchId);
@@ -62,7 +82,7 @@ class MatchQueryServiceImpl implements MatchQueryService {
         Instant now = clock.instant();
         boolean kickedOff = !now.isBefore(match.startsAt());
         if (kickedOff && match.lockedAt() == null) {
-            // D-P02: the first access at/after kick-off finalizes lazily; the
+            // The first access at/after kick-off finalizes lazily; the
             // snapshot rows are persisted by the time this returns (winner or
             // loser alike), so the view below reads them.
             matches.finalizeKickOff(matchId, now);
@@ -76,7 +96,7 @@ class MatchQueryServiceImpl implements MatchQueryService {
 
     @Override
     public MyMatchesInfo listMyMatches(List<UUID> teamIds) {
-        // REQ-19: the caller's CURRENT teams (removed excluded by
+        // The caller's CURRENT teams (removed excluded by
         // construction); the optional filter is intersected — unknown or
         // foreign ids are ignored, never a 404.
         List<TeamDirectoryInfo> directory = permissions.myTeamsDirectory();
@@ -96,43 +116,45 @@ class MatchQueryServiceImpl implements MatchQueryService {
         if (myMatches.isEmpty()) {
             return new MyMatchesInfo(List.of(), 0, null);
         }
-        List<UUID> matchIds = myMatches.stream().map(MatchDataValue::id).toList();
         List<UUID> kickedOff = kickedOffIds(myMatches, now);
         finalizeUnlocked(myMatches, kickedOff, now);
-        Map<UUID, Integer> ballotCounts = ballots.ballotCounts(matchIds);
-        // The viewer's profile id rides the directory (same on every entry).
+        Map<UUID, List<MatchParticipantDataValue>> liveRosters = ballots.liveRosters(myMatches.stream()
+                .filter(match -> now.isBefore(match.startsAt())).map(MatchDataValue::id).toList());
+        Map<UUID, Integer> ballotCounts = ballots.ballotCounts(kickedOff);
         UUID myProfileId = directory.get(0).profileId();
-        Set<UUID> myBallotMatchIds = ballots.ballotMatchIdsOf(matchIds, myProfileId);
+        Set<UUID> myBallotMatchIds = ballots.ballotMatchIdsOf(kickedOff, myProfileId);
         Map<UUID, List<MatchParticipantDataValue>> snapshots = matches.snapshotsByMatches(kickedOff);
         Map<UUID, TeamDirectoryInfo> teamsById = directory.stream()
                 .collect(Collectors.toMap(TeamDirectoryInfo::teamId, Function.identity(),
                         (a, b) -> a, LinkedHashMap::new));
         List<MatchWithTeamInfo> rows = myMatches.stream()
-                .map(match -> withTeam(match, teamsById.get(match.teamId()), myBallotMatchIds,
-                        ballotCounts, snapshots, now))
+                .map(match -> {
+                    if (now.isBefore(match.startsAt())) {
+                        var roster = liveRosters.getOrDefault(match.id(), List.of());
+                        return withTeam(match, teamsById.get(match.teamId()),
+                                roster.stream().anyMatch(player -> myProfileId.equals(player.profileId())),
+                                roster.size(), null, roster, now);
+                    }
+                    return withTeam(match, teamsById.get(match.teamId()),
+                            myBallotMatchIds.contains(match.id()), ballotCounts.getOrDefault(match.id(), 0),
+                            snapshots.get(match.id()), List.of(), now);
+                })
                 .toList();
         int needsMyVote = (int) rows.stream()
                 .filter(row -> row.match().votingOpen() && !row.match().myBallot())
                 .count();
-        // Hero = the earliest kick-off among NON-STARTED matches (sorted asc —
-        // the first future row); null when every match has kicked off.
-        MatchWithTeamInfo hero = rows.stream()
-                .filter(row -> now.isBefore(row.match().startsAt()))
+        MatchWithTeamInfo next = rows.stream()
+                .filter(row -> !row.kickedOff())
                 .findFirst().orElse(null);
-        return new MyMatchesInfo(rows, needsMyVote, hero);
+        return new MyMatchesInfo(rows, needsMyVote, next);
     }
 
     private MatchWithTeamInfo withTeam(MatchDataValue match, TeamDirectoryInfo team,
-            Set<UUID> myBallotMatchIds, Map<UUID, Integer> ballotCounts,
-            Map<UUID, List<MatchParticipantDataValue>> snapshots, Instant now) {
-        boolean kickedOff = !now.isBefore(match.startsAt());
-        MatchInfo info = views.detail(match,
-                myBallotMatchIds.contains(match.id()),
-                ballotCounts.getOrDefault(match.id(), 0),
-                kickedOff ? snapshots.get(match.id()) : null,
-                now);
+            boolean myBallot, int ballotCount, List<MatchParticipantDataValue> snapshot,
+            List<MatchParticipantDataValue> liveRoster, Instant now) {
+        MatchInfo info = views.detail(match, myBallot, ballotCount, snapshot, now);
         return new MatchWithTeamInfo(info, team.teamId(), team.name(), team.logoPath(),
-                team.admin(), match.closesPreset());
+                team.admin(), match.closesPreset(), !now.isBefore(match.startsAt()), views.participants(liveRoster));
     }
 
     @Override
@@ -142,16 +164,16 @@ class MatchQueryServiceImpl implements MatchQueryService {
         try {
             day = LocalDate.parse(date);
         } catch (Exception missingOrMalformed) {
-            // Absent/unparseable date → 400 VALIDATION_FAILED (BV-044).
+            // Absent/unparseable date → 400 VALIDATION_FAILED.
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        // Shared with the webui's server-side initial render (REQ-22).
+        // Shared with the webui's server-side initial render.
         return kickOffSlots.remainingSlots(day, clock.instant()).stream()
                 .map(LocalTime::toString)
                 .toList();
     }
 
-    /** D-P02: kicked-off but not-yet-locked matches finalize on this access. */
+    /** Kicked-off but not-yet-locked matches finalize on this access. */
     private void finalizeUnlocked(List<MatchDataValue> teamMatches, List<UUID> kickedOff,
             Instant now) {
         Set<UUID> unlocked = teamMatches.stream()

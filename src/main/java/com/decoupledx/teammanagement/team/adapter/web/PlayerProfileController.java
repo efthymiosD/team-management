@@ -1,9 +1,8 @@
 package com.decoupledx.teammanagement.team.adapter.web;
 
 import com.decoupledx.common.web.Uploads;
-import com.decoupledx.teammanagement.team.adapter.api.PlayerProfileInfo;
-import com.decoupledx.teammanagement.team.domain.port.PlayerProfilePhotoService;
-import com.decoupledx.teammanagement.team.domain.port.ProfileClaimService;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
+import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,16 +24,16 @@ class PlayerProfileController {
 
     private static final String PHOTO_PREFIX = "photo-";
 
-    private final PlayerProfilePhotoService photos;
-    private final ProfileClaimService claims;
+    private final TeamApi teams;
     private final Uploads uploads;
 
     @PostMapping("/api/players/me/photo")
     PlayerProfileInfo uploadMyPhoto(@RequestParam("photo") MultipartFile photo) {
-        return photos.applyMyPhoto(uploads.save(photo, PHOTO_PREFIX));
+        return teams.applyMyPhoto(uploads.save(photo, PHOTO_PREFIX));
     }
 
     @PostMapping("/api/claims")
-    PlayerProfileInfo claim(@Valid @RequestBody ProfileClaimRequest request) {        return claims.claim(request.claimToken());
+    PlayerProfileInfo claim(@Valid @RequestBody ProfileClaimRequest request) {
+        return teams.claim(request.claimToken());
     }
 }

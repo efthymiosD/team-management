@@ -33,7 +33,18 @@ public enum ErrorCode implements com.decoupledx.common.error.ErrorCode {
     MATCH_TEAM_SIZE_INVALID(400, "Required team size must be one of 10, 12, 15 or 18"),
     MATCH_TEAM_SIZE_BELOW_OPTINS(409, "Cannot lower the required team size below the current opt-in count"),
     MATCH_ALREADY_CONFIRMED(409, "This match is already confirmed"),
-    MATCH_KICKED_OFF(409, "The match has kicked off — the roster is final");
+    MATCH_KICKED_OFF(409, "The match has kicked off — the roster is final"),
+    RESULT_NOT_FOUND(404, "Match result not found"),
+    RESULT_ALREADY_RECORDED(409, "A result is already recorded for this match"),
+    RESULT_PARTICIPANT_DUPLICATED(400, "A participant appears more than once in the sides"),
+    RESULT_SIDES_INVALID(400, "The recorded sides are invalid"),
+    RESULT_EDIT_CONFLICT(409, "The result was modified in the meantime — reload and retry"),
+    PROPOSAL_NOT_FOUND(404, "Assignment proposal not found"),
+    PROPOSAL_UNSUPPORTED_SIZE(409, "Proposals are only available for sizes 10 and 12"),
+    PROPOSAL_ROSTER_TOO_SMALL(409, "The roster is too small for a balanced proposal"),
+    PROPOSAL_ROSTER_TOO_LARGE(409, "The roster is too large for a balanced proposal"),
+    PROPOSAL_ALREADY_FINALIZED(409, "The proposal is already finalized"),
+    SEASON_ALREADY_ENDED(409, "The season has already ended");
 
     private final int httpStatus;
     private final String defaultMessage;

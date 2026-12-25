@@ -1,6 +1,9 @@
 package com.decoupledx.teammanagement.team.adapter.api;
 
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -21,12 +24,15 @@ public interface TeamApi {
     /** One member's profile in a team context (the member-profile page). */
     TeamMemberInfo memberProfile(UUID teamId, UUID profileId);
 
+    /// Preview fields for current members of the viewer's teams.
+    List<TeamMemberPreviewInfo> memberPreviews(Collection<UUID> teamIds, Collection<UUID> profileIds);
+
     List<TeamInfo> myTeams();
 
     /**
      * The acting viewer's CURRENT teams with attribution + admin flags (one
      * batched query; removed teams excluded) — the matches aggregate's
-     * membership surface (plan-v5 D-P01 rev).
+     * membership surface.
      */
     List<TeamDirectoryInfo> myTeamsDirectory();
 
@@ -63,7 +69,7 @@ public interface TeamApi {
      * code.
      */
     PlayerProfileInfo applyMyProfile(String fullName, String phone, LocalDate birthDate,
-            String nationality);
+            String nationality, List<PreferredPosition> preferredPositions);
 
     /** The claim page's preview: the pending profile + its team identity. */
     ClaimPreviewInfo claimPreview(String rawToken);
@@ -73,7 +79,8 @@ public interface TeamApi {
 
     /** Admin-only: registers a PENDING member (no e-mail; phone required). */
     PlayerProfileInfo registerMember(UUID teamId, String fullName, String phone,
-            LocalDate birthDate, String nationality);
+            LocalDate birthDate, String nationality,
+            List<PreferredPosition> preferredPositions);
 
     /**
      * Admin-only: mints a FRESH claim link for a PENDING member — replacing

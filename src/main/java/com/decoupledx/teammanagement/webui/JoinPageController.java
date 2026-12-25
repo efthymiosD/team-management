@@ -13,11 +13,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
- * The join flow per approved mockup §12: joining happens ONLY through a
- * one-time invite link — the hero shows the team identity (joinPreview,
- * un-gated) and the POST consumes the token atomically. The legacy open
- * link and any used/revoked/unknown token render the invalid-link page
- * (§12.3) — no oracle between revoked and unknown.
+ * The join flow: joining happens ONLY through a one-time invite link —
+ * the hero shows the team identity (joinPreview, un-gated) and the POST
+ * consumes the token atomically. The legacy open link and any
+ * used/revoked/unknown token render the invalid-link page — no signal
+ * distinguishes revoked from unknown.
  */
 @Controller
 @RequiredArgsConstructor

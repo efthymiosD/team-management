@@ -1,0 +1,33 @@
+<details xmlns:th="http://www.thymeleaf.org" class="match-roster" th:fragment="roster(row)">
+  <summary th:text="${row.rosterSummary}">Who’s in (7)</summary>
+  <ul class="match-roster-names" role="list">
+    <li th:each="player : ${row.participants}" th:with="positionsId=|positions-${row.id}-${player.profileId}|">
+      <a class="match-player" data-player-link th:if="${player.profileAvailable}"
+         th:aria-describedby="${#strings.isEmpty(player.positions)} ? null : ${positionsId}"
+         th:href="@{/teams/{teamId}/members/{profileId}(teamId=${row.teamId},profileId=${player.profileId})}">
+        <span th:replace="~{::avatar(${player})}"></span>
+        <span th:text="${player.fullName}">Player</span>
+      </a>
+      <span class="match-player" th:unless="${player.profileAvailable}">
+        <span th:replace="~{::avatar(${player})}"></span>
+        <span th:text="${player.fullName}">Player</span>
+      </span>
+      <div class="match-player-preview" data-player-preview hidden th:if="${player.profileAvailable}">
+        <span th:replace="~{::avatar(${player})}"></span>
+        <div>
+          <strong th:text="${player.fullName}">Player</strong>
+          <p th:if="${!#strings.isEmpty(player.positions)}" th:id="${positionsId}">
+            <span class="muted" th:text="#{member.position}">Preferred position:</span>
+            <span th:text="${player.positions}">Midfielder</span>
+          </p>
+        </div>
+      </div>
+    </li>
+  </ul>
+</details>
+<span xmlns:th="http://www.thymeleaf.org" class="match-player-avatar" th:fragment="avatar(player)" aria-hidden="true">
+  <img th:if="${player.photoPath != null}" th:src="${player.photoPath}" loading="lazy" alt="">
+  <svg th:unless="${player.photoPath != null}" viewBox="0 0 24 24" fill="currentColor">
+    <circle cx="12" cy="8.2" r="4.2"/><path d="M12 13.6c-4.6 0-8 2.6-8 6v.9h16v-.9c0-3.4-3.4-6-8-6z"/>
+  </svg>
+</span>

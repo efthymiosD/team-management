@@ -2,6 +2,7 @@ package com.decoupledx.teammanagement.match.adapter.api;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -15,10 +16,10 @@ public interface MatchApi {
     /**
      * Announces a match for a team (team admins only): voting opens
      * immediately and closes at kick-off minus the creator's duration
-     * preset (REQ-20, server-resolved; the KICKOFF default).
+     * preset (server-resolved; the KICKOFF default).
      */
     MatchInfo create(UUID teamId, Instant startsAt, String closesPreset, String label,
-            int requiredTeamSize);
+            int requiredTeamSize, Integer durationMinutes);
 
     /** The team's matches (members only), closest kick-off first. */
     List<MatchInfo> list(UUID teamId);
@@ -34,18 +35,18 @@ public interface MatchApi {
 
     /**
      * Retracts the acting member's ballot (204) while the window is open;
-     * de-confirms a confirmed match (D7).
+     * de-confirms a confirmed match.
      */
     void optOut(UUID teamId, UUID matchId);
 
     /**
-     * Manual confirm (admin, rule 8): 200 + the post-state view; idempotent
-     * (DRV-4); 409 MATCH_KICKED_OFF after kick-off.
+     * Manual confirm (admin): 200 + the post-state view; idempotent
+     *; 409 MATCH_KICKED_OFF after kick-off.
      */
     MatchInfo confirm(UUID teamId, UUID matchId);
 
     /**
-     * Admin size change (D11): 200 + the post-change view; 409
+     * Admin size change: 200 + the post-change view; 409
      * MATCH_TEAM_SIZE_BELOW_OPTINS below the opt-in count; 409
      * MATCH_KICKED_OFF after kick-off.
      */
@@ -54,8 +55,11 @@ public interface MatchApi {
     /** The configured kick-off slots + venue zone (the webui form enforces them). */
     KickOffSlotInfo kickOffSlots();
 
+    /** The configured duration presets, ascending (the webui form's options). */
+    List<Integer> durationPresets();
+
     /**
-     * The aggregate across the viewer's CURRENT teams (plan-v5 REQ-19): the
+     * The aggregate across the viewer's CURRENT teams: the
      * optional teamIds filter is intersected with the membership (unknown or
      * foreign ids ignored) — attribution, admin flags, myBallot, the
      * needs-vote count and the hero, kick-off ascending.
@@ -63,9 +67,47 @@ public interface MatchApi {
     MyMatchesInfo listMyMatches(List<UUID> teamIds);
 
     /**
-     * The remaining kick-off slots for a date (REQ-22, member-gated): a bare
+     * The remaining kick-off slots for a date (member-gated): a bare
      * array of venue-zone HH:mm strings — today only the remaining ones,
      * past dates empty; an absent/unparseable date → 400 VALIDATION_FAILED.
      */
     List<String> remainingKickOffSlots(UUID teamId, String date);
+
+    /**
+     * Records the final score of a kicked-off match (team admins only):
+     * both sides are picked from the frozen roster snapshot; the team's
+     * open season is resolved synchronously and stamps the result; a second
+     * recording for the same match is an honest 409.
+     */
+    ResultInfo recordResult(UUID teamId, UUID matchId, int scoreA, int scoreB,
+            List<UUID> sideA, List<UUID> sideB);
+
+    /**
+     * The version-guarded score edit (team admins only): 200 + the
+     * post-edit view, or 409 RESULT_EDIT_CONFLICT when the version raced.
+     */
+    ResultInfo editResult(UUID teamId, UUID matchId, int scoreA, int scoreB, long version);
+
+    /** Admin-only deletion (204); the ResultDeleted event drives the reactions. */
+    void deleteResult(UUID teamId, UUID matchId);
+
+    /** One match's recorded result (members only); unknown → RESULT_NOT_FOUND. */
+    ResultInfo result(UUID teamId, UUID matchId);
+
+    /**
+     * The recompute read for the standings/career reactions (and the
+     * synchronous legacy import): the team's recorded results with their
+     * snapshotted sides, in recorded order — ONE batched query.
+     */
+    List<ResultInfo> resultsForTeam(UUID teamId);
+
+    /// Recorded outcomes for one player, grouped by season, for member-facing stats.
+    List<PlayerSeasonResultsInfo> playerSeasonResults(UUID teamId, UUID profileId);
+
+    /**
+     * The card-display read: the recorded results for the given matches,
+     * keyed by match id (ONE batched query — the matches pages show the
+     * outcome without N+1).
+     */
+    Map<UUID, ResultInfo> resultsForMatches(List<UUID> matchIds);
 }

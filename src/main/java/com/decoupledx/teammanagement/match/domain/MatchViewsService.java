@@ -25,7 +25,7 @@ class MatchViewsService {
 
     /**
      * The team's matches (closest kick-off first): the live opt-in state
-     * pre-kick-off, the frozen snapshot list post-kick-off (D10) — snapshots
+     * pre-kick-off, the frozen snapshot list post-kick-off — snapshots
      * were batch-loaded for the kicked-off matches only.
      */
     List<MatchInfo> list(List<MatchDataValue> teamMatches, Map<UUID, Integer> ballotCounts,
@@ -49,15 +49,20 @@ class MatchViewsService {
         boolean kickedOff = !now.isBefore(match.startsAt());
         List<MatchParticipantInfo> participants = null;
         if (kickedOff && snapshot != null) {
-            participants = snapshot.stream()
-                    .map(participant -> new MatchParticipantInfo(participant.profileId(),
-                            participant.fullName(), participant.votedAt()))
-                    .toList();
+            participants = participants(snapshot);
         }
         return new MatchInfo(match.id(), match.label(), match.startsAt(), match.votingClosesAt(),
                 match.confirmedAt() == null && now.isBefore(match.votingClosesAt()),
-                myBallot, participantCount, match.requiredTeamSize(), match.confirmedAt() != null,
-                match.confirmationSource(), MatchTeamSize.of(match.requiredTeamSize()).sideStructure(),
-                participants);
+                myBallot, participantCount, match.requiredTeamSize(), match.durationMinutes(),
+                match.startsAt().plus(match.durationMinutes(),
+                        java.time.temporal.ChronoUnit.MINUTES),
+                match.confirmedAt() != null, match.confirmationSource(),
+                MatchTeamSize.of(match.requiredTeamSize()).sideStructure(), participants);
+    }
+
+    List<MatchParticipantInfo> participants(List<MatchParticipantDataValue> rows) {
+        return rows.stream()
+                .map(row -> new MatchParticipantInfo(row.profileId(), row.fullName(), row.votedAt()))
+                .toList();
     }
 }

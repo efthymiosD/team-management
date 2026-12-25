@@ -1,0 +1,12 @@
+<span xmlns:th="http://www.thymeleaf.org" th:fragment="range(schedule)" data-match-schedule>
+  <time data-match-start th:datetime="${schedule.start.iso}" th:text="${schedule.start.display}">Sat, Sep 5, 2026, 19:00</time>
+  <small data-match-start-offset th:hidden="${schedule.startOffset == schedule.endOffset}"
+         th:text="|(${schedule.startOffset})|">(UTC+2)</small>
+  –
+  <time data-match-end th:datetime="${schedule.end.iso}" th:text="${schedule.end.display}">20:30</time>
+  <small data-match-end-offset th:text="| (#{match.schedule.venueTime}, ${schedule.endOffset})|">(venue time, UTC+2)</small>
+</span>
+<span xmlns:th="http://www.thymeleaf.org" th:fragment="deadline(time, offset)" data-match-deadline>
+  <time th:datetime="${time.iso}" th:text="${time.display}">Sat, Sep 5, 2026, 19:00</time>
+  <small th:text="| (#{match.schedule.venueTime}, ${offset})|">(venue time, UTC+2)</small>
+</span>

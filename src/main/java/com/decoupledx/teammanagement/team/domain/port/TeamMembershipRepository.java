@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.team.domain.port;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -17,6 +18,9 @@ public interface TeamMembershipRepository {
     List<TeamMembershipDataValue> findByTeam(UUID teamId);
 
     List<TeamMembershipDataValue> findByProfile(UUID profileId);
+
+    List<TeamMembershipDataValue> findByTeamsAndProfiles(Collection<UUID> teamIds,
+            Collection<UUID> profileIds);
 
     /** Locks the team's ADMIN rows (SELECT FOR UPDATE) for the admin count check. */
     List<TeamMembershipDataValue> lockAdmins(UUID teamId);

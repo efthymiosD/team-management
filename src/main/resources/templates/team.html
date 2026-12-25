@@ -22,9 +22,9 @@
       </div>
     </div>
 
-    <!-- ONE form for the header's staged changes (owner feedback: editing
-         the name AND picking a logo then saving one lost the other): every
-         submit persists the full visible state — rename + the OPTIONAL logo
+    <!-- ONE form for the header's staged changes (editing the name AND
+         picking a logo then saving one lost the other): every submit
+         persists the full visible state — rename + the OPTIONAL logo
          part, validated all-or-nothing. -->
     <form th:if="${team.viewerIsAdmin}" th:action="@{/teams/{teamId}/details(teamId=${team.teamId})}"
           method="post" enctype="multipart/form-data" class="rename-form">
@@ -41,7 +41,7 @@
     <div class="section-head">
       <h2 th:text="#{team.players}">Players</h2>
       <span class="count-pill" th:text="${#lists.size(team.members)}">3</span>
-      <!-- §1 (approved): ONE ghost entry point to the dedicated matches page. -->
+      <!-- ONE ghost entry point to the dedicated matches page. -->
       <a class="btn btn-ghost" style="margin-left:auto"
          th:href="@{/teams/{teamId}/matches(teamId=${team.teamId})}"
          th:text="#{team.matches.button}">Matches</a>
@@ -119,7 +119,7 @@
     </p>
   </section>
 
-  <!-- §12.1 (approved): ONE-TIME invite links — mint shows the fresh link
+  <!-- ONE-TIME invite links — mint shows the fresh link
        exactly once (flash); afterwards the card lists the ACTIVE invites
        (hash-only storage: no raw link re-display) each with Revoke. -->
   <section class="card" th:if="${team.viewerIsAdmin}">
@@ -158,7 +158,7 @@
     </form>
   </section>
 
-  <!-- §13.3 (approved): the FULL minted claim-link card after regenerating
+  <!-- The FULL minted claim-link card after regenerating
        from the member-profile view (tile minting renders the in-tile variant). -->
   <section class="card" th:if="${claimLink != null and claimLinkSource == 'member'}">
     <h2 th:text="#{member.added.heading}">Claim link ready</h2>
@@ -175,7 +175,7 @@
     <p class="hint" th:text="#{member.claimLink.once}">Shown this once — the link is never displayed again after you leave this page.</p>
   </section>
 
-  <!-- §12.1 (approved): ONE form for adding a pending member (no e-mail);
+  <!-- ONE form for adding a pending member (no e-mail);
        after a successful save the form is REPLACED by the claim-link card
        (input-preservation rule — never two competing forms). -->
   <section class="card" th:if="${team.viewerIsAdmin}">
@@ -207,9 +207,26 @@
           <input class="input" type="date" id="memberBirthDate" name="birthDate"
                  min="1900-01-01" max="2100-01-01" th:value="${memberDraft?.birthDate}">
         </div>
+        <div class="field">
+          <label for="memberPreferredPosition" th:text="#{profile.position}">Preferred position</label>
+          <select class="input" id="memberPreferredPosition" name="preferredPosition" multiple size="4">
+            <option th:each="role : ${positionRoles}" th:value="${role.name()}"
+                    th:text="${positionLabels[role.name()]}"
+                    th:selected="${memberDraft?.preferredPositions != null and memberDraft.preferredPositions.contains(role.name())}">
+              Goalkeeper
+            </option>
+          </select>
+          <p class="hint" th:text="#{member.add.positionHint}">Optional — the player can add these at their first login.</p>
+        </div>
         <div style="grid-column:1 / -1;">
           <button type="submit" class="btn btn-primary" th:text="#{member.add.button}">Add member</button>
         </div>
+      </form>
+      <form th:if="${team.viewerIsAdmin}" th:action="@{/teams/{teamId}/seasons/end(teamId=${team.teamId})}"
+            method="post" class="inline-form" style="grid-column:1 / -1;margin-top:.4rem">
+        <button type="submit" class="btn btn-ghost" th:text="#{season.end.button}">End season</button>
+        <span class="muted" th:if="${openSeasonSequence != null}"
+              th:text="#{season.end.hint(${openSeasonSequence})}">Closes Season 1 and opens Season 2.</span>
       </form>
       <datalist id="countryList">
         <option th:each="country : ${countries.all()}" th:value="${country.code}"

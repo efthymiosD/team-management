@@ -7,7 +7,7 @@ import org.springframework.dao.DuplicateKeyException
 /**
  * Proves the migration convention (Flyway + flyway-database-postgresql) against
  * a real PostgreSQL instance and the schema's declared invariants — including
- * the Phase 3 match tables (BV-000).
+ * the match tables.
  */
 class PostgresMigrationSpec extends PostgresIntegrationSpec {
 
@@ -36,7 +36,151 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
         thrown(DuplicateKeyException)
     }
 
-    def "the phase-3 match tables exist"() {
+    // --- ranking schemas ----------------------------------------------------------------------
+
+    def "the ranking tables exist"() {
+        expect:
+        jdbc.queryForObject(
+                "SELECT count(*) FROM information_schema.tables WHERE table_name = ?",
+                Integer.class, table) == 1
+
+        where:
+        table << ["seasons", "player_power", "player_stats", "career_stats", "match_results",
+                  "result_sides", "assignment_proposals", "assignment_sides",
+                  "proposal_strengths", "assignment_history", "season_ranking_rows"]
+    }
+
+    def "matches carries the REQUIRED duration column"() {
+        expect:
+        jdbc.queryForObject(
+                "SELECT count(*) FROM information_schema.columns WHERE table_name = 'matches' "
+                        + "AND column_name = 'duration_minutes' AND is_nullable = 'NO'",
+                Integer.class) == 1
+    }
+
+    def "the preferred positions live in the ordered child table with the role CHECK"() {
+        given: "a profile"
+        def teamId = insertTeam()
+        def profileId = insertProfile()
+
+        when: "an ordered multi-selection is stored (primary first)"
+        jdbc.update("INSERT INTO player_preferred_positions (profile_id, position, sort_order) "
+                + "VALUES (?, 'DEFENDER', 1), (?, 'GK', 2)", profileId, profileId)
+        then:
+        jdbc.queryForList("SELECT position FROM player_preferred_positions "
+                + "WHERE profile_id = ? ORDER BY sort_order", String.class, profileId)
+                == ["DEFENDER", "GK"]
+
+        when: "an unknown role is rejected"
+        jdbc.update("INSERT INTO player_preferred_positions (profile_id, position, sort_order) "
+                + "VALUES (?, 'GOALIE', 1)", profileId)
+        then:
+        thrown(DataIntegrityViolationException)
+
+        when: "a duplicate role for the profile is rejected by the PK"
+        jdbc.update("INSERT INTO player_preferred_positions (profile_id, position, sort_order) "
+                + "VALUES (?, 'GK', 1)", profileId)
+        then:
+        thrown(DuplicateKeyException)
+    }
+
+    def "the position child table references its profile inside the playerprofile module"() {
+        expect: "exactly ONE FK — to player_profiles (intra-module)"
+        jdbc.queryForObject(
+                "SELECT count(*) FROM pg_constraint WHERE conrelid = 'player_preferred_positions'::regclass "
+                        + "AND contype = 'f' AND confrelid = 'player_profiles'::regclass",
+                Integer.class) == 1
+        and: "the profiles row carries NO position column anymore"
+        jdbc.queryForObject(
+                "SELECT count(*) FROM information_schema.columns WHERE table_name = 'player_profiles' "
+                        + "AND column_name = 'preferred_position'", Integer.class) == 0
+    }
+
+    def "one open season per team is enforced by the partial-unique index"() {
+        given:
+        def teamId = insertTeam()
+        jdbc.update("INSERT INTO seasons (id, team_id, sequence) VALUES (?, ?, 1)",
+                UUID.randomUUID(), teamId)
+
+        when: "a SECOND OPEN season for the same team"
+        jdbc.update("INSERT INTO seasons (id, team_id, sequence) VALUES (?, ?, 2)",
+                UUID.randomUUID(), teamId)
+        then:
+        thrown(DuplicateKeyException)
+
+        when: "a CLOSED season coexists with the open one (sequence differs)"
+        jdbc.update("INSERT INTO seasons (id, team_id, sequence, ended_at, ended_by) "
+                + "VALUES (?, ?, 2, now(), ?)",
+                UUID.randomUUID(), teamId, insertProfile())
+        then:
+        jdbc.queryForObject("SELECT count(*) FROM seasons WHERE team_id = ?",
+                Integer.class, teamId) == 2
+    }
+
+    def "match_results enforces exactly one identity per row"() {
+        given:
+        def teamId = insertTeam()
+        def seasonId = insertSeason(teamId)
+        def authorId = insertProfile()
+        def matchId = insertMatch()
+
+        when: "an app result (match identity, no dataset identity)"
+        jdbc.update("INSERT INTO match_results (id, match_id, team_id, score_a, score_b, "
+                + "season_id, created_by, updated_by, created_at, updated_at) "
+                + "VALUES (?, ?, ?, 3, 2, ?, ?, ?, now(), now())",
+                UUID.randomUUID(), matchId, teamId, seasonId, authorId, authorId)
+        then:
+        jdbc.queryForObject("SELECT count(*) FROM match_results", Integer.class) == 1
+
+        when: "a SECOND app result for the same match (partial-unique one-per-match)"
+        jdbc.update("INSERT INTO match_results (id, match_id, team_id, score_a, score_b, "
+                + "season_id, created_by, updated_by, created_at, updated_at) "
+                + "VALUES (?, ?, ?, 1, 1, ?, ?, ?, now(), now())",
+                UUID.randomUUID(), matchId, teamId, seasonId, authorId, authorId)
+        then:
+        thrown(DuplicateKeyException)
+
+        when: "an imported result carrying BOTH identities is rejected"
+        jdbc.update("INSERT INTO match_results (id, match_id, team_id, score_a, score_b, "
+                + "season_id, dataset_id, source_row, created_by, updated_by, created_at, updated_at) "
+                + "VALUES (?, ?, ?, 1, 0, ?, 'legacy-2025', 4, ?, ?, now(), now())",
+                UUID.randomUUID(), matchId, teamId, seasonId, authorId, authorId)
+        then:
+        thrown(DataIntegrityViolationException)
+
+        when: "a dataset result (no match identity) is accepted"
+        jdbc.update("INSERT INTO match_results (id, team_id, score_a, score_b, season_id, "
+                + "dataset_id, source_row, created_by, updated_by, created_at, updated_at) "
+                + "VALUES (?, ?, 2, 2, ?, 'legacy-2025', 4, ?, ?, now(), now())",
+                UUID.randomUUID(), teamId, seasonId, authorId, authorId)
+        then:
+        jdbc.queryForObject("SELECT count(*) FROM match_results", Integer.class) == 2
+
+        when: "a duplicate dataset (id, row) is rejected"
+        jdbc.update("INSERT INTO match_results (id, team_id, score_a, score_b, season_id, "
+                + "dataset_id, source_row, created_by, updated_by, created_at, updated_at) "
+                + "VALUES (?, ?, 0, 0, ?, 'legacy-2025', 4, ?, ?, now(), now())",
+                UUID.randomUUID(), teamId, seasonId, authorId, authorId)
+        then:
+        thrown(DuplicateKeyException)
+    }
+
+    def "negative scores are rejected by the score CHECK"() {
+        given:
+        def teamId = insertTeam()
+        def seasonId = insertSeason(teamId)
+        def authorId = insertProfile()
+
+        when:
+        jdbc.update("INSERT INTO match_results (id, team_id, score_a, score_b, season_id, "
+                + "dataset_id, source_row, created_by, updated_by, created_at, updated_at) "
+                + "VALUES (?, ?, -1, 0, ?, 'legacy-x', 1, ?, ?, now(), now())",
+                UUID.randomUUID(), teamId, seasonId, authorId, authorId)
+        then:
+        thrown(DataIntegrityViolationException)
+    }
+
+    def "the match tables exist"() {
         expect:
         jdbc.queryForObject(
                 "SELECT count(*) FROM information_schema.tables WHERE table_name = ?",
@@ -52,16 +196,16 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
         UUID authorId = insertProfile()
 
         when: "the required team size is outside the predefined options {10, 12, 15, 18}"
-        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, created_by, created_at) "
-                + "VALUES (?, ?, now(), now(), 11, ?, now())",
+        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, duration_minutes, created_by, created_at) "
+                + "VALUES (?, ?, now(), now(), 11, 90, ?, now())",
                 UUID.randomUUID(), teamId, authorId)
 
         then:
         thrown(DataIntegrityViolationException)
 
         when: "the confirmation source is outside QUORUM/MANUAL"
-        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, confirmed_at, confirmation_source, created_by, created_at) "
-                + "VALUES (?, ?, now(), now(), 10, now(), 'AUTO', ?, now())",
+        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, duration_minutes, confirmed_at, confirmation_source, created_by, created_at) "
+                + "VALUES (?, ?, now(), now(), 10, 90, now(), 'AUTO', ?, now())",
                 UUID.randomUUID(), teamId, authorId)
 
         then:
@@ -84,7 +228,7 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
     }
 
     def "match_participant_snapshots carries exactly one FK — to matches, never to player_profiles"() {
-        expect: "the snapshot is denormalized: no FK to player_profiles (D-P03)"
+        expect: "the snapshot is denormalized: no FK to player_profiles"
         jdbc.queryForObject(
                 "SELECT count(*) FROM pg_constraint WHERE conrelid = 'match_participant_snapshots'::regclass "
                         + "AND contype = 'f' AND confrelid = 'matches'::regclass",
@@ -94,7 +238,7 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
     private UUID insertTeam() {
         UUID id = UUID.randomUUID()
         jdbc.update("INSERT INTO teams (id, name, created_at, updated_at) VALUES (?, ?, now(), now())",
-                id, "Migration Team")
+                id, "Migration Team " + id)
         id
     }
 
@@ -107,9 +251,15 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
 
     private UUID insertMatch() {
         UUID id = UUID.randomUUID()
-        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, created_by, created_at) "
-                + "VALUES (?, ?, now(), now(), 10, ?, now())",
+        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, duration_minutes, created_by, created_at) "
+                + "VALUES (?, ?, now(), now(), 10, 90, ?, now())",
                 id, insertTeam(), insertProfile())
+        id
+    }
+
+    private UUID insertSeason(UUID teamId) {
+        UUID id = UUID.randomUUID()
+        jdbc.update("INSERT INTO seasons (id, team_id, sequence) VALUES (?, ?, 1)", id, teamId)
         id
     }
 }

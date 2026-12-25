@@ -38,7 +38,7 @@ Integration tests upload into a per-JVM temp dir
 **UI/UX gate (user-directed rule, added 2026-11-14):** for any UI change,
 the ui-designer agent first produces a report/artifact with mockups and the
 owner ACCEPTS it before implementation starts. No template/CSS/flow work
-before that acceptance.
+before that acceptance. Deliver all UI mockups as browser-viewable HTML.
 
 ## Pre-review checklist (end of every change batch)
 

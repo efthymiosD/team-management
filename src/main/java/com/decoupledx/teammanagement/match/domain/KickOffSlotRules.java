@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The venue's kick-off slot rules (plan-v4 delta D16/D17): the whole/half-hour
+ * The venue's kick-off slot rules: the whole/half-hour
  * grid and the one daily opening window are evaluated in VENUE-ZONE
  * wall-clock time — the epoch arithmetic of whole-hour zones is NOT
  * authoritative (a :45-offset zone shifts valid wall-clock picks). Opens is
@@ -26,7 +26,7 @@ public record KickOffSlotRules(ZoneId zone, LocalTime opens, LocalTime closes) {
         Objects.requireNonNull(closes, "closing time must not be null");
     }
 
-    /** D18 grid: venue-zone wall-clock minutes 00 or 30. */
+    /** Grid: venue-zone wall-clock minutes 00 or 30. */
     public boolean onGrid(LocalTime time) {
         return time.getMinute() % 30 == 0;
     }
@@ -54,7 +54,7 @@ public record KickOffSlotRules(ZoneId zone, LocalTime opens, LocalTime closes) {
     }
 
     /**
-     * D17 (authoritative for REST and webui alike): the venue-zone wall clock
+     * The venue-zone wall clock (authoritative for REST and webui alike)
      * decides grid + window. Zone rules resolve the offset per date — no
      * manual offset math (DST correctness pinned by the unit spec).
      */
@@ -70,7 +70,7 @@ public record KickOffSlotRules(ZoneId zone, LocalTime opens, LocalTime closes) {
     }
 
     /**
-     * REQ-22: the remaining slots for a date in the venue zone, computed from
+     * The remaining slots for a date in the venue zone, computed from
      * the SERVER clock — the ONE implementation the slots endpoint and the
      * form's initial render share. Future dates get the full grid∩window
      * list, today only the slots whose venue-zone instant is strictly after

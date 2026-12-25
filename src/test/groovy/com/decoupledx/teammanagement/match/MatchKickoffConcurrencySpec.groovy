@@ -16,7 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 /**
- * Black-box concurrency over real PostgreSQL (D10/BV-012): N parallel
+ * Black-box concurrency over real PostgreSQL: N parallel
  * post-kick-off readers race the finalization — the guarded locked_at UPDATE
  * decides; the winner writes the snapshot rows, the losers (blocked on the
  * row lock) read the winner's committed snapshot. Exactly one transition, no
@@ -39,7 +39,7 @@ class MatchKickoffConcurrencySpec extends PostgresIntegrationSpec {
                 "team_invites", "team_memberships", "player_profiles", "teams")
     }
 
-    def "parallel post-kickoff reads: one lock, one snapshot, identical views (BV-012)"() {
+    def "parallel post-kickoff reads: one lock, one snapshot, identical views"() {
         given: "a kicked-off match with three ballots, never read before"
         def body = mvc.perform(post("/api/teams")
                 .with(JwtSupport.account("admin-1"))
@@ -51,7 +51,7 @@ class MatchKickoffConcurrencySpec extends PostgresIntegrationSpec {
         def matchId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
                 .with(JwtSupport.account("admin-1"))
                 .contentType("application/json")
-                .content('{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10}'))
+                .content('{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString).get("id").textValue()
         jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
@@ -62,7 +62,7 @@ class MatchKickoffConcurrencySpec extends PostgresIntegrationSpec {
             def profileId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/members")
                     .with(JwtSupport.account("admin-1"))
                     .contentType("application/json")
-                    .content('{"fullName":"Player ' + i + '","phone":"+48 600 000 000"}'))
+                    .content('{"fullName":"Player ' + i + '","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                     .andExpect(status().isCreated())
                     .andReturn().response.contentAsString).get("profileId").textValue()
             jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) "
@@ -90,7 +90,7 @@ class MatchKickoffConcurrencySpec extends PostgresIntegrationSpec {
         jdbc.queryForObject(
                 "SELECT count(*) FROM match_participant_snapshots WHERE match_id = ?",
                 Integer.class, UUID.fromString(matchId)) == 3
-        and: "a late ballot attempt is honestly kicked off (DRV-6)"
+        and: "a late ballot attempt is honestly kicked off"
         mvc.perform(post("/api/teams/" + teamId + "/matches/" + matchId + "/ballot")
                 .with(JwtSupport.account("admin-1")))
                 .andExpect(status().isConflict())

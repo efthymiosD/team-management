@@ -12,7 +12,7 @@ import lombok.NoArgsConstructor;
 
 /**
  * An announced game with a participation vote. The voting window opens at
- * creation (D12 — no branch) and closes at {@code voting_closes_at}: the
+ * creation (no branch) and closes at {@code voting_closes_at}: the
  * admin's override (≤ start, kept as audit) or the match start itself. The
  * confirmation and kick-off lock columns exist on the row from the start
  * (NULL) — their lifecycle is the state machine's, not creation's.
@@ -30,6 +30,7 @@ class Match {
     private Instant votingClosesAt;
     private MatchClosePreset closesPreset;
     private MatchTeamSize requiredTeamSize;
+    private Integer durationMinutes;
     private Instant confirmedAt;
     private MatchConfirmationSource confirmationSource;
     private UUID createdBy;
@@ -37,9 +38,9 @@ class Match {
     private Instant lockedAt;
 
     private Match(UUID id, UUID teamId, String label, Instant startsAt, Instant votingClosesAt,
-            MatchClosePreset closesPreset, MatchTeamSize requiredTeamSize, Instant confirmedAt,
-            MatchConfirmationSource confirmationSource, UUID createdBy, Instant createdAt,
-            Instant lockedAt) {
+            MatchClosePreset closesPreset, MatchTeamSize requiredTeamSize, Integer durationMinutes,
+            Instant confirmedAt, MatchConfirmationSource confirmationSource, UUID createdBy,
+            Instant createdAt, Instant lockedAt) {
         this.id = id;
         this.teamId = teamId;
         this.label = label;
@@ -47,6 +48,7 @@ class Match {
         this.votingClosesAt = votingClosesAt;
         this.closesPreset = closesPreset;
         this.requiredTeamSize = requiredTeamSize;
+        this.durationMinutes = durationMinutes;
         this.confirmedAt = confirmedAt;
         this.confirmationSource = confirmationSource;
         this.createdBy = createdBy;
@@ -55,36 +57,39 @@ class Match {
     }
 
     static Match create(UUID teamId, Instant startsAt, MatchClosePreset closesPreset, String label,
-            int requiredTeamSize, UUID createdBy, Instant now) {
+            int requiredTeamSize, Integer durationMinutes, UUID createdBy, Instant now) {
         Objects.requireNonNull(teamId, "team id must not be null");
         Objects.requireNonNull(startsAt, "match start must not be null");
         Objects.requireNonNull(createdBy, "creating profile must not be null");
-        // REQ-21: strict future — startsAt ≤ now rejects (an exactly-now
+        Objects.requireNonNull(durationMinutes, "match duration must not be null");
+        // Strict future — startsAt ≤ now rejects (an exactly-now
         // kick-off is de facto unselectable).
         if (!startsAt.isAfter(now)) {
             throw new BusinessException(ErrorCode.MATCH_KICKOFF_IN_PAST);
         }
         return new Match(UUID.randomUUID(), teamId, normalizeLabel(label), startsAt,
                 closesPreset.resolveClose(startsAt), closesPreset,
-                MatchTeamSize.of(requiredTeamSize), null, null, createdBy, now, null);
+                MatchTeamSize.of(requiredTeamSize), durationMinutes, null, null, createdBy, now,
+                null);
     }
 
     static Match from(MatchDataValue data) {
         return new Match(data.id(), data.teamId(), data.label(), data.startsAt(),
                 data.votingClosesAt(), MatchClosePreset.valueOf(data.closesPreset()),
-                MatchTeamSize.of(data.requiredTeamSize()), data.confirmedAt(),
+                MatchTeamSize.of(data.requiredTeamSize()), data.durationMinutes(),
+                data.confirmedAt(),
                 data.confirmationSource() == null ? null
                         : MatchConfirmationSource.valueOf(data.confirmationSource()),
                 data.createdBy(), data.createdAt(), data.lockedAt());
     }
 
-    /** Stamps the confirmation (D8 quorum or rule 8 manual) — never re-stamps. */
+    /** Stamps the confirmation (quorum or manual) — never re-stamps. */
     void confirm(MatchConfirmationSource source, Instant confirmedAt) {
         this.confirmedAt = confirmedAt;
         this.confirmationSource = source;
     }
 
-    /** D7: the confirmation columns reset together, never partially. */
+    /** The confirmation columns reset together, never partially. */
     void deConfirm() {
         this.confirmedAt = null;
         this.confirmationSource = null;
@@ -103,6 +108,7 @@ class Match {
                 .votingClosesAt(votingClosesAt)
                 .closesPreset(closesPreset.name())
                 .requiredTeamSize(requiredTeamSize.players())
+                .durationMinutes(durationMinutes)
                 .confirmedAt(confirmedAt)
                 .confirmationSource(confirmationSource != null ? confirmationSource.name() : null)
                 .createdBy(createdBy)

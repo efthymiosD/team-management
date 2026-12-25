@@ -8,9 +8,12 @@ import com.decoupledx.teammanagement.match.adapter.api.MatchInfo;
 import com.decoupledx.teammanagement.match.adapter.api.MatchParticipantInfo;
 import com.decoupledx.teammanagement.match.adapter.api.MatchWithTeamInfo;
 import com.decoupledx.teammanagement.match.adapter.api.MyMatchesInfo;
+import com.decoupledx.teammanagement.match.adapter.api.ResultInfo;
+import com.decoupledx.teammanagement.match.adapter.api.ResultParticipantInfo;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamDirectoryInfo;
+import com.decoupledx.teammanagement.team.adapter.api.TeamMemberPreviewInfo;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Instant;
@@ -40,25 +43,11 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.servlet.support.RequestContextUtils;
 
-/**
- * The matches pages (plan-v5, approved design Alternative C): GET /matches is
- * the MAIN aggregate across the viewer's current teams (hero = earliest
- * non-started kick-off, compact rows, filter chips, "Show roster"
- * disclosures); /teams/{teamId}/matches renders the SAME template with the
- * filter locked to that team. The creation form ENFORCES valid entry (day
- * select over the configured horizon + slot select — today = remaining slots
- * — + duration-preset radiogroup; no closesAt input); the server resolves
- * the instant and the domain re-validates authoritatively (grid + window +
- * strict future). All rendered times display in the venue zone inside a
- * canonical-UTC <time datetime>. Consumes the match + team module APIs;
- * business errors surface as translated flashes (WebMessages).
- */
 @Controller
 @RequiredArgsConstructor
 class MatchPageController {
 
     private static final Set<Integer> SIZE_OPTIONS = Set.of(10, 12, 15, 18);
-    private static final int MAX_SHOWN_PARTICIPANTS = 4;
     private static final int MAX_LABEL_LENGTH = 60;
 
     private final MatchApi matchApi;
@@ -134,42 +123,43 @@ class MatchPageController {
 
     private void populateMatches(Model model, MyMatchesInfo info, KickOffSlotInfo slots,
             HttpServletRequest request) {
-        // The size-change failure flashes ride this redirect-back GET: the
-        // rejected draft marks its radio and the disclosure re-opens. The
-        // INPUT flash map (pre-handler) is the source here — the model
-        // merge happens only later, at render time.
         var flashes = RequestContextUtils.getInputFlashMap(request);
         String sizeChangeFor = flashes != null ? (String) flashes.get("sizeChangeFor") : null;
-        Integer sizeChangeDraft = flashes != null ? (Integer) flashes.get("sizeChangeDraft") : null;
         ZoneId venueZone = venueZone(slots);
         Instant now = clock.instant();
-        MatchCardView hero = info.nextMatch() == null ? null
-                : card(info.nextMatch(), venueZone, sizeChangeFor, sizeChangeDraft);
+        UUID actedOn = flashes != null ? (UUID) flashes.get("expandedMatchId") : null;
+        Map<UUID, ResultInfo> resultsByMatch = matchApi
+                .resultsForMatches(info.matches().stream().filter(MatchWithTeamInfo::kickedOff)
+                        .map(row -> row.match().id()).toList());
+        var previews = memberPreviews(info.matches());
         List<MatchCardView> upcoming = new ArrayList<>();
         List<MatchCardView> past = new ArrayList<>();
         for (MatchWithTeamInfo row : info.matches()) {
-            if (hero != null && row.match().id().equals(hero.id())) {
-                continue;
-            }
-            (now.isBefore(row.match().startsAt()) ? upcoming : past)
-                    .add(card(row, venueZone, sizeChangeFor, sizeChangeDraft));
+            (row.kickedOff() ? past : upcoming)
+                    .add(card(row, venueZone, now, resultsByMatch.get(row.match().id()),
+                            previews.getOrDefault(row.teamId(), Map.of())));
         }
-        model.addAttribute("hero", hero);
+        model.addAttribute("expandedMatchId", upcoming.stream()
+                .filter(row -> row.id().equals(actedOn) || row.id().toString().equals(sizeChangeFor))
+                .map(MatchCardView::id).findFirst().orElse(upcoming.isEmpty() ? null : upcoming.getFirst().id()));
         model.addAttribute("upcomingRows", upcoming);
         model.addAttribute("pastRows", past);
         model.addAttribute("needsMyVoteCount", info.needsMyVoteCount());
-        model.addAttribute("upcomingCount", info.matches().stream()
-                .filter(row -> isFuture(row, clock.instant())).count());
+        model.addAttribute("upcomingCount", upcoming.size());
         populateForm(model, slots, venueZone, request);
     }
 
-    private static boolean isFuture(MatchWithTeamInfo row, Instant now) {
-        return now.isBefore(row.match().startsAt());
+    private Map<UUID, Map<UUID, TeamMemberPreviewInfo>> memberPreviews(List<MatchWithTeamInfo> rows) {
+        Set<UUID> profiles = rows.stream().flatMap(row -> roster(row).stream())
+                .map(MatchParticipantInfo::profileId).collect(Collectors.toSet());
+        return teamApi.memberPreviews(rows.stream().map(MatchWithTeamInfo::teamId).distinct().toList(), profiles)
+                .stream().collect(Collectors.groupingBy(TeamMemberPreviewInfo::teamId,
+                        Collectors.toMap(TeamMemberPreviewInfo::profileId, preview -> preview)));
     }
 
     /** The enforced-entry form facts: the day horizon, and the slot list for
      *  the draft's day (or today — the same remainingSlots computation the
-     *  REQ-22 endpoint serves). */
+     *  REST endpoint serves). */
     private void populateForm(Model model, KickOffSlotInfo slots, ZoneId venueZone,
             HttpServletRequest request) {
         var flashes = RequestContextUtils.getInputFlashMap(request);
@@ -185,6 +175,10 @@ class MatchPageController {
         model.addAttribute("kickOffHint", messages.get("match.form.kickOffHint",
                 slots.times().get(0).toString(),
                 slots.times().get(slots.times().size() - 1).toString()));
+        List<Integer> presets = matchApi.durationPresets();
+        model.addAttribute("durationPresets", presets);
+        model.addAttribute("durationLabels", presets.stream()
+                .collect(Collectors.toMap(minutes -> minutes, this::durationLabel)));
     }
 
     /** The slot endpoint's gate needs any of the viewer's teams (the slots
@@ -209,7 +203,7 @@ class MatchPageController {
     }
 
     /**
-     * The remaining slots for a date (REQ-22's shared computation) — resolved
+     * The remaining slots for a date (the shared computation) — resolved
      * through ANY of the viewer's teams (the slots are venue-global; the
      * endpoint's gate just needs a team the caller belongs to). A member-less
      * caller never reaches the form.
@@ -230,7 +224,7 @@ class MatchPageController {
     // --- creation -----------------------------------------------------------
 
     /**
-     * ONE creation form persisting the full visible state (owner rule):
+     * ONE creation form persisting the full visible state:
      * EVERYTHING is validated before any call — a failed submit re-renders
      * the TYPED draft with per-field hints, never stored state. The server
      * resolves the kick-off instant from the enforced day+slot entry and the
@@ -242,6 +236,7 @@ class MatchPageController {
             @RequestParam(required = false) String closesPreset,
             @RequestParam(required = false) String label,
             @RequestParam(required = false) Integer requiredTeamSize,
+            @RequestParam(required = false) Integer durationMinutes,
             @RequestParam(required = false) UUID teamId,
             @RequestParam(required = false) List<UUID> team,
             RedirectAttributes redirect) {
@@ -255,15 +250,16 @@ class MatchPageController {
         if (!fieldErrors.isEmpty()) {
             redirect.addFlashAttribute("error", messages.get("match.create.failed"));
             redirect.addFlashAttribute("matchDraft", new MatchDraft(startDate, startTime,
-                    closesPreset, label, requiredTeamSize, teamId, fieldErrors));
+                    closesPreset, label, requiredTeamSize, durationMinutes, teamId, fieldErrors));
             return redirectBack(team);
         }
         try {
-            matchApi.create(teamId, start, closesPreset, trimmed(label), requiredTeamSize);
+            matchApi.create(teamId, start, closesPreset, trimmed(label), requiredTeamSize,
+                    durationMinutes);
             redirect.addFlashAttribute("message", messages.get("match.created"));
         } catch (BusinessException exception) {
             flashCreationRejection(redirect, exception, new MatchDraft(startDate, startTime,
-                    closesPreset, label, requiredTeamSize, teamId,
+                    closesPreset, label, requiredTeamSize, durationMinutes, teamId,
                     rejectionHints(exception)));
         }
         return redirectBack(team);
@@ -276,6 +272,7 @@ class MatchPageController {
             @RequestParam(required = false) String closesPreset,
             @RequestParam(required = false) String label,
             @RequestParam(required = false) Integer requiredTeamSize,
+            @RequestParam(required = false) Integer durationMinutes,
             RedirectAttributes redirect) {
         Map<String, String> fieldErrors = new LinkedHashMap<>();
         Instant start = resolveStart(matchApi.kickOffSlots(), teamId, startDate, startTime,
@@ -284,15 +281,16 @@ class MatchPageController {
         if (!fieldErrors.isEmpty()) {
             redirect.addFlashAttribute("error", messages.get("match.create.failed"));
             redirect.addFlashAttribute("matchDraft", new MatchDraft(startDate, startTime,
-                    closesPreset, label, requiredTeamSize, teamId, fieldErrors));
+                    closesPreset, label, requiredTeamSize, durationMinutes, teamId, fieldErrors));
             return "redirect:/teams/" + teamId + "/matches";
         }
         try {
-            matchApi.create(teamId, start, closesPreset, trimmed(label), requiredTeamSize);
+            matchApi.create(teamId, start, closesPreset, trimmed(label), requiredTeamSize,
+                    durationMinutes);
             redirect.addFlashAttribute("message", messages.get("match.created"));
         } catch (BusinessException exception) {
             flashCreationRejection(redirect, exception, new MatchDraft(startDate, startTime,
-                    closesPreset, label, requiredTeamSize, teamId,
+                    closesPreset, label, requiredTeamSize, durationMinutes, teamId,
                     rejectionHints(exception)));
         }
         return "redirect:/teams/" + teamId + "/matches";
@@ -334,7 +332,7 @@ class MatchPageController {
     }
 
     /**
-     * The remaining-slot list for the date via the REQ-22 computation — the
+     * The remaining-slot list for the date via the shared computation — the
      * gate needs a team the caller belongs to; a posted non-member team
      * skips the check here and is rejected honestly by the creation gate.
      */
@@ -368,7 +366,8 @@ class MatchPageController {
         // only webui-reachable kickoffInPast path behind the enforced entry).
         redirect.addFlashAttribute("matchDraft", new MatchDraft(draft.startDate(),
                 draft.startTime(), draft.closesPreset(), draft.label(),
-                draft.requiredTeamSize(), draft.teamId(), rejectionHints(exception)));
+                draft.requiredTeamSize(), draft.durationMinutes(), draft.teamId(),
+                rejectionHints(exception)));
     }
 
     private Map<String, String> rejectionHints(BusinessException exception) {
@@ -381,6 +380,11 @@ class MatchPageController {
         }
         if (exception.errorCode() == ErrorCode.MATCH_KICKOFF_IN_PAST) {
             return Map.of(MatchDraft.FIELD_START_DATE, messages.get("error.match.kickoffInPast"));
+        }
+        if (exception.errorCode() == ErrorCode.VALIDATION_FAILED
+                && exception.getMessage() != null
+                && exception.getMessage().startsWith("durationMinutes")) {
+            return Map.of(MatchDraft.FIELD_DURATION, exception.getMessage());
         }
         return Map.of();
     }
@@ -397,6 +401,7 @@ class MatchPageController {
         } catch (BusinessException exception) {
             redirect.addFlashAttribute("error", messages.errorMessage(exception));
         }
+        redirect.addFlashAttribute("expandedMatchId", matchId);
         return redirectBack(teamId, back, team);
     }
 
@@ -410,6 +415,7 @@ class MatchPageController {
         } catch (BusinessException exception) {
             redirect.addFlashAttribute("error", messages.errorMessage(exception));
         }
+        redirect.addFlashAttribute("expandedMatchId", matchId);
         return redirectBack(teamId, back, team);
     }
 
@@ -433,7 +439,7 @@ class MatchPageController {
                             changed.participantCount(), size));
         } catch (BusinessException exception) {
             // State untouched — the row re-renders with the disclosure open,
-            // the rejected radio marked and the honest inline error (design D-D1).
+            // the rejected radio marked and the honest inline error.
             redirect.addFlashAttribute("error", messages.errorMessage(exception));
             redirect.addFlashAttribute("sizeChangeFor", matchId.toString());
             redirect.addFlashAttribute("sizeChangeDraft", size);
@@ -473,13 +479,13 @@ class MatchPageController {
 
     // --- card assembly ------------------------------------------------------
 
-    private MatchCardView card(MatchWithTeamInfo row, ZoneId venueZone, String sizeChangeFor,
-            Integer sizeChangeDraft) {
+    private MatchCardView card(MatchWithTeamInfo row, ZoneId venueZone, Instant now,
+            ResultInfo result, Map<UUID, TeamMemberPreviewInfo> previews) {
         MatchInfo match = row.match();
-        boolean kickedOff = !clock.instant().isBefore(match.startsAt());
+        boolean kickedOff = row.kickedOff();
         boolean confirmed = match.confirmed();
-        boolean pastClose = !clock.instant().isBefore(match.votingClosesAt());
-        boolean closesAtKickOff = match.votingClosesAt().equals(match.startsAt());
+        boolean pastClose = !now.isBefore(match.votingClosesAt());
+        List<MatchParticipantInfo> players = roster(row);
         return new MatchCardView(
                 match.id(),
                 match.label() == null || match.label().isBlank()
@@ -490,26 +496,65 @@ class MatchPageController {
                 sideText(match.requiredTeamSize()),
                 row.teamId(),
                 row.teamName(),
-                row.teamLogoPath(),
                 row.isAdmin(),
-                presetText(row.closesPreset(), match.startsAt(), venueZone),
+                presetText(row.closesPreset()),
                 meterPercent(match.participantCount(), match.requiredTeamSize()),
                 match.myBallot(),
                 confirmed,
-                match.votingOpen(),
-                pastClose,
+                !pastClose && !kickedOff,
                 kickedOff,
-                closesAtKickOff,
-                timeView(match.startsAt(), venueZone),
+                scheduleView(match, venueZone),
+                result == null ? null : result.scoreA(),
+                result == null ? null : result.scoreB(),
+                result == null ? null : sideNames(result.sideA()),
+                result == null ? null : sideNames(result.sideB()),
                 dateBoxDay(match.startsAt(), venueZone),
                 dateBoxMonth(match.startsAt(), venueZone),
-                timeView(match.votingClosesAt(), venueZone),
-                participants(match, venueZone),
-                rosterSummary(match),
-                moreCount(match),
-                match.requiredTeamSize(),
-                checkedSize(match, sizeChangeFor, sizeChangeDraft),
-                confirmLabel(match, kickedOff, confirmed));
+                datedTimeView(match.votingClosesAt(), venueZone),
+                offsetLabel(match.votingClosesAt(), venueZone),
+                players.stream().map(player -> chip(player, previews.get(player.profileId()))).toList(),
+                messages.get(kickedOff ? "matches.hero.roster" : "matches.roster.who", players.size()));
+    }
+
+    private String sideNames(List<ResultParticipantInfo> side) {
+        return side.stream().map(ResultParticipantInfo::fullName)
+                .collect(Collectors.joining(", "));
+    }
+
+    /**
+     * The result-entry disclosure (admins only, kicked-off matches): the
+     * server-side draft of the failed submit rides the redirect.
+     */
+    @PostMapping("/teams/{teamId}/matches/{matchId}/result")
+    String recordResult(@PathVariable UUID teamId, @PathVariable UUID matchId,
+            @RequestParam(required = false) Integer scoreA,
+            @RequestParam(required = false) Integer scoreB,
+            @RequestParam(required = false) List<UUID> sideA,
+            @RequestParam(required = false) List<UUID> sideB,
+            @RequestParam(required = false) String back,
+            @RequestParam(required = false) List<UUID> team,
+            RedirectAttributes redirect) {
+        try {
+            matchApi.recordResult(teamId, matchId, scoreA, scoreB, sideA, sideB);
+            redirect.addFlashAttribute("message", messages.get("match.result.recorded"));
+        } catch (BusinessException exception) {
+            redirect.addFlashAttribute("error", messages.errorMessage(exception));
+            redirect.addFlashAttribute("resultDraft", new ResultDraft(matchId,
+                    scoreA == null ? null : scoreA.toString(),
+                    scoreB == null ? null : scoreB.toString(),
+                    sideA == null ? List.of() : sideA.stream().map(UUID::toString).toList(),
+                    sideB == null ? List.of() : sideB.stream().map(UUID::toString).toList(),
+                    Map.of()));
+        }
+        return redirectBack(teamId, back, team);
+    }
+
+    /** "1 h" / "1.5 h" / "2 h" … — the whole/half-hour preset formatting. */
+    private String durationLabel(int minutes) {
+        if (minutes % 60 == 0) {
+            return messages.get("match.duration.hours", minutes / 60);
+        }
+        return messages.get("match.duration.halfHours", minutes / 60.0);
     }
 
     private static String statusClass(boolean kickedOff, boolean confirmed, boolean pastClose) {
@@ -554,7 +599,7 @@ class MatchPageController {
     }
 
     /** The preset's display text, resolved from the stored enum value. */
-    private String presetText(String closesPreset, Instant startsAt, ZoneId venueZone) {
+    private String presetText(String closesPreset) {
         try {
             return switch (MatchClosePresetKind.valueOf(closesPreset)) {
                 case KICKOFF -> messages.get("match.close.atKickoff");
@@ -564,7 +609,7 @@ class MatchPageController {
                 case TWENTY_FOUR_HOURS -> messages.get("match.close.hBefore", 24);
             };
         } catch (IllegalArgumentException unknown) {
-            return "";
+            return null;
         }
     }
 
@@ -575,59 +620,25 @@ class MatchPageController {
         return Math.min(100, participantCount * 100 / requiredTeamSize);
     }
 
-    private List<ParticipantChipView> participants(MatchInfo match, ZoneId venueZone) {
-        if (match.participants() == null) {
-            return null;
-        }
-        return match.participants().stream()
-                .map(participant -> chip(participant, venueZone)).toList();
+    private static List<MatchParticipantInfo> roster(MatchWithTeamInfo row) {
+        return row.match().participants() == null ? row.liveRoster() : row.match().participants();
     }
 
-    private ParticipantChipView chip(MatchParticipantInfo participant, ZoneId venueZone) {
-        String date = DateTimeFormatter.ofPattern("d MMM")
-                .withLocale(locale())
-                .withZone(venueZone)
-                .format(participant.votedAt());
-        return new ParticipantChipView(participant.fullName(),
-                messages.get("match.participant.voted", date));
-    }
-
-    private String rosterSummary(MatchInfo match) {
-        return messages.get("matches.hero.roster", match.participantCount());
-    }
-
-    private Integer moreCount(MatchInfo match) {
-        List<MatchParticipantInfo> participants = match.participants();
-        if (participants == null || participants.size() <= MAX_SHOWN_PARTICIPANTS) {
-            return null;
-        }
-        return participants.size() - MAX_SHOWN_PARTICIPANTS;
-    }
-
-    /** The rejected draft marks its radio; otherwise the current size is marked. */
-    private static int checkedSize(MatchInfo match, String sizeChangeFor,
-            Integer sizeChangeDraft) {
-        if (sizeChangeFor != null && sizeChangeFor.equals(match.id().toString())
-                && sizeChangeDraft != null) {
-            return sizeChangeDraft;
-        }
-        return match.requiredTeamSize();
-    }
-
-    /** Absent once confirmed or kicked off — a satisfied affordance is not rendered. */
-    private String confirmLabel(MatchInfo match, boolean kickedOff, boolean confirmed) {
-        if (kickedOff || confirmed) {
-            return null;
-        }
-        return messages.get("match.admin.confirm", match.participantCount(),
-                match.requiredTeamSize());
+    private ParticipantChipView chip(MatchParticipantInfo participant, TeamMemberPreviewInfo preview) {
+        String labels = preview == null ? "" : preview.preferredPositions().stream()
+                .map(role -> messages.get("position." + role.name().toLowerCase(Locale.ROOT)))
+                .collect(Collectors.joining(", "));
+        String name = participant.fullName() == null
+                ? messages.get("matches.roster.unavailable") : participant.fullName();
+        return new ParticipantChipView(participant.profileId(), name,
+                preview != null, preview == null ? null : preview.photoPath(), labels);
     }
 
     // --- the page's own JSON surface (session chain) -------------------------
 
     /**
-     * The remaining kick-off slots for the form's auto-refetch (plan-v5
-     * REQ-22): the session-chain counterpart of the JWT REST endpoint — the
+     * The remaining kick-off slots for the form's auto-refetch: the
+     * session-chain counterpart of the JWT REST endpoint — the
      * browser's fetch sends the session cookie, not a Bearer token. The SAME
      * domain check and shared slot computation serve both (no duplicated
      * logic); a bare JSON array of HH:mm strings. The library's
@@ -648,13 +659,39 @@ class MatchPageController {
         }
     }
 
-    /** Venue-zone local text (plan-v4 delta §4 — the "UTC" suffix is superseded). */
-    private MatchTimeView timeView(Instant instant, ZoneId venueZone) {        String display = DateTimeFormatter
-                .ofPattern("EEE d MMM yyyy, HH:mm")
+    private MatchTimeView timeView(Instant instant, ZoneId venueZone) {
+        String display = DateTimeFormatter.ofPattern("HH:mm")
                 .withLocale(locale())
                 .withZone(venueZone)
                 .format(instant);
         return new MatchTimeView(instant.toString(), display);
+    }
+
+    private MatchScheduleView scheduleView(MatchInfo match, ZoneId venueZone) {
+        Instant start = match.startsAt();
+        Instant end = match.matchEndInstant();
+        boolean sameDate = LocalDate.ofInstant(start, venueZone)
+                .equals(LocalDate.ofInstant(end, venueZone));
+        return new MatchScheduleView(
+                datedTimeView(start, venueZone),
+                sameDate ? timeView(end, venueZone) : datedTimeView(end, venueZone),
+                offsetLabel(start, venueZone), offsetLabel(end, venueZone));
+    }
+
+    private MatchTimeView datedTimeView(Instant instant, ZoneId venueZone) {
+        String date = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
+                .withLocale(locale())
+                .withZone(venueZone)
+                .format(instant);
+        return new MatchTimeView(instant.toString(), date + ", "
+                + timeView(instant, venueZone).display());
+    }
+
+    private String offsetLabel(Instant instant, ZoneId venueZone) {
+        return DateTimeFormatter.ofPattern("O", Locale.ENGLISH)
+                .withZone(venueZone)
+                .format(instant)
+                .replace("GMT", "UTC");
     }
 
     /** The compact row's date box (day-of-month + short month, venue zone). */

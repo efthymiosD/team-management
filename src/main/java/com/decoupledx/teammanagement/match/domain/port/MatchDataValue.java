@@ -13,6 +13,7 @@ public record MatchDataValue(
         Instant votingClosesAt,
         String closesPreset,
         Integer requiredTeamSize,
+        Integer durationMinutes,
         Instant confirmedAt,
         String confirmationSource,
         UUID createdBy,

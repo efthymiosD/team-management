@@ -16,8 +16,11 @@ record MatchDraft(
         String closesPreset,
         String label,
         Integer requiredTeamSize,
+        Integer durationMinutes,
         UUID teamId,
         Map<String, String> fieldErrors) {
+
+    static final String FIELD_DURATION = "durationMinutes";
 
     static final String FIELD_START_DATE = "startDate";
     static final String FIELD_START_TIME = "startTime";
