@@ -1,4 +1,4 @@
-package com.decoupledx.teammanagement.shared.event;
+package com.decoupledx.teammanagement.match.adapter.api;
 
 import com.decoupledx.common.event.DomainEvent;
 import java.time.Instant;

@@ -21,9 +21,10 @@ lifecycles (rejected in `docs/BOOTSTRAP-REPORT.md` §4).
    implicit "me" port variants; `identity` exports `CurrentAccountApi` +
    `AccountDirectoryApi`).
 3. Adopt ADR-0003 (every record in its own top-level source file).
-4. Adopt ADR-0004 (domain events over Modulith: contracts in the shared kernel,
-   single platform seam in `shared/event`, payloads in the publishing-or-
-   reactive module's `adapter/api`, cycle-break rule, one logic-free
+4. Adopt ADR-0004 (domain events over Modulith: the platform contracts and
+    publishing seam come from `decoupledx-common`; event payload records are
+    exported by the publishing module in its `adapter/api`, and subscriber
+    dependencies must remain acyclic. Use one logic-free
    `adapter/listeners/` class per module, explicit actors, idempotent
    reactions, JDBC registry with completion-mode DELETE + republish-on-restart).
 5. **Shared kernel: copy first, extract at the second consumer

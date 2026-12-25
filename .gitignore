@@ -35,6 +35,7 @@ uploads/
 /docs/agents/
 .devflow/local/
 .devflow/runs/
+.devflow/specs
 
 ### OpenCode runtime adapter (local tooling; regenerable from .devflow/workflow canon)
 .opencode/

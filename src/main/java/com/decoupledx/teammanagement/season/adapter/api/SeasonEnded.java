@@ -1,14 +1,9 @@
-package com.decoupledx.teammanagement.shared.event;
+package com.decoupledx.teammanagement.season.adapter.api;
 
 import com.decoupledx.common.event.DomainEvent;
 import java.time.Instant;
 import java.util.UUID;
 
-/**
- * A team's season was ended and the next one auto-opened (slim routing
- * payload): ranking's reaction materializes the archived ranking rows
- * (recomputed from source at reaction time).
- */
 public record SeasonEnded(
         UUID seasonId,
         UUID teamId,

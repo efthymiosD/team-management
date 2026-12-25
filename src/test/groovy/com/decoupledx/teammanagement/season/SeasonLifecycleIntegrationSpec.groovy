@@ -6,10 +6,10 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.concurrent.Callable
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.test.web.servlet.MockMvc
@@ -213,16 +213,35 @@ class SeasonLifecycleIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(status().isCreated())
         and:
         ExecutorService pool = Executors.newFixedThreadPool(2)
-        CountDownLatch start = new CountDownLatch(1)
         def end = {
-            start.await()
             endSeason("admin-1", teamId).andReturn().response.status
         } as Callable<Integer>
-        Future<Integer> first = pool.submit(end)
-        Future<Integer> second = pool.submit(end)
         when:
-        start.countDown()
-        def statuses = [first.get(), second.get()]
+        List<Future<Integer>> attempts = jdbc.dataSource.connection.withCloseable { connection ->
+            connection.autoCommit = false
+            try {
+                connection.prepareStatement(
+                        "SELECT id FROM seasons WHERE team_id = ? AND ended_at IS NULL FOR UPDATE"
+                ).withCloseable { statement ->
+                    statement.setObject(1, UUID.fromString(teamId))
+                    statement.executeQuery().withCloseable { resultSet -> assert resultSet.next() }
+                }
+                def requests = [pool.submit(end), pool.submit(end)]
+                // Both statements must see the same open season before either can end it.
+                assert awaitReaction(10_000) {
+                    jdbc.queryForObject("""
+                            SELECT count(*) FROM pg_stat_activity
+                            WHERE datname = current_database()
+                              AND wait_event_type = 'Lock'
+                              AND query LIKE '%FROM seasons WHERE team_id = % AND ended_at IS NULL FOR UPDATE%'
+                            """, Integer) == 2
+                }
+                requests
+            } finally {
+                connection.rollback()
+            }
+        }
+        def statuses = attempts.collect { it.get(10, TimeUnit.SECONDS) }
         then: "exactly one end lands; the loser is the honest already-ended conflict"
         statuses.count(200) == 1
         statuses.count(409) == 1
