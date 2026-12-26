@@ -9,5 +9,5 @@ public interface SeasonStanding {
 
     int roundedWinRatePermille();
 
-    int registrationOrder();
+    long registrationOrder();
 }

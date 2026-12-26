@@ -3,10 +3,14 @@ package com.decoupledx.teammanagement.ranking.domain;
 import com.decoupledx.common.transaction.TransactionRunner;
 import com.decoupledx.teammanagement.match.adapter.api.MatchApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
+import com.decoupledx.teammanagement.ranking.domain.port.LeaderboardService;
 import com.decoupledx.teammanagement.ranking.domain.port.PlayerPerformanceService;
+import com.decoupledx.teammanagement.ranking.domain.port.SeasonArchiveRepository;
+import com.decoupledx.teammanagement.ranking.domain.port.SeasonArchiveService;
 import com.decoupledx.teammanagement.ranking.domain.port.StatsDerivationService;
 import com.decoupledx.teammanagement.ranking.domain.port.StatsRepository;
 import com.decoupledx.teammanagement.season.adapter.api.SeasonApi;
+import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -15,8 +19,26 @@ class RankingDomainConfig {
 
     @Bean
     StatsDerivationService statsDerivationService(MatchApi matches, StatsRepository stats,
-            PlayerProfileApi players, TransactionRunner tx) {
-        return new StatsRecalculation(matches, stats, players, tx);
+            PlayerProfileApi players, RegistrationOrderService registration, TransactionRunner tx) {
+        return new StatsRecalculationService(matches, stats, players, registration, tx);
+    }
+
+    @Bean
+    RegistrationOrderService registrationOrderService(StatsRepository stats) {
+        return new RegistrationOrderService(stats);
+    }
+
+    @Bean
+    LeaderboardService leaderboardService(TeamApi teams, SeasonApi seasons, PlayerProfileApi players,
+            StatsRepository stats, SeasonArchiveRepository archives, TransactionRunner tx) {
+        return new LeaderboardServiceImpl(teams, seasons, players, stats, archives, tx);
+    }
+
+    @Bean
+    SeasonArchiveService seasonArchiveService(SeasonApi seasons, MatchApi matches, TeamApi teams,
+            PlayerProfileApi players, StatsRepository stats, RegistrationOrderService registration,
+            SeasonArchiveRepository archives, TransactionRunner tx) {
+        return new SeasonArchiveServiceImpl(seasons, matches, teams, players, stats, registration, archives, tx);
     }
 
     @Bean

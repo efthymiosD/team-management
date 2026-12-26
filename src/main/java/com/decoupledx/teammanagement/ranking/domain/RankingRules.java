@@ -35,7 +35,7 @@ public final class RankingRules {
         if (games == 0) {
             return 0;
         }
-        return Math.floorDiv(2 * wins * 1000 + games, 2 * games);
+        return (int) Math.floorDiv(2_000L * wins + games, 2L * games);
     }
 
     /**
@@ -66,22 +66,20 @@ public final class RankingRules {
      * The comparator: points DESC, rounded win-rate permille DESC,
      * registration order ASC (earlier registered ranks higher).
      */
-    public static int compareSeasonRows(int pointsA, int permilleA, int orderA,
-            int pointsB, int permilleB, int orderB) {
+    public static int compareSeasonRows(int pointsA, int permilleA, long orderA,
+            int pointsB, int permilleB, long orderB) {
         if (pointsA != pointsB) {
             return pointsA > pointsB ? -1 : 1;
         }
         if (permilleA != permilleB) {
             return permilleA > permilleB ? -1 : 1;
         }
-        return Integer.compare(orderA, orderB);
+        return Long.compare(orderA, orderB);
     }
 
     /** The full season-row comparator (same keys as {@link #compareSeasonRows}). */
     public static Comparator<SeasonStanding> seasonStandingOrder() {
-        return Comparator.comparingInt(SeasonStanding::points).reversed()
-                .thenComparing(Comparator.comparingInt(SeasonStanding::roundedWinRatePermille)
-                        .reversed())
-                .thenComparingInt(SeasonStanding::registrationOrder);
+        return (a, b) -> compareSeasonRows(a.points(), a.roundedWinRatePermille(), a.registrationOrder(),
+                b.points(), b.roundedWinRatePermille(), b.registrationOrder());
     }
 }

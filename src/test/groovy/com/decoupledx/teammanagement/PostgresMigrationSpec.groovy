@@ -47,7 +47,8 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
         where:
         table << ["seasons", "player_power", "player_stats", "career_stats", "match_results",
                   "result_sides", "assignment_proposals", "assignment_sides",
-                  "proposal_strengths", "assignment_history", "season_ranking_rows"]
+                   "proposal_strengths", "assignment_history", "season_ranking_rows",
+                   "season_ranking_archives", "player_registration_orders"]
     }
 
     def "matches carries the REQUIRED duration column"() {

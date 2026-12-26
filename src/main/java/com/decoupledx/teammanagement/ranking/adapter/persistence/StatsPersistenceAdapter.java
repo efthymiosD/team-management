@@ -16,6 +16,8 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class StatsPersistenceAdapter implements StatsRepository {
 
+    private static final String TEAM_LOCK_PREFIX = "ranking:result-projection:";
+
     private static final RowMapper<PlayerStatsDataValue> SEASON_ROW = (rs, i) ->
             new PlayerStatsDataValue(
                     UUID.fromString(rs.getString("team_id")),
@@ -35,7 +37,13 @@ class StatsPersistenceAdapter implements StatsRepository {
     @Override
     public void lockTeamProjection(UUID teamId) {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> null,
-                "ranking:result-projection:" + teamId);
+                TEAM_LOCK_PREFIX + teamId);
+    }
+
+    @Override
+    public void lockTeamProjectionForRead(UUID teamId) {
+        jdbc.query("SELECT pg_advisory_xact_lock_shared(hashtextextended(?, 0))", rs -> null,
+                TEAM_LOCK_PREFIX + teamId);
     }
 
     @Override
@@ -47,12 +55,25 @@ class StatsPersistenceAdapter implements StatsRepository {
     @Override
     public Map<UUID, Long> registrationOrders(UUID teamId) {
         Map<UUID, Long> orders = new HashMap<>();
-        jdbc.query("SELECT DISTINCT profile_id, registration_order FROM player_stats WHERE team_id = ?",
+        jdbc.query("SELECT profile_id, registration_order FROM player_registration_orders WHERE team_id = ?",
                 rs -> {
-                    orders.put(UUID.fromString(rs.getString("profile_id")),
-                            rs.getLong("registration_order"));
+                    orders.put(rs.getObject("profile_id", UUID.class), rs.getLong("registration_order"));
                 }, teamId);
         return orders;
+    }
+
+    @Override
+    public void insertRegistrationOrders(UUID teamId, Map<UUID, Long> newOrders) {
+        if (!newOrders.isEmpty()) {
+            jdbc.batchUpdate("""
+                    INSERT INTO player_registration_orders (team_id, profile_id, registration_order)
+                    VALUES (?, ?, ?)
+                    """, newOrders.entrySet(), 500, (ps, entry) -> {
+                ps.setObject(1, teamId);
+                ps.setObject(2, entry.getKey());
+                ps.setLong(3, entry.getValue());
+            });
+        }
     }
 
     @Override

@@ -22,4 +22,11 @@ public interface SeasonApi {
 
     /// The team's seasons, oldest first (members only).
     List<SeasonInfo> seasons(UUID teamId);
+
+    /// Trusted read of the team's timeline; request callers must authorize separately.
+    List<SeasonInfo> seasonHistory(UUID teamId);
+
+    /// Trusted archive input: closed seasons through the target, or empty for a
+    /// target that is not closed in this team.
+    List<UUID> closedSeasonsThrough(UUID teamId, UUID seasonId);
 }

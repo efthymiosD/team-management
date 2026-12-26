@@ -16,6 +16,9 @@ public interface TeamApi {
 
     TeamWithMembersInfo team(UUID teamId);
 
+    /// Trusted membership read for after-commit projections without a request viewer.
+    List<UUID> rosterProfileIds(UUID teamId);
+
     /// The join page's identity hero (name + logo, no roster) — NOT gated.
     TeamInfo joinPreview(UUID teamId);
 

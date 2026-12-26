@@ -39,11 +39,13 @@ class SeasonPersistenceAdapter implements SeasonRepository {
     @Override
     public SeasonDataValue lockOpenByTeam(UUID teamId) {
         lazilyCreateFirstSeason(teamId);
-        List<SeasonDataValue> rows = jdbc.query(
-                "SELECT id, team_id, sequence, started_at, ended_at, ended_by "
-                        + "FROM seasons WHERE team_id = ? AND ended_at IS NULL FOR UPDATE",
-                ROW, teamId);
-        return rows.getFirst();
+        // If a concurrent end replaces the locked row, the first statement may see
+        // neither the rechecked old row nor its successor in the original snapshot.
+        Optional<SeasonDataValue> open;
+        do {
+            open = lockOpenExisting(teamId);
+        } while (open.isEmpty());
+        return open.orElseThrow();
     }
 
     @Override

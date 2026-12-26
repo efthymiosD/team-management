@@ -44,7 +44,8 @@ public enum ErrorCode implements com.decoupledx.common.error.ErrorCode {
     PROPOSAL_ROSTER_TOO_SMALL(409, "The roster is too small for a balanced proposal"),
     PROPOSAL_ROSTER_TOO_LARGE(409, "The roster is too large for a balanced proposal"),
     PROPOSAL_ALREADY_FINALIZED(409, "The proposal is already finalized"),
-    SEASON_ALREADY_ENDED(409, "The season has already ended");
+    SEASON_ALREADY_ENDED(409, "The season has already ended"),
+    SEASON_NOT_FOUND(404, "Season not found in this team");
 
     private final int httpStatus;
     private final String defaultMessage;

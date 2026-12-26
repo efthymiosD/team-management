@@ -98,11 +98,13 @@ class TeamApiIntegrationSpec extends PostgresIntegrationSpec {
         return json.readTree(body).get("rawToken").textValue()
     }
 
-    /** Joins the member account through a fresh one-time invite (as PLAYER). */
-    void joinViaInvite(String adminAccount, String memberAccount, String teamId) {
-        mvc.perform(post("/api/teams/" + teamId + "/join/" + mintInvite(adminAccount, teamId))
+    /** Joins the member account through a fresh one-time invite and returns its profile ID. */
+    String joinViaInvite(String adminAccount, String memberAccount, String teamId) {
+        def body = mvc.perform(post("/api/teams/" + teamId + "/join/" + mintInvite(adminAccount, teamId))
                 .with(JwtSupport.account(memberAccount)))
                 .andExpect(status().isCreated())
+                .andReturn().response.contentAsString
+        return json.readTree(body).get("profileId").textValue()
     }
 
     // --- scenarios ---------------------------------------------------------
@@ -304,8 +306,7 @@ class TeamApiIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("creator-1", "FC Dynamo")
         registerPlayer("creator-1", teamId, "Jan Nowak") // roster filler
         when: "a second admin is promoted and then removed"
-        joinViaInvite("creator-1", "member-1", teamId)
-        def secondId = memberIds("creator-1", teamId)[2]
+        def secondId = joinViaInvite("creator-1", "member-1", teamId)
         mvc.perform(post("/api/teams/" + teamId + "/members/" + secondId + "/promote")
                 .with(JwtSupport.account("creator-1"))).andExpect(status().isOk())
         mvc.perform(delete("/api/teams/" + teamId + "/members/" + secondId)
@@ -344,11 +345,10 @@ class TeamApiIntegrationSpec extends PostgresIntegrationSpec {
     def "concurrent demotes of both admins keep exactly one admin (one 200, one 409 LAST_ADMIN)"() {
         given: "two admins: creator + a promoted member with an account"
         def teamId = teamIdOf("creator-1", "FC Dynamo")
-        joinViaInvite("creator-1", "member-1", teamId)
-        def secondMemberId = memberIds("creator-1", teamId)[1]
+        def creatorId = memberIds("creator-1", teamId).getFirst()
+        def secondMemberId = joinViaInvite("creator-1", "member-1", teamId)
         mvc.perform(post("/api/teams/" + teamId + "/members/" + secondMemberId + "/promote")
                 .with(JwtSupport.account("creator-1"))).andExpect(status().isOk())
-        def creatorId = memberIds("creator-1", teamId)[0]
         and:
         ExecutorService pool = Executors.newFixedThreadPool(2)
         CountDownLatch start = new CountDownLatch(1)

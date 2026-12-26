@@ -39,6 +39,11 @@ class TeamApiImpl implements TeamApi {
     }
 
     @Override
+    public List<UUID> rosterProfileIds(UUID teamId) {
+        return teamQuery.rosterProfileIds(teamId);
+    }
+
+    @Override
     public TeamInfo joinPreview(UUID teamId) {
         return teamQuery.joinPreview(teamId);
     }

@@ -9,4 +9,7 @@ public interface RankingApi {
 
     /// The player's current season and career in the viewer's team.
     PlayerPerformanceInfo playerPerformance(UUID teamId, UUID profileId);
+
+    /// Teammates-only standings. A null season id selects the open season.
+    LeaderboardInfo leaderboard(UUID teamId, UUID seasonId);
 }
