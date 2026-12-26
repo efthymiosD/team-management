@@ -33,6 +33,7 @@ class RankingRulesSpec extends Specification {
         1332 | 2000  || 666
         1    | 2000  || 1
         1    | 1     || 1000
+        1_500_000 | 3_000_000 || 500
     }
 
     def "the tier mapping applies to career points and is null for zero career games"() {
@@ -69,6 +70,7 @@ class RankingRulesSpec extends Specification {
         7       | 667       | 1      | 7       | 666       | 2      || -1
         7       | 500       | 2      | 7       | 500       | 1      || 1
         7       | 500       | 1      | 7       | 500       | 1      || 0
+        7       | 500       | 2_147_483_648L | 7 | 500       | 1      || 1
     }
 
     def "the workbook tie-break: equal points AND equal win rate rank by roster order"() {
@@ -101,7 +103,7 @@ class Standing implements SeasonStanding {
     final String name
     final int points
     final int roundedWinRatePermille
-    final int registrationOrder
+    final long registrationOrder
 
     Standing(String name, int points, int roundedWinRatePermille, int registrationOrder) {
         this.name = name
@@ -121,7 +123,7 @@ class Standing implements SeasonStanding {
     }
 
     @Override
-    int registrationOrder() {
+    long registrationOrder() {
         registrationOrder
     }
 }

@@ -13,11 +13,8 @@ import com.decoupledx.teammanagement.team.domain.port.TeamMembershipDataValue;
 import com.decoupledx.teammanagement.team.domain.port.TeamMembershipRepository;
 import com.decoupledx.teammanagement.team.domain.port.TeamQueryService;
 import com.decoupledx.teammanagement.team.domain.port.TeamRepository;
-import java.util.Collection;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+
+import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -63,6 +60,11 @@ class TeamQueryServiceImpl implements TeamQueryService {
                 .toList();
         return new TeamWithMembersInfo(team.id(), team.name(), team.logoPath(), team.createdAt(),
                 viewerAdmin, memberInfos);
+    }
+
+    @Override
+    public List<UUID> rosterProfileIds(UUID teamId) {
+        return memberships.findByTeam(teamId).stream().map(TeamMembershipDataValue::profileId).toList();
     }
 
     @Override
@@ -136,7 +138,7 @@ class TeamQueryServiceImpl implements TeamQueryService {
                 .collect(Collectors.toMap(TeamDataValue::id, Function.identity()));
         return myMemberships.stream()
                 .map(membership -> teamsById.get(membership.teamId()))
-                .filter(team -> team != null)
+                .filter(Objects::nonNull)
                 .map(team -> new TeamInfo(team.id(), team.name(), team.logoPath()))
                 .toList();
     }

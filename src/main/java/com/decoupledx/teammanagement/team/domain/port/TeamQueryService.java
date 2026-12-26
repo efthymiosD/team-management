@@ -19,6 +19,8 @@ public interface TeamQueryService {
 
     TeamWithMembersInfo get(UUID teamId);
 
+    List<UUID> rosterProfileIds(UUID teamId);
+
     /**
      * The acting viewer's CURRENT teams with attribution + admin flags — ONE
      * membership-join query, removed teams excluded by construction; no

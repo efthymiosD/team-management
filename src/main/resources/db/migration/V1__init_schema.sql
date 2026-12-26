@@ -237,6 +237,15 @@ CREATE TABLE player_power
 -- source of truth). `registration_order` is the per-(team, player) lifetime
 -- tiebreaker of the ranking comparator.
 -- ---------------------------------------------------------------------------
+CREATE TABLE player_registration_orders
+(
+    team_id            UUID   NOT NULL,
+    profile_id         UUID   NOT NULL,
+    registration_order BIGINT NOT NULL CHECK (registration_order > 0),
+    PRIMARY KEY (team_id, profile_id),
+    UNIQUE (team_id, registration_order)
+);
+
 CREATE TABLE player_stats
 (
     team_id            UUID         NOT NULL,
@@ -404,14 +413,18 @@ CREATE TABLE assignment_history
 
 -- ---------------------------------------------------------------------------
 -- Season ranking rows: the ARCHIVED ranking projection,
--- materialized at season end (one row per ranked player) — previewable
--- read-only forever. `win_rate_permille` is the rounded permille; `rank`/`tier`
--- are the season ranking's position and tier; `career_points`/`career_tier`
--- snapshot the persistent career state as of season end.
+-- materialized after season end, including unranked rows. The archive header
+-- also marks a completed snapshot when the full standings are empty.
 -- ---------------------------------------------------------------------------
+CREATE TABLE season_ranking_archives
+(
+    season_id UUID PRIMARY KEY,
+    team_id   UUID NOT NULL
+);
+
 CREATE TABLE season_ranking_rows
 (
-    season_id        UUID         NOT NULL,
+    season_id        UUID         NOT NULL REFERENCES season_ranking_archives (season_id),
     profile_id       UUID         NOT NULL,
     games            INT          NOT NULL,
     wins             INT          NOT NULL,
@@ -420,7 +433,6 @@ CREATE TABLE season_ranking_rows
     points           INT          NOT NULL,
     win_rate_permille INT         NOT NULL,
     rank             INT          NULL,
-    tier             VARCHAR      NULL,
     career_points    INT          NOT NULL,
     career_tier      VARCHAR      NULL,
     full_name        VARCHAR(200) NOT NULL,

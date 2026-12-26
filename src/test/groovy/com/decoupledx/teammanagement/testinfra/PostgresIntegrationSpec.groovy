@@ -86,12 +86,17 @@ abstract class PostgresIntegrationSpec extends Specification {
     }
 
     void truncate(String... tables) {
+        // Archive and result listeners may still be using these tables after the request returns.
+        assert awaitReaction(10_000) {
+            jdbc.queryForObject("SELECT count(*) FROM event_publication", Integer) == 0
+        }
         List<String> all = new ArrayList<>(Arrays.asList(tables));
         for (String autoTable : ["matches", "match_ballots", "match_participant_snapshots",
                                  "assignment_proposals", "assignment_sides", "proposal_strengths",
                                  "assignment_history", "match_results", "result_sides",
                                  "seasons", "player_stats", "career_stats", "player_preferred_positions",
-                                 "season_ranking_rows", "player_power"]) {
+                                  "season_ranking_rows", "season_ranking_archives",
+                                  "player_registration_orders", "player_power"]) {
             if (!all.contains(autoTable)) {
                 all.add(autoTable);
             }

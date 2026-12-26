@@ -12,6 +12,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.test.web.servlet.MockMvc
 import tools.jackson.databind.ObjectMapper
 
@@ -204,7 +205,7 @@ class SeasonLifecycleIntegrationSpec extends PostgresIntegrationSpec {
         rows.findAll { it.ended_at == null }.size() == 1
     }
 
-    def "a CONCURRENT double end of the same season: exactly one 200, the loser 409 (BV-047)"() {
+    def "test_BV-041 and BV-047 concurrent end closes once, rejects the other, and writes one archive"() {
         given: "a team with exactly ONE open season (Season 1)"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def match = kickedOffMatch("admin-1", teamId)
@@ -214,10 +215,10 @@ class SeasonLifecycleIntegrationSpec extends PostgresIntegrationSpec {
         and:
         ExecutorService pool = Executors.newFixedThreadPool(2)
         def end = {
-            endSeason("admin-1", teamId).andReturn().response.status
-        } as Callable<Integer>
+            endSeason("admin-1", teamId).andReturn().response
+        } as Callable<MockHttpServletResponse>
         when:
-        List<Future<Integer>> attempts = jdbc.dataSource.connection.withCloseable { connection ->
+        List<Future<MockHttpServletResponse>> attempts = jdbc.dataSource.connection.withCloseable { connection ->
             connection.autoCommit = false
             try {
                 connection.prepareStatement(
@@ -228,29 +229,38 @@ class SeasonLifecycleIntegrationSpec extends PostgresIntegrationSpec {
                 }
                 def requests = [pool.submit(end), pool.submit(end)]
                 // Both statements must see the same open season before either can end it.
-                assert awaitReaction(10_000) {
-                    jdbc.queryForObject("""
-                            SELECT count(*) FROM pg_stat_activity
-                            WHERE datname = current_database()
-                              AND wait_event_type = 'Lock'
-                              AND query LIKE '%FROM seasons WHERE team_id = % AND ended_at IS NULL FOR UPDATE%'
-                            """, Integer) == 2
-                }
+                assert awaitReaction(10_000) { blockedSeasonLocks() == 2 }
                 requests
             } finally {
                 connection.rollback()
             }
         }
-        def statuses = attempts.collect { it.get(10, TimeUnit.SECONDS) }
+        def responses = attempts.collect { it.get(10, TimeUnit.SECONDS) }
+        def statuses = responses*.status
         then: "exactly one end lands; the loser is the honest already-ended conflict"
         statuses.count(200) == 1
         statuses.count(409) == 1
+        json.readTree(responses.find { it.status == 409 }.contentAsString).get("title").textValue() ==
+                "SEASON_ALREADY_ENDED"
         and: "the state is consistent — two seasons, one open"
         def rows = seasonRows(teamId)
         rows.size() == 2
         rows.findAll { it.ended_at != null }.size() == 1
+        and: "the winning close alone snapshots the ranking, without duplicate rows"
+        def archived = json.readTree(responses.find { it.status == 200 }.contentAsString)
+                .get("archivedSeasonId").textValue()
+        awaitReaction(5000) {
+            def preview = mvc.perform(get("/api/teams/{teamId}/leaderboard", teamId)
+                    .queryParam("seasonId", archived).with(JwtSupport.account("admin-1")))
+                    .andExpect(status().isOk()).andReturn().response.contentAsString
+            def board = json.readValue(preview, Map)
+            !board.archivePending && board.top20*.profileId == match.tail() &&
+                    board.top20*.rank == [1, 2] && board.top20*.points == [3, 0] && board.fullList.size() == 3
+        }
+        jdbc.queryForList("SELECT season_id FROM season_ranking_archives WHERE team_id = ?", UUID,
+                UUID.fromString(teamId)) == [UUID.fromString(archived)]
         cleanup:
-        pool.shutdownNow()
+        pool?.shutdownNow()
     }
 
     def "ending a team that never opened a season is the same honest conflict (BV-047)"() {
@@ -339,5 +349,67 @@ class SeasonLifecycleIntegrationSpec extends PostgresIntegrationSpec {
         and: "Season 1's stamp is untouched"
         jdbc.queryForObject("SELECT season_id::text FROM match_results WHERE match_id = ?",
                 String.class, UUID.fromString(first[0])) == season1Id
+    }
+
+    def "test_BV-048 a write queued behind end reselects the successor season under lock"() {
+        given:
+        def team = teamIdOf("admin-1", "Queued write")
+        def first = kickedOffMatch("admin-1", team)
+        def second = kickedOffMatch("admin-1", team)
+        def payload = { match -> json.writeValueAsString(
+                [scoreA: 1, scoreB: 0, sideA: [match[1]], sideB: [match[2]]]) }
+        def initial = json.readValue(record("admin-1", team, first[0], payload(first))
+                .andExpect(status().isCreated()).andReturn().response.contentAsString, Map)
+        ExecutorService pool = Executors.newFixedThreadPool(2)
+        Future<MockHttpServletResponse> endRequest
+        Future<MockHttpServletResponse> resultRequest
+
+        when: "end and then result recording wait on the same season row"
+        jdbc.dataSource.connection.withCloseable { connection ->
+            connection.autoCommit = false
+            try {
+                connection.prepareStatement(
+                        "SELECT id FROM seasons WHERE team_id = ? AND ended_at IS NULL FOR UPDATE"
+                ).withCloseable { statement ->
+                    statement.setObject(1, UUID.fromString(team))
+                    statement.executeQuery().withCloseable { resultSet -> assert resultSet.next() }
+                }
+                endRequest = pool.submit({
+                    endSeason("admin-1", team).andReturn().response
+                } as Callable<MockHttpServletResponse>)
+                assert awaitReaction(5000) { blockedSeasonLocks() == 1 }
+                resultRequest = pool.submit({
+                    record("admin-1", team, second[0], payload(second)).andReturn().response
+                } as Callable<MockHttpServletResponse>)
+                assert awaitReaction(5000) { blockedSeasonLocks() == 2 }
+            } finally {
+                connection.rollback()
+            }
+        }
+        def ended = endRequest.get(10, TimeUnit.SECONDS)
+        def recorded = resultRequest.get(10, TimeUnit.SECONDS)
+
+        then:
+        ended.status == 200
+        recorded.status == 201
+        def transition = json.readValue(ended.contentAsString, Map)
+        transition.archivedSeasonId == initial.seasonId
+        json.readValue(recorded.contentAsString, Map).seasonId == transition.newSeasonId
+        jdbc.queryForList("""
+                SELECT season_id::text FROM match_results WHERE team_id = ?
+                """, String, UUID.fromString(team)).toSet() ==
+                [initial.seasonId, transition.newSeasonId].toSet()
+
+        cleanup:
+        pool?.shutdownNow()
+    }
+
+    private int blockedSeasonLocks() {
+        jdbc.queryForObject("""
+                SELECT count(*) FROM pg_stat_activity
+                WHERE datname = current_database()
+                  AND wait_event_type = 'Lock'
+                  AND query LIKE '%FROM seasons WHERE team_id = % AND ended_at IS NULL FOR UPDATE%'
+                """, Integer)
     }
 }
