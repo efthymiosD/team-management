@@ -33,6 +33,12 @@ class StatsPersistenceAdapter implements StatsRepository {
     private final JdbcTemplate jdbc;
 
     @Override
+    public void lockTeamProjection(UUID teamId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> null,
+                "ranking:result-projection:" + teamId);
+    }
+
+    @Override
     public List<PlayerStatsDataValue> seasonOfTeam(UUID teamId, UUID seasonId) {
         return jdbc.query("SELECT * FROM player_stats WHERE team_id = ? AND season_id = ? "
                 + "ORDER BY registration_order", SEASON_ROW, teamId, seasonId);
@@ -41,7 +47,7 @@ class StatsPersistenceAdapter implements StatsRepository {
     @Override
     public Map<UUID, Long> registrationOrders(UUID teamId) {
         Map<UUID, Long> orders = new HashMap<>();
-        jdbc.query("SELECT profile_id, registration_order FROM player_stats WHERE team_id = ?",
+        jdbc.query("SELECT DISTINCT profile_id, registration_order FROM player_stats WHERE team_id = ?",
                 rs -> {
                     orders.put(UUID.fromString(rs.getString("profile_id")),
                             rs.getLong("registration_order"));
@@ -50,12 +56,15 @@ class StatsPersistenceAdapter implements StatsRepository {
     }
 
     @Override
-    public void replaceSeasonRows(UUID seasonId, List<PlayerStatsDataValue> rows) {
-        jdbc.update("DELETE FROM player_stats WHERE season_id = ?", seasonId);
+    public void replaceSeasonRows(UUID teamId, UUID seasonId, List<PlayerStatsDataValue> rows) {
+        jdbc.update("DELETE FROM player_stats WHERE team_id = ? AND season_id = ?", teamId, seasonId);
+        if (rows.isEmpty()) {
+            return;
+        }
         jdbc.batchUpdate("INSERT INTO player_stats (team_id, season_id, profile_id, games, "
                         + "wins, draws, losses, points, full_name, registration_order, version) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                rows, rows.size(),
+                rows, 500,
                 (PreparedStatement ps, PlayerStatsDataValue row) -> {
                     ps.setObject(1, row.teamId());
                     ps.setObject(2, row.seasonId());

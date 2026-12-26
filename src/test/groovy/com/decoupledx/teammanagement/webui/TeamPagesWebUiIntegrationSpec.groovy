@@ -375,7 +375,7 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         !page.contains('id="memberName"')
     }
 
-    def "the pending member claims their profile through the claim page"() {
+    def "the pending member claims their profile through the unchanged claim deeplink"() {
         given:
         def teamId = teamIdOf("creator-1", "FC Dynamo")
         def added = mvc.perform(post("/teams/" + teamId + "/members")
@@ -437,7 +437,6 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
         page.contains('value="Dimitris Vlachos"')
         page.contains('value="694555"')
     }
-
     
     def "promote and demote via the team page forms"() {
         given:

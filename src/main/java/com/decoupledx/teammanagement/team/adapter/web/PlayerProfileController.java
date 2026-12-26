@@ -1,6 +1,7 @@
 package com.decoupledx.teammanagement.team.adapter.web;
 
 import com.decoupledx.common.web.Uploads;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import jakarta.validation.Valid;
@@ -25,11 +26,12 @@ class PlayerProfileController {
     private static final String PHOTO_PREFIX = "photo-";
 
     private final TeamApi teams;
+    private final PlayerProfileApi players;
     private final Uploads uploads;
 
     @PostMapping("/api/players/me/photo")
     PlayerProfileInfo uploadMyPhoto(@RequestParam("photo") MultipartFile photo) {
-        return teams.applyMyPhoto(uploads.save(photo, PHOTO_PREFIX));
+        return players.applyMyPhoto(uploads.save(photo, PHOTO_PREFIX));
     }
 
     @PostMapping("/api/claims")

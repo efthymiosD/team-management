@@ -15,13 +15,19 @@
   provisioning and the `CurrentPlayerProfile` seam deliberately run outside
   `tx.run(...)` for this reason (library ADR-0002 documents the same rule).
 
-## Delivery gate (user-directed rule)
+## Delivery and progression
 
-Do NOT commit, push, open a PR, merge, or check out an updated main until
-the user says **"go-live"**. Until then: prepare changes in the working
-tree, validate locally, and present them for review. On **"go-live"**: do
-the whole delivery chain in order (commit → push → create PR → merge PR →
-check out updated main).
+- **Active DevFlow runs:** Follow `.devflow/config.yaml` and the installed
+  workflow. Review and verify each subtask and honor the configured approval
+  and progression settings. With `delivery: auto-pr` and manual subtask
+  approval, DevFlow commits, pushes, and opens a PR after owner acceptance.
+  Merge is separate. With manual progression, wait for the owner’s `/df-next`
+  and confirm the PR is integrated before starting a dependent subtask.
+- **Ordinary coding requests:** Prepare and verify changes locally. Carry out
+  Git and delivery operations only when the owner explicitly requests them,
+  within the scope of that request.
+- The old `go-live` command is no longer a delivery gate. This rule
+  supersedes references to that gate in earlier run artifacts.
 
 **Input-preservation rule (user-directed, added 2026-11-15):** player input
 is ALWAYS preserved on every page and app — record it when DESIGNING new

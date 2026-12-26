@@ -4,10 +4,10 @@ import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.common.i18n.Countries;
 import com.decoupledx.common.i18n.WebMessages;
 import com.decoupledx.common.web.Uploads;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
 import com.decoupledx.teammanagement.shared.ErrorCode;
-import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -23,25 +23,23 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-/**
- * "My profile" page: the acting account's player profile
- * (provisioned on first visit — the profile-creation flow) and ONE form that
- * persists the WHOLE visible state on every submit — the full self-service
- * field set (name editable, phone required + validated, optional birthday,
- * nationality via the searchable country dropdown, the REQUIRED ordered
- * preferred-position multi-select) plus the OPTIONAL photo part. A
- * photo-only submit therefore never discards pending detail edits
- * (separate photo/detail forms lost unsaved changes).
- * The email is shown read-only. Consumes the team module API; the upload
- * bytes are validated + stored by the web layer first (ADR-0002).
- */
+/// "My profile" page: the acting account's player profile
+/// (provisioned on first visit — the profile-creation flow) and ONE form that
+/// persists the WHOLE visible state on every submit — the full self-service
+/// field set (name editable, phone required + validated, optional birthday,
+/// nationality via the searchable country dropdown, the REQUIRED ordered
+/// preferred-position multi-select) plus the OPTIONAL photo part. A
+/// photo-only submit therefore never discards pending detail edits
+/// (separate photo/detail forms lost unsaved changes).
+/// The email is shown read-only. Consumes the player profile module API; the upload
+/// bytes are validated + stored by the web layer first (ADR-0002).
 @Controller
 @RequiredArgsConstructor
 class ProfilePageController {
 
     private static final String PHOTO_PREFIX = "photo-";
 
-    private final TeamApi teamApi;
+    private final PlayerProfileApi profileApi;
     private final WebMessages messages;
     private final Uploads uploads;
     private final Countries countries;
@@ -49,7 +47,7 @@ class ProfilePageController {
     @GetMapping("/players/me")
     String profile(Model model, RedirectAttributes redirect) {
         try {
-            PlayerProfileInfo profile = teamApi.myProfile();
+            PlayerProfileInfo profile = profileApi.currentProfile();
             model.addAttribute("profile", profile);
             model.addAttribute("countries", countries);
             model.addAttribute("positionRoles", List.of(PreferredPosition.values()));
@@ -87,7 +85,6 @@ class ProfilePageController {
         try {
             roles = postedPositions(preferredPosition);
         } catch (BusinessException conversionFailure) {
-            roles = List.of();
             return failedSave(redirect, fullName, phone, birthDate, nationality,
                     preferredPosition, true, null);
         }
@@ -96,9 +93,9 @@ class ProfilePageController {
             String photoPath = photo != null && !photo.isEmpty()
                     ? uploads.save(photo, ProfilePageController.PHOTO_PREFIX)
                     : null;
-            teamApi.applyMyProfile(fullName, phone, birthDate, nationality, roles);
+            profileApi.applyMyProfile(fullName, phone, birthDate, nationality, roles);
             if (photoPath != null) {
-                teamApi.applyMyPhoto(photoPath);
+                profileApi.applyMyPhoto(photoPath);
             }
             redirect.addFlashAttribute("message", messages.get("profile.saved"));
         } catch (BusinessException exception) {

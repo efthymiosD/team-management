@@ -3,9 +3,14 @@ package com.decoupledx.teammanagement.match
 import com.decoupledx.teammanagement.match.adapter.api.MatchApi
 import com.decoupledx.teammanagement.testinfra.JwtSupport
 import com.decoupledx.teammanagement.testinfra.PostgresIntegrationSpec
+import org.springframework.security.core.authority.AuthorityUtils
+import org.springframework.security.core.context.SecurityContextHolder
+import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
+
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
-import java.util.UUID
 import jakarta.persistence.EntityManagerFactory
 import org.hibernate.SessionFactory
 import org.springframework.beans.factory.annotation.Autowired
@@ -22,15 +27,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
-/**
- * The cross-team aggregate: the viewer's
- * CURRENT teams' matches with attribution + admin flags + myBallot (removed
- * teams excluded by construction), the teamIds filter composition,
- * needsMyVoteCount + the hero derivation, the remaining-slots endpoint and
- * the batch discipline (no N+1 — Hibernate query statistics). The aggregate
- * is consumed through MatchApi (the module's export; the ST-10 webui page
- * rides it).
- */
 @AutoConfigureMockMvc
 class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
 
@@ -316,8 +312,8 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
      * MatchApi call carries the acting principal exactly as the webui
      * request would.
      */
-    private <T> T asViewer(String account, Closure<T> call) {
-        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("test-token")
+    static <T> T asViewer(String account, Closure<T> call) {
+        var jwt = Jwt.withTokenValue("test-token")
                 .header("alg", "none")
                 .subject(account)
                 .claim("preferred_username", account)
@@ -325,16 +321,16 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
                 .issuedAt(Instant.now())
                 .expiresAt(Instant.now().plusSeconds(60))
                 .build()
-        var previous = org.springframework.security.core.context.SecurityContextHolder
+        var previous = SecurityContextHolder
                 .getContext().getAuthentication()
-        org.springframework.security.core.context.SecurityContextHolder.getContext()
-                .authentication = new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(
-                jwt, org.springframework.security.core.authority.AuthorityUtils
+        SecurityContextHolder.getContext()
+                .authentication = new JwtAuthenticationToken(
+                jwt, AuthorityUtils
                         .createAuthorityList("ROLE_MEMBER"), account)
         try {
             return call()
         } finally {
-            org.springframework.security.core.context.SecurityContextHolder.getContext()
+            SecurityContextHolder.getContext()
                     .authentication = previous
         }
     }

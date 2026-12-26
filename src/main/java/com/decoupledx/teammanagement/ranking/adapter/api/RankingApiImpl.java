@@ -12,8 +12,8 @@ class RankingApiImpl implements RankingApi {
     private final PlayerPerformanceService performance;
 
     @Override
-    public void recomputeSeasonStandings(UUID teamId, UUID seasonId) {
-        recalc.recomputeSeasonStandings(teamId, seasonId);
+    public void refreshResultProjections(UUID teamId, UUID seasonId) {
+        recalc.refreshResultProjections(teamId, seasonId);
     }
 
     @Override

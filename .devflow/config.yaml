@@ -13,7 +13,7 @@ approval:
 
 progression: manual                # manual | automatic
 
-delivery: none                     # matches the project go-live gate (AGENTS.md)
+delivery: auto-pr                   # commit, push, and open a PR after subtask acceptance
 
 review: skill-only
 

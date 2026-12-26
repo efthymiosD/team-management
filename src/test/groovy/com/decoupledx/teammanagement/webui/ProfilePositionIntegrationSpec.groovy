@@ -2,6 +2,7 @@ package com.decoupledx.teammanagement.webui
 
 import com.decoupledx.teammanagement.testinfra.JwtSupport
 import com.decoupledx.teammanagement.testinfra.PostgresIntegrationSpec
+import com.decoupledx.teammanagement.testinfra.WebUserSupport
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.test.web.servlet.MockMvc
@@ -9,6 +10,7 @@ import org.springframework.test.web.servlet.MockMvc
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view
 
@@ -49,7 +51,7 @@ class ProfilePositionIntegrationSpec extends PostgresIntegrationSpec {
         select.contains('value="MIDFIELDER"') && select.contains('value="ATTACKER"')
     }
 
-    def "saving an ordered multi-selection round-trips: 2+ positions stored in order and re-marked"() {
+    def "BV-038: saving ordered positions round-trips and the stored order is displayed"() {
         when: "the multi-select posts repeated params — MIDFIELDER first (primary), GK second"
         mvc.perform(post("/players/me/profile").with(JwtSupport.account("member-1"))
                 .with(csrf()).param("fullName", "Jan Nowak")
@@ -65,7 +67,7 @@ class ProfilePositionIntegrationSpec extends PostgresIntegrationSpec {
         page.contains("Midfielder, Goalkeeper (GK)")
     }
 
-    def "a save without positions fails honestly: the draft renders with the field hint"() {
+    def "BV-038: a save without positions fails and renders the typed draft"() {
         when: "the position param is absent (a hand-crafted post — the multi-select always sends one)"
         def post = mvc.perform(post("/players/me/profile").with(JwtSupport.account("member-1"))
                 .with(csrf()).param("fullName", "Jan Nowak")
@@ -85,7 +87,7 @@ class ProfilePositionIntegrationSpec extends PostgresIntegrationSpec {
         markedRoles(selectRegion(page)).isEmpty()
     }
 
-    def "an invalid posted position surfaces the field hint with the draft preserved"() {
+    def "BV-038: an invalid posted position surfaces the field hint with the draft preserved"() {
         when: "a hand-crafted post with an unknown role value"
         def post = mvc.perform(post("/players/me/profile").with(JwtSupport.account("member-1"))
                 .with(csrf()).param("fullName", "Jan Nowak")
@@ -101,6 +103,68 @@ class ProfilePositionIntegrationSpec extends PostgresIntegrationSpec {
         page.contains('id="preferredPositionHint"')
         and: "the invalid value re-marks nothing (fixed option set)"
         markedRoles(selectRegion(page)).isEmpty()
+    }
+
+    def "BV-038: empty and duplicate position submissions keep the draft without changing stored positions"() {
+        given:
+        mvc.perform(post("/players/me/profile").with(WebUserSupport.webUser("position-validation"))
+                .with(csrf()).param("fullName", "Saved Name").param("phone", "+48 600 000 000")
+                .param("preferredPosition", "GK"))
+                .andExpect(redirectedUrl("/players/me"))
+
+        when:
+        def submission = mvc.perform(post("/players/me/profile").with(WebUserSupport.webUser("position-validation"))
+                .with(csrf()).param("fullName", "Typed Draft").param("phone", "+48 699 000 000")
+                .param("preferredPosition", roles as String[]))
+                .andExpect(redirectedUrl("/players/me")).andReturn()
+        def page = mvc.perform(get("/players/me").with(WebUserSupport.webUser("position-validation"))
+                .session(submission.request.session)).andExpect(status().isOk())
+                .andReturn().response.contentAsString
+
+        then:
+        page.contains('value="Typed Draft"')
+        page.contains('value="+48 699 000 000"')
+        jdbc.queryForList("""
+                SELECT pos.position FROM player_preferred_positions pos JOIN player_profiles p ON p.id = pos.profile_id
+                JOIN accounts a ON a.account_id = p.account_id WHERE a.idp_subject = 'position-validation'
+                ORDER BY pos.sort_order
+                """, String) == ["GK"]
+        jdbc.queryForObject("""
+                SELECT p.full_name FROM player_profiles p JOIN accounts a ON a.account_id = p.account_id
+                WHERE a.idp_subject = 'position-validation'
+                """, String) == "Saved Name"
+
+        where:
+        roles << [[""], ["DEFENDER", "DEFENDER"]]
+    }
+
+    def "BV-039: a saved phone without positions still gates home until the profile is completed"() {
+        given:
+        def actor = WebUserSupport.webUser("position-backfill")
+        mvc.perform(get("/players/me").with(actor)).andExpect(status().isOk())
+        assert jdbc.update("""
+                UPDATE player_profiles SET phone = '+48 600 000 000' WHERE account_id =
+                    (SELECT account_id FROM accounts WHERE idp_subject = 'position-backfill')
+                """) == 1
+
+        and:
+        mvc.perform(get("/").with(actor)).andExpect(redirectedUrl("/players/me"))
+        def prompt = mvc.perform(get("/players/me").with(actor)).andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        assert prompt.contains("Pick one or more")
+        assert markedRoles(selectRegion(prompt)).isEmpty()
+
+        when:
+        mvc.perform(post("/players/me/profile").with(actor).with(csrf())
+                .param("fullName", "Backfilled Player").param("phone", "+48 600 000 000")
+                .param("preferredPosition", "MIDFIELDER").param("preferredPosition", "GK"))
+                .andExpect(redirectedUrl("/players/me"))
+
+        then:
+        mvc.perform(get("/").with(actor)).andExpect(status().isOk())
+        def completed = mvc.perform(get("/players/me").with(actor)).andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        completed.contains("Midfielder, Goalkeeper (GK)")
     }
 
     def "a field failure elsewhere does NOT show the position hint"() {

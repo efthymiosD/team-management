@@ -1,12 +1,9 @@
 package com.decoupledx.teammanagement.ranking.domain;
 
+import com.decoupledx.teammanagement.playerprofile.adapter.api.CareerStatsInfo;
 import com.decoupledx.teammanagement.ranking.domain.port.PlayerStatsDataValue;
 import java.util.UUID;
 
-/**
- * The recalculation's per-player accumulator (mutable holder; the persisted
- * rows are the immutable port records).
- */
 final class StatsTotals {
 
     private String fullName;
@@ -14,21 +11,9 @@ final class StatsTotals {
     private int wins;
     private int draws;
     private int losses;
-    private int points;
 
-    StatsTotals(String fullName) {
+    void addGame(String fullName, boolean draw, boolean won) {
         this.fullName = fullName;
-    }
-
-    String fullName() {
-        return fullName;
-    }
-
-    void rename(String fullName) {
-        this.fullName = fullName;
-    }
-
-    void addGame(boolean draw, boolean won) {
         games++;
         if (draw) {
             draws++;
@@ -39,20 +24,16 @@ final class StatsTotals {
         }
     }
 
-    void addSeason(int games, int wins, int draws, int losses, int points) {
-        this.games += games;
-        this.wins += wins;
-        this.draws += draws;
-        this.losses += losses;
-        this.points += points;
+    CareerStatsInfo careerRow(UUID profileId) {
+        return new CareerStatsInfo(profileId, fullName, games, wins, draws, losses, points());
     }
 
-    int games() {
-        return games;
+    private int points() {
+        return RankingRules.WIN_POINTS * wins + RankingRules.DRAW_POINTS * draws;
     }
 
     PlayerStatsDataValue seasonRow(UUID teamId, UUID seasonId, UUID profileId, long order) {
         return new PlayerStatsDataValue(teamId, seasonId, profileId, fullName, games, wins,
-                draws, losses,
-                RankingRules.WIN_POINTS * wins + RankingRules.DRAW_POINTS * draws, order, 0L);
-    }}
+                draws, losses, points(), order, 0L);
+    }
+}

@@ -1,5 +1,11 @@
 package com.decoupledx.teammanagement.ranking
 
+import com.decoupledx.common.event.DomainEventPublisher
+import com.decoupledx.common.transaction.TransactionRunner
+import com.decoupledx.teammanagement.match.adapter.api.ResultDeleted
+import com.decoupledx.teammanagement.match.adapter.api.ResultEdited
+import com.decoupledx.teammanagement.match.adapter.api.ResultRecorded
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi
 import com.decoupledx.teammanagement.testinfra.JwtSupport
 import com.decoupledx.teammanagement.testinfra.PostgresIntegrationSpec
 import java.time.Instant
@@ -11,8 +17,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.test.web.servlet.MockMvc
 import tools.jackson.databind.ObjectMapper
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
@@ -29,6 +37,15 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
 
     @Autowired
     ObjectMapper json
+
+    @Autowired
+    PlayerProfileApi players
+
+    @Autowired
+    DomainEventPublisher events
+
+    @Autowired
+    TransactionRunner tx
 
     void cleanup() {
         truncate("matches", "match_ballots", "match_participant_snapshots",
@@ -174,8 +191,99 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
             stats*.registration_order == [1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L]
         }
         statsDerived
-        and: "the career accumulator is playerprofile's parked reaction (its subtask)"
-        rows("career_stats", " WHERE team_id = ?", UUID.fromString(teamId)) == 0
+        and: "career materializes in the same refresh"
+        rows("career_stats", " WHERE team_id = ?", UUID.fromString(teamId)) == 10
+    }
+
+    def "BV-049: career is rebuilt across seasons after record, edit, delete and stale event replay"() {
+        given:
+        def team = teamIdOf("admin-1", "Career team")
+        def otherTeam = teamIdOf("admin-1", "Other team")
+        def firstMatch = createdMatchId("admin-1", team, 10)
+        def roster = seedOptIns("admin-1", team, firstMatch, 2)
+        def otherMatch = createdMatchId("admin-1", otherTeam, 10)
+        def otherRoster = seedOptIns("admin-1", otherTeam, otherMatch, 2)
+        kickOff(firstMatch)
+        kickOff(otherMatch)
+        recordScore("admin-1", otherTeam, otherMatch, otherRoster, 0, 0)
+        assert awaitReaction(5000) { counters(otherTeam, otherRoster) == [[1, 0, 1, 0, 1], [1, 0, 1, 0, 1]] }
+        def otherBefore = career(otherTeam, otherRoster)
+
+        when:
+        def first = recordScore("admin-1", team, firstMatch, roster, 2, 0)
+        then:
+        awaitReaction(5000) { counters(team, roster) == [[1, 1, 0, 0, 3], [1, 0, 0, 1, 0]] }
+        career(team, otherRoster).isEmpty()
+
+        when:
+        mvc.perform(post("/api/teams/{teamId}/seasons/end", team).with(JwtSupport.account("admin-1")))
+                .andExpect(status().is2xxSuccessful())
+        def secondMatch = createdMatchId("admin-1", team, 10)
+        jdbc.update("""
+                INSERT INTO match_ballots (match_id, profile_id, voted_at)
+                SELECT ?, profile_id, voted_at FROM match_ballots WHERE match_id = ?
+                """, UUID.fromString(secondMatch), UUID.fromString(firstMatch))
+        kickOff(secondMatch)
+        def second = recordScore("admin-1", team, secondMatch, roster, 1, 1)
+        UUID actor = jdbc.queryForObject("SELECT created_by FROM match_results WHERE id = ?",
+                UUID, UUID.fromString(second.resultId))
+        then: "the same players contribute in both seasons"
+        second.seasonId != first.seasonId
+        awaitReaction(5000) { counters(team, roster) == [[2, 1, 1, 0, 4], [2, 0, 1, 1, 1]] }
+
+        when:
+        def route = "/api/teams/$team/matches/$secondMatch/result"
+        mvc.perform(put(route).with(JwtSupport.account("admin-1")).contentType("application/json")
+                .content('{"scoreA":0,"scoreB":1,"version":0}'))
+                .andExpect(status().isOk())
+        then:
+        awaitReaction(5000) { counters(team, roster) == [[2, 1, 0, 1, 3], [2, 1, 0, 1, 3]] }
+
+        when:
+        mvc.perform(delete(route).with(JwtSupport.account("admin-1")))
+                .andExpect(status().isNoContent())
+        then:
+        awaitReaction(5000) { counters(team, roster) == [[1, 1, 0, 0, 3], [1, 0, 0, 1, 0]] }
+
+        when: "record and edit are redelivered after the delete, followed by a duplicate delete"
+        def beforeReplay = career(team, roster)
+        def args = [second.resultId, team, second.seasonId, secondMatch].collect { UUID.fromString(it) }
+        Instant at = Instant.parse("2026-09-01T10:00:00Z")
+        [new ResultRecorded(*args, null, null, actor, at),
+         new ResultEdited(*args, null, null, actor, at),
+         new ResultDeleted(*args, null, null, actor, at)].each { event ->
+            tx.run {
+                events.publish(event)
+                null
+            }
+            assert awaitReaction(5000) {
+                rows("event_publication", " WHERE serialized_event LIKE ?", "%${second.resultId}%".toString()) == 0
+            }
+            assert career(team, roster) == beforeReplay
+        }
+        mvc.perform(delete("/api/teams/{teamId}/matches/{matchId}/result", team, firstMatch)
+                .with(JwtSupport.account("admin-1")))
+                .andExpect(status().isNoContent())
+        then: "the last result's deletion prunes all career rows for this team only"
+        awaitReaction(5000) { career(team, roster).isEmpty() }
+        career(otherTeam, otherRoster) == otherBefore
+    }
+
+    private Map recordScore(String admin, String team, String match, List<String> roster,
+                            int scoreA, int scoreB) {
+        String body = json.writeValueAsString([scoreA: scoreA, scoreB: scoreB,
+                sideA: [roster[0]], sideB: [roster[1]]])
+        json.readValue(record(admin, team, match, body)
+                .andExpect(status().isCreated()).andReturn().response.contentAsString, Map)
+    }
+
+    private List career(String team, List<String> roster) {
+        players.careerStats(UUID.fromString(team), roster.collect { UUID.fromString(it) })
+                .sort(false) { roster.indexOf(it.profileId().toString()) }
+    }
+
+    private List<List<Integer>> counters(String team, List<String> roster) {
+        career(team, roster).collect { [it.games(), it.wins(), it.draws(), it.losses(), it.points()] }
     }
 
     def "unauthorized result entry is rejected: member 403 NOT_TEAM_ADMIN, non-member 403 NOT_TEAM_MEMBER (BV-002)"() {

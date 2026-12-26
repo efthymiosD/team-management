@@ -1,6 +1,6 @@
 package com.decoupledx.teammanagement.webui;
 
-import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -27,7 +27,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 @RequiredArgsConstructor
 class ProfileCompletionGate implements HandlerInterceptor {
 
-    private final TeamApi teamApi;
+    private final PlayerProfileApi profileApi;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response,
@@ -40,7 +40,7 @@ class ProfileCompletionGate implements HandlerInterceptor {
         if (isExempt(request.getRequestURI())) {
             return true;
         }
-        if (!teamApi.myProfileIsComplete()) {
+        if (!profileApi.myProfileIsComplete()) {
             response.sendRedirect("/players/me");
             return false;
         }

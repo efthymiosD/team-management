@@ -19,24 +19,22 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/**
- * A person who participates in games — deliberately NOT an account. Profiles
- * may initially exist without an account (admin-created, claimable later via
- * a per-profile token); account linking is optional and unique (one profile
- * per account). Photos live in the uploads directory, referenced by web path
- * (ADR-0002). The contact set is a validated phone number (required on save)
- * plus an optional birthday; nationality is an ISO 3166-1 alpha-2 code.
- */
+/// A person who participates in games — deliberately NOT an account. Profiles
+/// may initially exist without an account (admin-created, claimable later via
+/// a per-profile token); account linking is optional and unique (one profile
+/// per account). Photos live in the uploads directory, referenced by web path
+/// (ADR-0002). The contact set is a validated phone number (required on save)
+/// plus an optional birthday; nationality is an ISO 3166-1 alpha-2 code.
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 class PlayerProfile {
 
     static final int NAME_MAX_LENGTH = 200;
 
-    /** Liberal international format (decision 8): leading +, digits/spaces, 7–20 chars. */
+    /// Liberal international format (decision 8): leading +, digits/spaces, 7–20 chars.
     private static final Pattern PHONE = Pattern.compile("^\\+[0-9][0-9 -]{5,18}[0-9]$");
 
-    /** ISO 3166-1 alpha-2: exactly two uppercase letters. */
+    /// ISO 3166-1 alpha-2: exactly two uppercase letters.
     private static final Pattern COUNTRY_CODE = Pattern.compile("^[A-Z]{2}$");
 
     private static final int BIRTH_YEAR_MIN = 1900;
@@ -84,17 +82,9 @@ class PlayerProfile {
                 null, now, now, 0L);
     }
 
-    /**
-     * Admin-managed registration of an unclaimed person: no account, the
-     * claim token lets them link their own account later. Phone is optional
-     * here (validated when given — the player completes it at claim time);
-     * nationality is an optional ISO country code.
-     */
-    /**
-     * Admin-managed registration carries the ordered preferred positions;
-     * the legacy import path may create position-less players (they balance
-     * on power only — no contribution to the position term).
-     */
+    /// Admin-managed registration carries the ordered preferred positions;
+    /// the legacy import path may create position-less players (they balance
+    /// on power only — no contribution to the position term).
     static PlayerProfile unclaimed(String fullName, String phone, LocalDate birthDate,
             String nationality, List<PreferredPosition> preferredPositions,
             String claimTokenHash, Instant now) {
@@ -129,7 +119,7 @@ class PlayerProfile {
                 .build();
     }
 
-    /** Claiming: binds the acting account and consumes the claim token (single use). */
+    /// Claiming: binds the acting account and consumes the claim token (single use).
     void linkAccount(UUID accountId, Instant now) {
         this.accountId = Objects.requireNonNull(accountId, "account id must not be null");
         this.updatedAt = now;
@@ -140,12 +130,10 @@ class PlayerProfile {
         this.updatedAt = now;
     }
 
-    /**
-     * Self-service profile edit — the full field set (name included).
-     * Phone is REQUIRED and validated (liberal international format);
-     * birthday must be a plausible past date; nationality must be an ISO
-     * 3166-1 alpha-2 code (blank normalizes to null).
-     */
+    /// Self-service profile edit — the full field set (name included).
+    /// Phone is REQUIRED and validated (liberal international format);
+    /// birthday must be a plausible past date; nationality must be an ISO
+    /// 3166-1 alpha-2 code (blank normalizes to null).
     void updateDetails(String fullName, String phone, LocalDate birthDate, String nationality,
             List<PreferredPosition> preferredPositions, Instant now) {
         this.fullName = validateName(fullName);
@@ -162,19 +150,16 @@ class PlayerProfile {
         this.updatedAt = now;
     }
 
-    /** The self-service required-info set is complete once a phone is saved. */
     boolean isComplete() {
-        return phone != null;
+        return phone != null && !preferredPositions.isEmpty();
     }
 
-    /**
-     * The ordered preferred-position list: NO duplicates (the balancer
-     * counts a multi-position player in EVERY listed bucket, so repeats
-     * would double-count). {@code required} separates the two regimes: the
-     * self-service save needs AT LEAST ONE role; the admin registration may
-     * create a position-less profile (the player completes it at first
-     * login via the completeness gate).
-     */
+    /// The ordered preferred-position list: NO duplicates (the balancer
+    /// counts a multi-position player in EVERY listed bucket, so repeats
+    /// would double-count). `required` separates the two regimes: the
+    /// self-service save needs AT LEAST ONE role; the admin registration may
+    /// create a position-less profile (the player completes it at first
+    /// login via the completeness gate).
     private static List<PreferredPosition> validatePositions(
             List<PreferredPosition> preferredPositions, boolean required) {
         if (preferredPositions == null || preferredPositions.isEmpty()) {
@@ -203,12 +188,10 @@ class PlayerProfile {
         return trimmed;
     }
 
-    /**
-     * Phone is the required contact field on self-service save: a blank
-     * value is a validation error there; admin-registered unclaimed profiles
-     * may exist without one (required=false) until claimed. A malformed
-     * value is always an error.
-     */
+    /// Phone is the required contact field on self-service save: a blank
+    /// value is a validation error there; admin-registered unclaimed profiles
+    /// may exist without one (required=false) until claimed. A malformed
+    /// value is always an error.
     private static String normalizePhone(String phone, boolean required) {
         if (phone == null) {
             if (required) {
@@ -240,10 +223,8 @@ class PlayerProfile {
         return birthDate;
     }
 
-    /**
-     * Nationality is optional; a given value must be an ISO 3166-1 alpha-2
-     * code (the searchable dropdown supplies codes; flags are presentation).
-     */
+    /// Nationality is optional; a given value must be an ISO 3166-1 alpha-2
+    /// code (the searchable dropdown supplies codes; flags are presentation).
     private static String normalizeNationality(String nationality) {
         if (nationality == null) {
             return null;
