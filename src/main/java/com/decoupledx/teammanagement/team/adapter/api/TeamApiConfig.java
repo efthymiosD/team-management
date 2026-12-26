@@ -1,6 +1,5 @@
 package com.decoupledx.teammanagement.team.adapter.api;
 
-import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.team.domain.port.CreateTeamService;
 import com.decoupledx.teammanagement.team.domain.port.ProfileClaimService;
 import com.decoupledx.teammanagement.team.domain.port.TeamAdministrationService;
@@ -17,11 +16,10 @@ class TeamApiConfig {
 
     @Bean
     TeamApi teamApi(CreateTeamService createTeamService, TeamQueryService teamQuery,
-            TeamRegistrationService registrations, PlayerProfileApi players,
-            TeamLogoService logos, TeamAdministrationService administrations,
-            TeamProfileManagementService profileManagement, TeamInviteService invites,
-            ProfileClaimService claims) {
-        return new TeamApiImpl(createTeamService, teamQuery, registrations, players, logos,
+                    TeamRegistrationService registrations, TeamLogoService logos,
+                    TeamAdministrationService administrations, TeamProfileManagementService profileManagement,
+                    TeamInviteService invites, ProfileClaimService claims) {
+        return new TeamApiImpl(createTeamService, teamQuery, registrations, logos,
                 administrations, profileManagement, invites, claims);
     }
 }

@@ -15,7 +15,7 @@ class PlayerProfilePhotoServiceImpl implements PlayerProfilePhotoService {
 
     @Override
     public PlayerProfileDataValue applyMyPhoto(String photoPath) {
-        // reaps the directory — never delete on the request path).
+        // reaps the directory — never delete on the request path
         PlayerProfileDataValue profile = currentPlayer.current();
         PlayerProfile changed = PlayerProfile.from(profile);
         changed.applyPhoto(photoPath, clock.instant());

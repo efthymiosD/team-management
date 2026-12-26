@@ -2,13 +2,9 @@ package com.decoupledx.teammanagement.ranking.domain.port;
 
 import java.util.UUID;
 
-/**
- * Inbound port for the standings derivation (recompute-from-source): the
- * (team, season) rows are rebuilt from a synchronous read of match's
- * results — the entry point the legacy import uses synchronously and the
- * Result* reactions call after commit.
- */
+/// Rebuilds the affected season and the team's career totals from the same
+/// persisted results snapshot, after taking the team projection lock.
 public interface StatsDerivationService {
 
-    void recomputeSeasonStandings(UUID teamId, UUID seasonId);
+    void refreshResultProjections(UUID teamId, UUID seasonId);
 }

@@ -4,16 +4,17 @@ import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.common.tokens.OneTimeTokens;
 import com.decoupledx.teammanagement.identity.adapter.api.AccountDirectoryApi;
 import com.decoupledx.teammanagement.identity.adapter.api.AccountId;
+import com.decoupledx.teammanagement.playerprofile.domain.port.CareerStatsDataValue;
+import com.decoupledx.teammanagement.playerprofile.domain.port.CareerStatsService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.CurrentPlayerProfile;
+import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerPowerService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileDataValue;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfilePhotoService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileRepository;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileService;
 import com.decoupledx.teammanagement.shared.ErrorCode;
-import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Collection;
-import java.util.List;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -28,7 +29,8 @@ class PlayerProfileApiImpl implements PlayerProfileApi {
     private final PlayerProfilePhotoService photoService;
     private final PlayerProfileRepository profiles;
     private final AccountDirectoryApi directory;
-    private final Clock clock;
+    private final CareerStatsService career;
+    private final PlayerPowerService powers;
 
     @Override
     public PlayerProfileInfo currentProfile() {
@@ -43,6 +45,28 @@ class PlayerProfileApiImpl implements PlayerProfileApi {
     @Override
     public boolean myProfileIsComplete() {
         return profileService.myProfileIsComplete();
+    }
+
+    @Override
+    public List<CareerStatsInfo> careerStats(UUID teamId, Collection<UUID> profileIds) {
+        return career.careerStats(teamId, profileIds).stream()
+                .map(row -> new CareerStatsInfo(row.profileId(), row.fullName(), row.games(),
+                        row.wins(), row.draws(), row.losses(), row.points()))
+                .toList();
+    }
+
+    @Override
+    public void replaceTeamCareer(UUID teamId, List<CareerStatsInfo> totals) {
+        career.replaceTeamCareer(teamId, totals.stream().map(row -> new CareerStatsDataValue(
+                row.profileId(), row.fullName(), row.games(), row.wins(), row.draws(),
+                row.losses(), row.points())).toList());
+    }
+
+    @Override
+    public List<PowerProfileInfo> powerProfiles(Collection<UUID> profileIds) {
+        return powers.powerProfiles(profileIds).stream()
+                .map(row -> new PowerProfileInfo(row.profileId(), row.power(), row.preferredPositions()))
+                .toList();
     }
 
     @Override
@@ -115,25 +139,18 @@ class PlayerProfileApiImpl implements PlayerProfileApi {
 
     @Override
     public PlayerProfileInfo profileByClaimToken(String rawToken) {
-        PlayerProfileDataValue profile = profiles
-                .findByClaimTokenHash(OneTimeTokens.hash(rawToken));
-        return profile != null ? view(profile, null) : null;
+        return view(profileService.claimableProfile(rawToken), null);
     }
 
     @Override
-    public PlayerProfileInfo profileByAccount(UUID accountId) {
-        PlayerProfileDataValue profile = profiles.findByAccount(accountId);
-        return profile != null ? view(profile, null) : null;
+    public PreparedClaimInfo prepareClaim(String rawToken) {
+        UUID accountId = profileService.claimingAccountId();
+        return new PreparedClaimInfo(profileService.claimableProfile(rawToken).id(), accountId);
     }
 
     @Override
-    public boolean consumeClaimToken(UUID profileId, String rawToken) {
-        return profiles.consumeClaimToken(profileId, OneTimeTokens.hash(rawToken));
-    }
-
-    @Override
-    public PlayerProfileInfo linkAccount(UUID profileId, UUID accountId) {
-        return view(profileService.linkAccount(profileId, accountId), null);
+    public PlayerProfileInfo redeemClaim(PreparedClaimInfo claim, String rawToken) {
+        return view(profileService.redeemClaim(claim.pendingProfileId(), claim.accountId(), rawToken), null);
     }
 
     private Map<UUID, String> emailsOf(List<PlayerProfileDataValue> profiles) {

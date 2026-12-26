@@ -32,8 +32,9 @@ class TeamRegistrationServiceImpl implements TeamRegistrationService {
     public PlayerProfileInfo registerPlayer(UUID teamId, String fullName, String phone,
             LocalDate birthDate, String nationality,
             List<PreferredPosition> preferredPositions) {
+        UUID adminProfileId = permissions.viewerProfileIdOrNull();
         return tx.run(() -> {
-            permissions.requireAdmin(teamId);
+            permissions.requireAdmin(teamId, adminProfileId);
             PlayerProfileInfo created = players.registerUnclaimedProfile(fullName, phone,
                     birthDate, nationality, preferredPositions);
             memberships.save(TeamMembership

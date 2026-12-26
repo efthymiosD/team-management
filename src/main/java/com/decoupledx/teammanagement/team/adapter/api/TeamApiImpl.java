@@ -1,6 +1,5 @@
 package com.decoupledx.teammanagement.team.adapter.api;
 
-import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
 import com.decoupledx.teammanagement.team.domain.port.CreateTeamService;
@@ -17,17 +16,12 @@ import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 
-/**
- * Facade over the team module's use-case and query ports — the only bean
- * other modules (incl. the webui) use for this module.
- */
 @RequiredArgsConstructor
 class TeamApiImpl implements TeamApi {
 
     private final CreateTeamService createTeamService;
     private final TeamQueryService teamQuery;
     private final TeamRegistrationService registrations;
-    private final PlayerProfileApi players;
     private final TeamLogoService logos;
     private final TeamAdministrationService administrations;
     private final TeamProfileManagementService profileManagement;
@@ -56,7 +50,7 @@ class TeamApiImpl implements TeamApi {
 
     @Override
     public List<TeamMemberPreviewInfo> memberPreviews(Collection<UUID> teamIds,
-            Collection<UUID> profileIds) {
+                                                      Collection<UUID> profileIds) {
         return teamQuery.memberPreviews(teamIds, profileIds);
     }
 
@@ -77,8 +71,8 @@ class TeamApiImpl implements TeamApi {
 
     @Override
     public PlayerProfileInfo registerMember(UUID teamId, String fullName, String phone,
-            LocalDate birthDate, String nationality,
-            List<PreferredPosition> preferredPositions) {
+                                            LocalDate birthDate, String nationality,
+                                            List<PreferredPosition> preferredPositions) {
         return registrations.registerPlayer(teamId, fullName, phone, birthDate, nationality,
                 preferredPositions);
     }
@@ -121,28 +115,6 @@ class TeamApiImpl implements TeamApi {
     @Override
     public TeamMemberInfo joinByInvite(UUID teamId, String rawToken) {
         return invites.joinByInvite(teamId, rawToken);
-    }
-
-    @Override
-    public PlayerProfileInfo myProfile() {
-        return players.currentProfile();
-    }
-
-    @Override
-    public boolean myProfileIsComplete() {
-        return players.myProfileIsComplete();
-    }
-
-    @Override
-    public PlayerProfileInfo applyMyPhoto(String photoPath) {
-        return players.applyMyPhoto(photoPath);
-    }
-
-    @Override
-    public PlayerProfileInfo applyMyProfile(String fullName, String phone, LocalDate birthDate,
-            String nationality, List<PreferredPosition> preferredPositions) {
-        return players.applyMyProfile(fullName, phone, birthDate, nationality,
-                preferredPositions);
     }
 
     @Override

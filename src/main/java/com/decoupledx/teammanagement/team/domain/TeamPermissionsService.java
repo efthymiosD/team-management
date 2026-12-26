@@ -9,12 +9,10 @@ import com.decoupledx.teammanagement.team.domain.port.TeamMembershipRepository;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 
-/**
- * The team module's acting-viewer gate, resolved through the identity +
- * playerprofile edges: an account with no linked profile is
- * NOT_TEAM_MEMBER (no provisioning side effect on a gated read); the admin
- * state is domain fact (never a JWT role).
- */
+/// The team module's acting-viewer gate, resolved through the identity +
+/// playerprofile edges: an account with no linked profile is
+/// NOT\_TEAM\_MEMBER (no provisioning side effect on a gated read); the admin
+/// state is domain fact (never a JWT role).
 @RequiredArgsConstructor
 class TeamPermissionsService {
 
@@ -33,7 +31,11 @@ class TeamPermissionsService {
 
     void requireAdmin(UUID teamId) {
         UUID viewer = viewerProfileIdOrNull();
-        TeamMembershipDataValue mine = memberships.find(teamId, viewer);
+        requireAdmin(teamId, viewer);
+    }
+
+    void requireAdmin(UUID teamId, UUID actorProfileId) {
+        TeamMembershipDataValue mine = memberships.find(teamId, actorProfileId);
         if (mine == null) {
             throw new BusinessException(ErrorCode.NOT_TEAM_MEMBER);
         }

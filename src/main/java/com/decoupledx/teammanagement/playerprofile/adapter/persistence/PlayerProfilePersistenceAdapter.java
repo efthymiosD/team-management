@@ -27,8 +27,8 @@ class PlayerProfilePersistenceAdapter implements PlayerProfileRepository {
     public PlayerProfileDataValue save(PlayerProfileDataValue profile) {
         if (profile.id() != null) {
             // UPDATE branch (row expected): constraint races at flush time
-            // surface honestly to the caller (the claim flow translates them
-            // per loss mode in ProfileClaimServiceImpl). On a miss the
+            // surface honestly to the caller (the claim service translates them
+            // per loss mode). On a miss the
             // fall-through INSERT handles the assigned-id provisioning flow,
             // with its own insert-race recovery.
             PlayerProfileEntity existing = profiles.findById(profile.id()).orElse(null);

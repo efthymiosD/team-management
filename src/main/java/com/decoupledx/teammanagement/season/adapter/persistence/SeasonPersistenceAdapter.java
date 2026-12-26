@@ -78,17 +78,13 @@ class SeasonPersistenceAdapter implements SeasonRepository {
         return rows.stream().findFirst();
     }
 
-    /**
-     * The lazy creation races two parallel first-writers: the guarded insert
-     * conflicts silently on (team_id, sequence) for the loser, whose
-     * subsequent read finds the winner's open season and queues on its row
-     * lock — no aborted transaction, honest serialization.
-     */
     private void lazilyCreateFirstSeason(UUID teamId) {
+        // Either season uniqueness index can win the race. Skip both conflicts without
+        // aborting the transaction so the caller can see the winner in a fresh statement.
         jdbc.update("INSERT INTO seasons (id, team_id, sequence, started_at) "
                 + "SELECT ?, ?, COALESCE((SELECT MAX(sequence) FROM seasons WHERE team_id = ?), 0) + 1, ? "
                 + "WHERE NOT EXISTS (SELECT 1 FROM seasons WHERE team_id = ? AND ended_at IS NULL) "
-                + "ON CONFLICT (team_id, sequence) DO NOTHING",
+                + "ON CONFLICT DO NOTHING",
                 UUID.randomUUID(), teamId, teamId, Timestamp.from(clock.instant()), teamId);
     }
 

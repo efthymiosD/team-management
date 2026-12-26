@@ -1,9 +1,9 @@
 package com.decoupledx.teammanagement.team
 
+import com.decoupledx.common.tokens.OneTimeTokens
+
 import com.decoupledx.teammanagement.testinfra.JwtSupport
 import com.decoupledx.teammanagement.testinfra.PostgresIntegrationSpec
-import java.io.File
-import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
@@ -185,11 +185,15 @@ class TeamMediaIntegrationSpec extends PostgresIntegrationSpec {
 
     // --- claim flow ---------------------------------------------------------
 
-    def "claiming binds the acting account to the unclaimed profile; token single-use"() {
+    def "BV-051: claiming binds the acting account to the unclaimed profile and spends the token"() {
         given:
         def teamId = teamIdOf("creator-1", "FC Dynamo")
         def body = registerPlayer("creator-1", teamId, "Jan Nowak")
-        def claimToken = json.readTree(body).get("claimToken").textValue()
+        def pending = json.readTree(body)
+        def claimToken = pending.get("claimToken").textValue()
+        UUID profileId = UUID.fromString(pending.get("profileId").textValue())
+        assert jdbc.queryForObject("SELECT claim_token_hash FROM player_profiles WHERE id = ?", String, profileId) ==
+                OneTimeTokens.hash(claimToken)
         when: "the invited person claims with their own account"
         mvc.perform(post("/api/claims").with(JwtSupport.account("claimer-1"))
                 .contentType("application/json")
@@ -207,6 +211,8 @@ class TeamMediaIntegrationSpec extends PostgresIntegrationSpec {
         def view = json.readTree(teamView(teamId))
         def jan = view.get("members").toList().find { it.get("fullName").textValue() == "Jan Nowak" }
         jan.get("claimed").booleanValue() == true
+        jan.get("profileId").textValue() == profileId.toString()
+        jdbc.queryForObject("SELECT claim_token_hash FROM player_profiles WHERE id = ?", String, profileId) == null
     }
 
     private String teamView(String teamId) {
@@ -263,7 +269,7 @@ class TeamMediaIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(jsonPath('$.title').value("CLAIM_TOKEN_UNKNOWN"))
     }
 
-    def "claiming a pending member with an account that ALREADY has a profile merges (their profile wins)"() {
+    def "BV-051: claiming a pending member with an existing profile merges rather than duplicating membership"() {
         given:
         def teamId = teamIdOf("creator-1", "FC Dynamo")
         def rawToken = json.readTree(registerPlayer("creator-1", teamId, "Jan Nowak"))
@@ -287,6 +293,28 @@ class TeamMediaIntegrationSpec extends PostgresIntegrationSpec {
                 .andReturn().response.contentAsString).get("members").toList()
                 .find { it.get("mine").booleanValue() }
         claimerRow.get("profileId").textValue() == json.readTree(claimed).get("profileId").textValue()
+    }
+
+    def "BV-051: merging across teams moves the pending membership and removes the placeholder"() {
+        given:
+        def teamId = teamIdOf("creator-1", "Pending team")
+        def otherTeam = teamIdOf("claimer-1", "Claimant team")
+        def pending = json.readTree(registerPlayer("creator-1", teamId, "Pending Name"))
+        UUID pendingId = UUID.fromString(pending.get("profileId").textValue())
+        UUID existingId = jdbc.queryForObject("SELECT profile_id FROM team_memberships WHERE team_id = ?",
+                UUID, UUID.fromString(otherTeam))
+        def token = pending.get("claimToken").textValue()
+
+        expect:
+        mvc.perform(post("/api/claims").with(JwtSupport.account("claimer-1"))
+                .contentType("application/json").content(json.writeValueAsString([claimToken: token])))
+                .andExpect(status().isOk()).andExpect(jsonPath('$.profileId').value(existingId.toString()))
+        jdbc.queryForObject("SELECT count(*) FROM player_profiles WHERE id = ?", Integer, pendingId) == 0
+        jdbc.queryForObject("SELECT count(*) FROM team_memberships WHERE profile_id = ?", Integer, pendingId) == 0
+        jdbc.queryForObject("SELECT count(*) FROM team_memberships WHERE profile_id = ?", Integer, existingId) == 2
+        mvc.perform(post("/api/claims").with(JwtSupport.account("claimer-2"))
+                .contentType("application/json").content(json.writeValueAsString([claimToken: token])))
+                .andExpect(status().isNotFound()).andExpect(jsonPath('$.title').value("CLAIM_TOKEN_UNKNOWN"))
     }
 
     def "uploads never leave orphan test bytes: directory only holds served files"() {

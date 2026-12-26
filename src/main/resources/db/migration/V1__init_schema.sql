@@ -232,8 +232,8 @@ CREATE TABLE player_power
 
 -- ---------------------------------------------------------------------------
 -- Player stats (season-scoped): the ranking counters
--- per (team, season, player) — recomputed from results in the same
--- transaction as every result write/edit/delete (results are the single
+-- per (team, season, player) — recomputed after each committed result
+-- write/edit/delete (results are the single
 -- source of truth). `registration_order` is the per-(team, player) lifetime
 -- tiebreaker of the ranking comparator.
 -- ---------------------------------------------------------------------------
@@ -251,15 +251,13 @@ CREATE TABLE player_stats
     registration_order BIGINT       NOT NULL,
     version            BIGINT       NOT NULL DEFAULT 0,
     CONSTRAINT player_stats_pk PRIMARY KEY (team_id, season_id, profile_id),
-    CONSTRAINT player_stats_registration_order_unique UNIQUE (team_id, registration_order)
+    CONSTRAINT player_stats_registration_order_unique UNIQUE (team_id, season_id, registration_order)
 );
 
 -- ---------------------------------------------------------------------------
 -- Career stats (per team + player): the CROSS-SEASON
--- accumulator behind the persistent tier — recomputed in every
--- recalculation transaction as the sum over the team's player_stats rows
--- across all seasons (same-source idempotence: season stats from results,
--- career stats from season stats — no incremental drift). The tier is
+-- accumulator behind the persistent tier — recomputed from the team's
+-- recorded results across all seasons in the projection transaction. The tier is
 -- derived read-time from `points` and therefore persists across seasons.
 -- ---------------------------------------------------------------------------
 CREATE TABLE career_stats
@@ -307,6 +305,7 @@ CREATE TABLE match_results
             OR (match_id IS NULL AND dataset_id IS NOT NULL AND source_row IS NOT NULL))
 );
 CREATE UNIQUE INDEX match_results_one_per_match ON match_results (match_id) WHERE match_id IS NOT NULL;
+CREATE INDEX match_results_by_team ON match_results (team_id, created_at, id);
 CREATE UNIQUE INDEX match_results_dataset_row_unique
     ON match_results (dataset_id, source_row) WHERE dataset_id IS NOT NULL AND source_row IS NOT NULL;
 

@@ -67,11 +67,10 @@ class TeamDomainConfig {
     }
 
     @Bean
-    ProfileClaimService profileClaimService(CurrentAccountApi accounts, PlayerProfileApi players,
+    ProfileClaimService profileClaimService(PlayerProfileApi players,
             TeamMembershipRepository memberships, TeamRepository teams,
             TeamPermissionsService permissions, TransactionRunner tx) {
-        return new ProfileClaimServiceImpl(accounts, players, memberships, teams, permissions,
-                tx);
+        return new ProfileClaimServiceImpl(players, memberships, teams, permissions, tx);
     }
 
     @Bean

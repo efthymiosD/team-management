@@ -2,6 +2,7 @@ package com.decoupledx.teammanagement.playerprofile.domain;
 
 import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.common.tokens.OneTimeTokens;
+import com.decoupledx.teammanagement.identity.adapter.api.CurrentAccountApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
 import com.decoupledx.teammanagement.playerprofile.domain.port.CurrentPlayerProfile;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileDataValue;
@@ -22,6 +23,7 @@ class PlayerProfileServiceImpl implements PlayerProfileService {
     private final CurrentPlayerProfile currentPlayer;
     private final PlayerProfileRepository profiles;
     private final Clock clock;
+    private final CurrentAccountApi accounts;
 
     @Override
     public boolean myProfileIsComplete() {
@@ -38,7 +40,32 @@ class PlayerProfileServiceImpl implements PlayerProfileService {
     }
 
     @Override
-    public PlayerProfileDataValue linkAccount(UUID profileId, UUID accountId) {
+    public PlayerProfileDataValue claimableProfile(String rawToken) {
+        PlayerProfileDataValue pending = profiles.findByClaimTokenHash(OneTimeTokens.hash(rawToken));
+        if (pending == null) {
+            throw new BusinessException(ErrorCode.CLAIM_TOKEN_UNKNOWN);
+        }
+        if (pending.accountId() != null) {
+            throw new BusinessException(ErrorCode.PROFILE_ALREADY_CLAIMED);
+        }
+        return pending;
+    }
+
+    @Override
+    public UUID claimingAccountId() {
+        return UUID.fromString(accounts.currentAccountId().value());
+    }
+
+    @Override
+    public PlayerProfileDataValue redeemClaim(UUID profileId, UUID accountId, String rawToken) {
+        if (!profiles.consumeClaimToken(profileId, OneTimeTokens.hash(rawToken))) {
+            throw new BusinessException(ErrorCode.PROFILE_ALREADY_CLAIMED);
+        }
+        PlayerProfileDataValue existing = profiles.findByAccount(accountId);
+        return existing != null ? existing : linkAccount(profileId, accountId);
+    }
+
+    private PlayerProfileDataValue linkAccount(UUID profileId, UUID accountId) {
         PlayerProfileDataValue claimable = profiles.find(profileId);
         if (claimable == null) {
             throw new BusinessException(ErrorCode.CLAIM_TOKEN_UNKNOWN);
@@ -63,7 +90,11 @@ class PlayerProfileServiceImpl implements PlayerProfileService {
 
     @Override
     public PlayerProfileDataValue regenerateClaimToken(UUID profileId, String claimTokenHash) {
-        PlayerProfile refreshed = PlayerProfile.from(profiles.find(profileId));
+        PlayerProfileDataValue pending = profiles.find(profileId);
+        if (pending == null || pending.accountId() != null) {
+            throw new BusinessException(ErrorCode.PROFILE_ALREADY_CLAIMED);
+        }
+        PlayerProfile refreshed = PlayerProfile.from(pending);
         refreshed.setClaimTokenHash(claimTokenHash);
         return profiles.save(refreshed.toData());
     }
