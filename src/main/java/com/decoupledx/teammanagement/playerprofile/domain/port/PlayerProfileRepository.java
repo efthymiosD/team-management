@@ -12,6 +12,12 @@ public interface PlayerProfileRepository {
 
     PlayerProfileDataValue save(PlayerProfileDataValue profile);
 
+    /// Persists an account link; version and account uniqueness races surface as claim conflicts.
+    PlayerProfileDataValue saveClaimedProfile(PlayerProfileDataValue profile);
+
+    /// Persists the replacement hash; a lost version race surfaces as already claimed.
+    PlayerProfileDataValue saveRegeneratedClaim(PlayerProfileDataValue profile);
+
     PlayerProfileDataValue find(UUID profileId);
 
     PlayerProfileDataValue findByAccount(UUID accountId);

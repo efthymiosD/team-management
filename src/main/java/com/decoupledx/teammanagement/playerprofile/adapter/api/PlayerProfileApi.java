@@ -27,9 +27,14 @@ public interface PlayerProfileApi {
     /// Replaces the complete career projection for this team, removing omitted rows.
     void replaceTeamCareer(UUID teamId, List<CareerStatsInfo> totals);
 
-    /// Internal batch read of person-wide power and ordered positions.
+    /// Internal batch read of derived display power and ordered positions.
+    /// The display score is not a stored rating, an estimator input or a side-selection input.
     /// Unknown profiles are omitted; unrated profiles resolve to the configured default without a write.
     List<PowerProfileInfo> powerProfiles(Collection<UUID> profileIds);
+
+    /// Full-precision internal batch read of the served person-wide estimates and ordered positions.
+    /// Unknown profiles are omitted; an initial estimate has no projection metadata and creates no row.
+    List<RatingProfileInfo> ratingProfiles(Collection<UUID> profileIds);
 
     /// Replaces the acting account's own profile photo (web path under /uploads).
     PlayerProfileInfo applyMyPhoto(String photoPath);
@@ -53,7 +58,7 @@ public interface PlayerProfileApi {
     /// One profile brief, or null for an unknown id.
     PlayerProfileInfo profile(UUID profileId);
 
-    /// Batched profile briefs (ONE query + ONE batched e-mail lookup) — the
+    /// Batched profile briefs (at most one batched e-mail lookup) — the
     /// team roster views' read edge; unknown ids are absent from the result.
     List<PlayerProfileInfo> profilesByIds(Collection<UUID> profileIds);
 

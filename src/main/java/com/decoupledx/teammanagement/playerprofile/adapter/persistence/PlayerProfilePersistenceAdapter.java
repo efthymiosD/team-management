@@ -1,8 +1,11 @@
 package com.decoupledx.teammanagement.playerprofile.adapter.persistence;
+
+import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.common.transaction.TransactionRunner;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileDataValue;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileRepository;
+import com.decoupledx.teammanagement.shared.ErrorCode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -26,17 +29,10 @@ class PlayerProfilePersistenceAdapter implements PlayerProfileRepository {
     @Override
     public PlayerProfileDataValue save(PlayerProfileDataValue profile) {
         if (profile.id() != null) {
-            // UPDATE branch (row expected): constraint races at flush time
-            // surface honestly to the caller (the claim service translates them
-            // per loss mode). On a miss the
-            // fall-through INSERT handles the assigned-id provisioning flow,
-            // with its own insert-race recovery.
+            // On a miss the INSERT handles assigned-id provisioning, with its own insert-race recovery.
             PlayerProfileEntity existing = profiles.findById(profile.id()).orElse(null);
             if (existing != null) {
-                existing.syncFrom(profile);
-                PlayerProfileDataValue saved = profiles.saveAndFlush(existing).toData();
-                replacePositions(saved.id(), profile);
-                return withPositions(saved, profile.preferredPositions());
+                return update(existing, profile);
             }
         }
         try {
@@ -52,6 +48,38 @@ class PlayerProfilePersistenceAdapter implements PlayerProfileRepository {
         } catch (ConcurrencyFailureException deadlock) {
             return recoverExistingOrRethrow(profile, deadlock);
         }
+    }
+
+    @Override
+    public PlayerProfileDataValue saveClaimedProfile(PlayerProfileDataValue profile) {
+        try {
+            return saveClaimChange(profile);
+        } catch (DataIntegrityViolationException accountUniqueRace) {
+            throw new BusinessException(ErrorCode.ACCOUNT_ALREADY_PROFILED);
+        }
+    }
+
+    @Override
+    public PlayerProfileDataValue saveRegeneratedClaim(PlayerProfileDataValue profile) {
+        return saveClaimChange(profile);
+    }
+
+    private PlayerProfileDataValue saveClaimChange(PlayerProfileDataValue profile) {
+        try {
+            PlayerProfileEntity existing = profiles.findById(profile.id())
+                    .orElseThrow(() -> new BusinessException(ErrorCode.PROFILE_ALREADY_CLAIMED));
+            return update(existing, profile);
+        } catch (ConcurrencyFailureException claimRace) {
+            // Fail closed on the lost version/lock race; never recover with SQL inside this transaction.
+            throw new BusinessException(ErrorCode.PROFILE_ALREADY_CLAIMED);
+        }
+    }
+
+    private PlayerProfileDataValue update(PlayerProfileEntity existing, PlayerProfileDataValue profile) {
+        existing.syncFrom(profile);
+        PlayerProfileDataValue saved = profiles.saveAndFlush(existing).toData();
+        replacePositions(saved.id(), profile);
+        return withPositions(saved, profile.preferredPositions());
     }
 
     private PlayerProfileDataValue recoverExistingOrRethrow(PlayerProfileDataValue profile,

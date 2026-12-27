@@ -6,21 +6,23 @@ import com.decoupledx.teammanagement.identity.adapter.api.CurrentAccountApi;
 import com.decoupledx.teammanagement.playerprofile.domain.port.CareerStatsRepository;
 import com.decoupledx.teammanagement.playerprofile.domain.port.CareerStatsService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.CurrentPlayerProfile;
-import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerPowerRepository;
-import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerPowerService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.DisplayPowerService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerClaimService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfilePhotoService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileReadService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileRepository;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerRatingRepository;
+import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerRatingService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.RatingCalculation;
 import java.time.Clock;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/**
- * The playerprofile module's domain beans (ADR-0001: one domain config owns
- * them).
- */
 @Configuration
+@EnableConfigurationProperties(RatingParametersConfig.class)
 class PlayerProfileDomainConfig {
 
     @Bean
@@ -29,9 +31,24 @@ class PlayerProfileDomainConfig {
     }
 
     @Bean
-    PlayerPowerService playerPowerService(PlayerPowerRepository powers,
+    RatingCalculation ratingCalculation(RatingParametersConfig parameters) {
+        return new TrueSkillService(parameters);
+    }
+
+    @Bean
+    PlayerRatingService playerRatingService(PlayerRatingRepository ratings, RatingCalculation calculation) {
+        return new PlayerRatingServiceImpl(ratings, calculation.initialEstimate());
+    }
+
+    @Bean
+    DisplayPowerService displayPowerService(PlayerRatingService ratings, RatingCalculation calculation,
             @Value("${app.ranking.default-power-score}") int defaultPower) {
-        return new PlayerPowerServiceImpl(powers, defaultPower);
+        return new DisplayPowerServiceImpl(ratings, calculation.initialEstimate().mean(), defaultPower);
+    }
+
+    @Bean
+    ProfileContactsService profileContactsService(AccountDirectoryApi directory) {
+        return new ProfileContactsService(directory);
     }
 
     @Bean
@@ -41,15 +58,27 @@ class PlayerProfileDomainConfig {
     }
 
     @Bean
+    PlayerProfileReadService playerProfileReadService(CurrentPlayerProfile currentPlayerProfile,
+            PlayerProfileRepository profiles, ProfileContactsService contacts) {
+        return new PlayerProfileReadServiceImpl(currentPlayerProfile, profiles, contacts);
+    }
+
+    @Bean
+    PlayerClaimService playerClaimService(PlayerProfileRepository profiles, Clock clock,
+            CurrentAccountApi accounts, ProfileContactsService contacts) {
+        return new PlayerClaimServiceImpl(profiles, clock, accounts, contacts);
+    }
+
+    @Bean
     PlayerProfileService playerProfileService(CurrentPlayerProfile currentPlayerProfile,
-            PlayerProfileRepository profiles, Clock clock, CurrentAccountApi accounts) {
-        return new PlayerProfileServiceImpl(currentPlayerProfile, profiles, clock, accounts);
+            PlayerProfileRepository profiles, Clock clock, ProfileContactsService contacts) {
+        return new PlayerProfileServiceImpl(currentPlayerProfile, profiles, clock, contacts);
     }
 
     @Bean
     PlayerProfilePhotoService playerProfilePhotoService(
             CurrentPlayerProfile currentPlayerProfile, PlayerProfileRepository profiles,
-            Clock clock) {
-        return new PlayerProfilePhotoServiceImpl(currentPlayerProfile, profiles, clock);
+            Clock clock, ProfileContactsService contacts) {
+        return new PlayerProfilePhotoServiceImpl(currentPlayerProfile, profiles, clock, contacts);
     }
 }

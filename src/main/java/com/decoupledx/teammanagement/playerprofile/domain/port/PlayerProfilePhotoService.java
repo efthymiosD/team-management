@@ -4,6 +4,6 @@ package com.decoupledx.teammanagement.playerprofile.domain.port;
 /// the profile is resolved inside (ADR-0002) and provisioned on first use.
 public interface PlayerProfilePhotoService {
 
-    PlayerProfileDataValue applyMyPhoto(String photoPath);
+    ProfileContactDataValue applyMyPhoto(String photoPath);
 
 }

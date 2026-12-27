@@ -82,9 +82,7 @@ class PlayerProfile {
                 null, now, now, 0L);
     }
 
-    /// Admin-managed registration carries the ordered preferred positions;
-    /// the legacy import path may create position-less players (they balance
-    /// on power only — no contribution to the position term).
+    // Unlike self-service edits, registration and legacy import permit absent positions.
     static PlayerProfile unclaimed(String fullName, String phone, LocalDate birthDate,
             String nationality, List<PreferredPosition> preferredPositions,
             String claimTokenHash, Instant now) {

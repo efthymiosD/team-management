@@ -1,0 +1,14 @@
+package com.decoupledx.teammanagement.playerprofile.domain.port;
+
+/// Pure internal match calculations; side lists are frozen pre-match estimates.
+/// Only named slots are returned, in their original order. Nothing is published or stored.
+public interface RatingCalculation {
+
+    RatingEstimateDataValue initialEstimate();
+
+    RatingForecastDataValue forecast(RatingSideDataValue sideA, RatingSideDataValue sideB);
+
+    RatingUpdateDataValue classic(RatingSideDataValue sideA, RatingSideDataValue sideB, int scoreA, int scoreB);
+
+    RatingUpdateDataValue goalMarginWeighted(RatingSideDataValue sideA, RatingSideDataValue sideB, int scoreA, int scoreB);
+}

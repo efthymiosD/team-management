@@ -231,7 +231,7 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
         opened.fullList.every { it.games == 0 && it.points == 0 && it.rank == null }
         opened.fullList.collectEntries { [it.profileId, [it.careerPoints, it.careerTier]] } ==
                 before.fullList.collectEntries { [it.profileId, [it.careerPoints, it.careerTier]] }
-        jdbc.queryForObject("SELECT count(*) FROM player_power WHERE profile_id = ?", Integer, uuid(member)) == 0
+        jdbc.queryForObject("SELECT count(*) FROM player_ratings WHERE profile_id = ?", Integer, uuid(member)) == 0
     }
 
     def "test_BV-042 a team's close does not affect a second team even with shared player identity"() {

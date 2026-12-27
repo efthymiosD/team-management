@@ -3,7 +3,6 @@ package com.decoupledx.teammanagement.playerprofile.domain.port;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.UUID;
 
 /// The acting account manages ITS OWN player profile — the full self-service
 /// field set (name, phone, birthday, nationality). "me" variant: the profile
@@ -15,22 +14,6 @@ public interface PlayerProfileService {
     /// Whether the acting account's required info is saved (gate input).
     boolean myProfileIsComplete();
 
-    /// Creates an unclaimed profile carrying the SHA-256 HASH of the given
-    /// raw claim token (the raw token exists exactly once — ADR-0003).
-    PlayerProfileDataValue registerUnclaimedProfile(String fullName, String phone,
-            LocalDate birthDate, String nationality,
-            List<PreferredPosition> preferredPositions, String rawClaimToken);
-
-    PlayerProfileDataValue claimableProfile(String rawToken);
-
-    UUID claimingAccountId();
-
-    PlayerProfileDataValue redeemClaim(UUID profileId, UUID accountId, String rawToken);
-
-    /// Replaces a pending profile's claim-token hash (one active link);
-    /// the version race surfaces as the honest already-claimed conflict.
-    PlayerProfileDataValue regenerateClaimToken(UUID profileId, String claimTokenHash);
-
-    PlayerProfileDataValue applyMyProfile(String fullName, String phone, LocalDate birthDate,
+    ProfileContactDataValue applyMyProfile(String fullName, String phone, LocalDate birthDate,
             String nationality, List<PreferredPosition> preferredPositions);
 }

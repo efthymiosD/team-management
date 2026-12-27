@@ -1,12 +1,12 @@
 package com.decoupledx.teammanagement.playerprofile.adapter.api;
 
-import com.decoupledx.teammanagement.identity.adapter.api.AccountDirectoryApi;
 import com.decoupledx.teammanagement.playerprofile.domain.port.CareerStatsService;
-import com.decoupledx.teammanagement.playerprofile.domain.port.CurrentPlayerProfile;
-import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerPowerService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.DisplayPowerService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerClaimService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfilePhotoService;
-import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileRepository;
+import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileReadService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerRatingService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -14,11 +14,9 @@ import org.springframework.context.annotation.Configuration;
 class PlayerProfileApiConfig {
 
     @Bean
-    PlayerProfileApi playerprofileApi(CurrentPlayerProfile currentPlayer,
-                                      PlayerProfileService profileService, PlayerProfilePhotoService photoService,
-                                      PlayerProfileRepository profiles, AccountDirectoryApi directory,
-                                      CareerStatsService career, PlayerPowerService powers) {
-        return new PlayerProfileApiImpl(currentPlayer, profileService, photoService, profiles,
-                directory, career, powers);
+    PlayerProfileApi playerprofileApi(PlayerProfileReadService profiles, PlayerProfileService profileService,
+            PlayerProfilePhotoService photoService, PlayerClaimService claims, CareerStatsService career,
+            PlayerRatingService ratings, DisplayPowerService displayPower) {
+        return new PlayerProfileApiImpl(profiles, profileService, photoService, claims, career, ratings, displayPower);
     }
 }

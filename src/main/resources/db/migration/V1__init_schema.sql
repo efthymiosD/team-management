@@ -45,8 +45,8 @@ CREATE UNIQUE INDEX teams_name_unique ON teams (name);
 -- phone number (required on save) plus an optional birthday; nationality is
 -- an ISO 3166-1 alpha-2 country code (flag rendering is presentation-only).
 -- The preferred positions are an ORDERED multi-selection (child table below):
--- primary first; at least one is required on self-service save — imported
--- players may have none (they balance on power only).
+-- primary first; at least one is required on self-service save. Registration
+-- and legacy import permit absent positions.
 -- photo_path is the uploaded photo's web path. claim_token_hash stores the
 -- SHA-256 of the single-use claim token — the RAW token appears exactly once
 -- (in the admin registration response / minted link) and never at rest
@@ -214,20 +214,21 @@ CREATE TABLE seasons
 CREATE UNIQUE INDEX seasons_one_open_per_team ON seasons (team_id) WHERE ended_at IS NULL;
 
 -- ---------------------------------------------------------------------------
--- Player power: ONE current power score per person —
--- player-level, not per team/season (the person's skill does not fork per
--- team; season history lives in the archives and the audit snapshots). No
--- row exists until an admin first sets a value: reads fall back to the
--- configured default (lazy default — no backfill, no cross-module coupling).
+-- TrueSkill rating is global per profile. An unrated player has no served row;
+-- the classic comparison projection is never used as a fallback.
 -- ---------------------------------------------------------------------------
-CREATE TABLE player_power
+CREATE TABLE player_ratings
 (
-    profile_id UUID        NOT NULL PRIMARY KEY,
-    power      INT         NOT NULL,
-    updated_by UUID        NOT NULL REFERENCES player_profiles (id),
-    updated_at TIMESTAMPTZ NOT NULL,
-    version    BIGINT      NOT NULL DEFAULT 0,
-    CONSTRAINT player_power_range_check CHECK (power BETWEEN 0 AND 100)
+    profile_id        UUID             NOT NULL REFERENCES player_profiles (id) ON DELETE CASCADE,
+    projection        TEXT             NOT NULL CHECK (projection IN ('SERVED', 'CLASSIC_COMPARISON')),
+    mean              DOUBLE PRECISION NOT NULL CHECK (mean > '-Infinity' AND mean < 'Infinity'),
+    variance          DOUBLE PRECISION NOT NULL CHECK (variance > 0 AND variance < 'Infinity'),
+    rated_appearances BIGINT           NOT NULL CHECK (rated_appearances > 0),
+    last_played_at    TIMESTAMPTZ      NOT NULL CHECK (isfinite(last_played_at)),
+    revision          BIGINT           NOT NULL CHECK (revision >= 0),
+    model_identifier  TEXT             NOT NULL CHECK (model_identifier <> ''),
+    parameter_version TEXT             NOT NULL CHECK (parameter_version <> ''),
+    PRIMARY KEY (profile_id, projection)
 );
 
 -- ---------------------------------------------------------------------------
@@ -380,10 +381,8 @@ CREATE TABLE assignment_sides
 );
 
 -- ---------------------------------------------------------------------------
--- Proposal strengths: the STRENGTH snapshot the balancer consumed
--- — the RESOLVED power score (incl. the configured default) and the
--- preferred position list at proposal time, so the
--- audit survives later power edits and the config changing.
+-- Legacy schema for proposal-input snapshots. Its `power` column is not
+-- the Playerprofile display score or a stored TrueSkill rating.
 -- ---------------------------------------------------------------------------
 CREATE TABLE proposal_strengths
 (
