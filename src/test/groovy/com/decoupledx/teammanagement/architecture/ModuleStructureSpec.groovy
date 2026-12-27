@@ -123,6 +123,20 @@ class ModuleStructureSpec extends Specification {
                 .check(CLASSES)
     }
 
+    def "Playerprofile API delegates reads and claim work to domain services"() {
+        expect:
+        noClasses().that().resideInAPackage("..playerprofile.adapter.api")
+                .and().haveSimpleNameStartingWith("PlayerProfileApi")
+                .should().dependOnClassesThat()
+                .resideInAnyPackage("..identity..", "..adapter.persistence..", "org.springframework.dao..",
+                        "com.decoupledx.common.tokens..", "com.decoupledx.common.error..")
+                .check(CLASSES)
+        noClasses().that().resideInAPackage("..playerprofile.adapter.api")
+                .and().haveSimpleNameStartingWith("PlayerProfileApi")
+                .should().dependOnClassesThat().haveSimpleNameEndingWith("Repository")
+                .check(CLASSES)
+    }
+
     def "every type is a top-level type (records in their own files)"() {
         expect:
         noClasses()

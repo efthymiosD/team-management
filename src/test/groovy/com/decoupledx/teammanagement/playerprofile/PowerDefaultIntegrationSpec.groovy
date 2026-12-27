@@ -15,7 +15,7 @@ class PowerDefaultIntegrationSpec extends PostgresIntegrationSpec {
         truncate("player_profiles", "team_memberships")
     }
 
-    def "The configured default of 60 does not create a rating or an appearance"() {
+    def "BV-057: the configured default of 60 does not change the initial distribution or create an appearance"() {
         given:
         UUID id = players.registerUnclaimedProfile("Unrated Player", "+48 600 000 000",
                 null, null, []).profileId()
@@ -24,7 +24,15 @@ class PowerDefaultIntegrationSpec extends PostgresIntegrationSpec {
         expect:
         players.powerProfiles([id]) == expected
         players.powerProfiles([id]) == expected
-        jdbc.queryForObject("SELECT count(*) FROM player_power WHERE profile_id = ?", Integer, id) == 0
+        players.ratingProfiles([id]).with { ratings ->
+            assert ratings.size() == 1
+            assert ratings[0].mean() == 25d
+            assert ratings[0].sigma() == 25d / 3
+            assert ratings[0].projection() == null
+            assert ratings[0].ratedAppearances() == 0
+            true
+        }
+        jdbc.queryForObject("SELECT count(*) FROM player_ratings WHERE profile_id = ?", Integer, id) == 0
         jdbc.queryForObject("SELECT count(*) FROM result_sides WHERE profile_id = ?", Integer, id) == 0
         jdbc.queryForObject("SELECT count(*) FROM career_stats WHERE profile_id = ?", Integer, id) == 0
     }

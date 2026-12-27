@@ -4,7 +4,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
-public interface PlayerPowerService {
+public interface PlayerRatingRepository {
 
-    List<PowerProfileDataValue> powerProfiles(Collection<UUID> profileIds);
+    List<RatingProfileDataValue> findServedProfiles(Collection<UUID> profileIds);
 }

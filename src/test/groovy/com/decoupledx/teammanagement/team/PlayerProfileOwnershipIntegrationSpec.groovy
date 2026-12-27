@@ -48,11 +48,11 @@ class PlayerProfileOwnershipIntegrationSpec extends PostgresIntegrationSpec {
                         (second): [50, []]]
 
         expect:
-        jdbc.queryForObject("SELECT count(*) FROM player_power", Integer) == 0
+        jdbc.queryForObject("SELECT count(*) FROM player_ratings", Integer) == 0
         players.powerProfiles(ids).collectEntries { [(it.profileId()): [it.power(), it.preferredPositions()]] } == expected
         players.powerProfiles(ids).collectEntries { [(it.profileId()): [it.power(), it.preferredPositions()]] } == expected
         players.powerProfiles([]).isEmpty()
-        jdbc.queryForObject("SELECT count(*) FROM player_power", Integer) == 0
+        jdbc.queryForObject("SELECT count(*) FROM player_ratings", Integer) == 0
     }
 
     def "BV-035: neither module nor admin web or REST routes can set player power"() {
@@ -83,7 +83,37 @@ class PlayerProfileOwnershipIntegrationSpec extends PostgresIntegrationSpec {
         mvc.perform(post("/teams/{teamId}/members/{profileId}/power", teamId, target)
                 .with(WebUserSupport.webAdmin("platform-admin")).with(csrf()).param("power", "78"))
                 .andExpect(status().isNotFound())
-        jdbc.queryForObject("SELECT count(*) FROM player_power", Integer) == 0
+        jdbc.queryForObject("SELECT count(*) FROM player_ratings", Integer) == 0
+    }
+
+    def "batch profile contacts preserve missing emails and never expose claim tokens"() {
+        given:
+        UUID teamId = createTeam("captain", "Contact test team")
+        createTeam("no-email", "Second test team")
+        Map issued = register(teamId, "Pending player", ["GK"])
+        UUID pendingId = UUID.fromString(issued.profileId)
+        UUID captain = players.profileIdForAccount(accountId("captain"))
+        UUID noEmail = players.profileIdForAccount(accountId("no-email"))
+        UUID unknown = UUID.randomUUID()
+        jdbc.update("UPDATE accounts SET email = ? WHERE account_id = ?", "captain@example.test", accountId("captain"))
+        jdbc.update("UPDATE accounts SET email = NULL WHERE account_id = ?", accountId("no-email"))
+
+        when:
+        def batch = players.profilesByIds([captain, noEmail, pendingId, unknown])
+                .collectEntries { [(it.profileId()): it] }
+
+        then:
+        batch.keySet() == [captain, noEmail, pendingId].toSet()
+        batch[captain].email() == "captain@example.test"
+        batch[noEmail].email() == null
+        batch[pendingId].email() == null
+        batch[pendingId].preferredPositions() == [PreferredPosition.GK]
+        batch.values().every { it.claimToken() == null }
+        players.profile(captain) == batch[captain]
+        players.profileByClaimToken(issued.claimToken) == batch[pendingId]
+        players.profile(unknown) == null
+        !players.isPending(unknown)
+        players.isPending(pendingId)
     }
 
     def "BV-038 and BV-050: register atomically with ordered, omitted or empty positions"() {
@@ -177,6 +207,10 @@ class PlayerProfileOwnershipIntegrationSpec extends PostgresIntegrationSpec {
         UUID.fromString(body(mvc.perform(post("/api/teams").with(JwtSupport.account(actor))
                 .contentType("application/json").content(json.writeValueAsString([name: name])))
                 .andExpect(status().isCreated())).teamId)
+    }
+
+    private UUID accountId(String actor) {
+        jdbc.queryForObject("SELECT account_id FROM accounts WHERE idp_subject = ?", UUID, actor)
     }
 
     private Map register(UUID teamId, String name, List<String> positions, String actor = "captain") {

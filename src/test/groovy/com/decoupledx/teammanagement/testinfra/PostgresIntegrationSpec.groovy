@@ -96,7 +96,7 @@ abstract class PostgresIntegrationSpec extends Specification {
                                  "assignment_history", "match_results", "result_sides",
                                  "seasons", "player_stats", "career_stats", "player_preferred_positions",
                                   "season_ranking_rows", "season_ranking_archives",
-                                  "player_registration_orders", "player_power"]) {
+                                   "player_registration_orders", "player_ratings"]) {
             if (!all.contains(autoTable)) {
                 all.add(autoTable);
             }
