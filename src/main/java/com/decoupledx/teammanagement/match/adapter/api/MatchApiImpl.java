@@ -105,7 +105,8 @@ class MatchApiImpl implements MatchApi {
                 .map(side -> new ResultParticipantInfo(side.profileId(), side.fullName()))
                 .toList();
         return new ResultInfo(result.id(), result.matchId(), result.seasonId(), result.scoreA(),
-                result.scoreB(), sideA, sideB, result.version());
+                result.scoreB(), sideA, sideB, result.version(), result.guestsA(), result.guestsB(),
+                sideA.size() + result.guestsA(), sideB.size() + result.guestsB());
     }
 
     @Override

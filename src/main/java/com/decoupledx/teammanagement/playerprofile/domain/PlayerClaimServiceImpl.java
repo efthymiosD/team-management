@@ -1,15 +1,18 @@
 package com.decoupledx.teammanagement.playerprofile.domain;
 
 import com.decoupledx.common.error.BusinessException;
+import com.decoupledx.common.event.DomainEventPublisher;
 import com.decoupledx.common.tokens.OneTimeTokens;
 import com.decoupledx.teammanagement.identity.adapter.api.CurrentAccountApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.RatingIdentityChanged;
 import com.decoupledx.teammanagement.playerprofile.domain.port.IssuedClaimDataValue;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerClaimService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileDataValue;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileRepository;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PreparedClaimDataValue;
 import com.decoupledx.teammanagement.playerprofile.domain.port.ProfileContactDataValue;
+import com.decoupledx.teammanagement.playerprofile.domain.port.RatingIdentityRepository;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -24,6 +27,8 @@ class PlayerClaimServiceImpl implements PlayerClaimService {
     private final Clock clock;
     private final CurrentAccountApi accounts;
     private final ProfileContactsService contacts;
+    private final RatingIdentityRepository identities;
+    private final DomainEventPublisher events;
 
     @Override
     public IssuedClaimDataValue registerUnclaimedProfile(String fullName, String phone,
@@ -58,12 +63,25 @@ class PlayerClaimServiceImpl implements PlayerClaimService {
     }
 
     @Override
+    public void lockClaimIdentityChanges() {
+        identities.lockRevision();
+    }
+
+    @Override
     public ProfileContactDataValue redeemClaim(PreparedClaimDataValue claim, String rawToken) {
+        lockClaimIdentityChanges();
         if (!profiles.consumeClaimToken(claim.pendingProfileId(), OneTimeTokens.hash(rawToken))) {
             throw new BusinessException(ErrorCode.PROFILE_ALREADY_CLAIMED);
         }
         PlayerProfileDataValue existing = profiles.findByAccount(claim.accountId());
-        return contacts.enrich(existing != null ? existing : linkAccount(claim.pendingProfileId(), claim.accountId()));
+        if (existing == null) {
+            return contacts.enrich(linkAccount(claim.pendingProfileId(), claim.accountId()));
+        }
+        // Only a pending profile can be the source; only an account-linked profile can be the target.
+        // A claimed profile never becomes pending again, so aliases are single-hop and cannot cycle.
+        identities.addAlias(claim.pendingProfileId(), existing.id());
+        events.publish(new RatingIdentityChanged(claim.accountId(), clock.instant()));
+        return contacts.enrich(existing);
     }
 
     @Override

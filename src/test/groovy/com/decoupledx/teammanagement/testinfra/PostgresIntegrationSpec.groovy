@@ -95,12 +95,17 @@ abstract class PostgresIntegrationSpec extends Specification {
                                  "assignment_proposals", "assignment_sides", "proposal_strengths",
                                  "assignment_history", "match_results", "result_sides",
                                  "seasons", "player_stats", "career_stats", "player_preferred_positions",
-                                  "season_ranking_rows", "season_ranking_archives",
-                                   "player_registration_orders", "player_ratings"]) {
+                                 "season_ranking_rows", "season_ranking_archives",
+                                 "player_registration_orders", "player_ratings", "player_rating_aliases",
+                                 "player_rating_exclusions", "match_result_rating_revision",
+                                 "player_rating_identity_revision", "player_rating_publication"]) {
             if (!all.contains(autoTable)) {
                 all.add(autoTable);
             }
         }
         jdbc.update("TRUNCATE " + String.join(", ", all))
+        jdbc.update("INSERT INTO match_result_rating_revision DEFAULT VALUES")
+        jdbc.update("INSERT INTO player_rating_identity_revision DEFAULT VALUES")
+        jdbc.update("INSERT INTO player_rating_publication DEFAULT VALUES")
     }
 }

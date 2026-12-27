@@ -82,4 +82,7 @@ public interface PlayerProfileApi {
     /// Consumes the token inside Team's claim transaction. Returns the linked
     /// profile, or the claimant's pre-existing profile when Team must merge memberships.
     PlayerProfileInfo redeemClaim(PreparedClaimInfo claim, String rawToken);
+
+    /// Locks identity changes in the caller's transaction before removing membership/profile state.
+    void lockClaimIdentityChanges();
 }

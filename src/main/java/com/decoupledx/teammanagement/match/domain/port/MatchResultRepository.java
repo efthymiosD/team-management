@@ -15,7 +15,7 @@ import java.util.UUID;
  */
 public interface MatchResultRepository {
 
-    MatchResultDataValue save(MatchResultDataValue result);
+    MatchResultDataValue saveAppResult(MatchResultDataValue result, Instant playedAt);
 
     Optional<MatchResultDataValue> findByMatch(UUID matchId);
 

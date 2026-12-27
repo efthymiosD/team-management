@@ -19,6 +19,8 @@ public interface PlayerClaimService {
     /// Resolves identity outside the caller's claim transaction.
     PreparedClaimDataValue prepareClaim(String rawToken);
 
+    void lockClaimIdentityChanges();
+
     /// Consumes the token within the caller's transaction; the existing profile wins a merge.
     ProfileContactDataValue redeemClaim(PreparedClaimDataValue claim, String rawToken);
 

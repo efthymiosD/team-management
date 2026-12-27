@@ -38,6 +38,11 @@ final class TrueSkillService implements RatingCalculation {
     }
 
     @Override
+    public String replayModelVersion() {
+        return GOAL_MARGIN_MODEL + "@" + goalMarginVersion + ";" + CLASSIC_MODEL + "@" + classicVersion;
+    }
+
+    @Override
     public RatingForecastDataValue forecast(RatingSideDataValue sideA, RatingSideDataValue sideB) {
         MatchRatingScale scale = scale(sideA, sideB);
         double low = (scale.difference() - scale.margin()) / SQRT_TWO;
@@ -54,8 +59,8 @@ final class TrueSkillService implements RatingCalculation {
     }
 
     @Override
-    public RatingUpdateDataValue goalMarginWeighted(RatingSideDataValue sideA, RatingSideDataValue sideB,
-            int scoreA, int scoreB) {
+    public RatingUpdateDataValue scoreMarginWeighted(RatingSideDataValue sideA, RatingSideDataValue sideB,
+                                                     int scoreA, int scoreB) {
         validateScore(scoreA, scoreB);
         long difference = Math.abs((long) scoreA - scoreB);
         long total = Math.max(1, (long) scoreA + scoreB);
@@ -98,7 +103,7 @@ final class TrueSkillService implements RatingCalculation {
 
     private MatchRatingScale scale(RatingSideDataValue sideA, RatingSideDataValue sideB) {
         long count = sideA.size() + sideB.size();
-        long guests = (long) sideA.anonymousSlots() + sideB.anonymousSlots();
+        long guests = sideA.anonymousSlots() + sideB.anonymousSlots();
         double noise = parameters.beta() * Math.sqrt(count);
         double others = Math.hypot(noise, Math.sqrt(initial.variance() + driftVariance) * Math.sqrt(guests));
         double largest = 0;

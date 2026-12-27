@@ -6,9 +6,11 @@ public interface RatingCalculation {
 
     RatingEstimateDataValue initialEstimate();
 
+    String replayModelVersion();
+
     RatingForecastDataValue forecast(RatingSideDataValue sideA, RatingSideDataValue sideB);
 
     RatingUpdateDataValue classic(RatingSideDataValue sideA, RatingSideDataValue sideB, int scoreA, int scoreB);
 
-    RatingUpdateDataValue goalMarginWeighted(RatingSideDataValue sideA, RatingSideDataValue sideB, int scoreA, int scoreB);
+    RatingUpdateDataValue scoreMarginWeighted(RatingSideDataValue sideA, RatingSideDataValue sideB, int scoreA, int scoreB);
 }

@@ -11,6 +11,8 @@ import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
 import com.decoupledx.teammanagement.match.domain.port.MatchRepository;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultRepository;
+import com.decoupledx.teammanagement.match.domain.port.RatingFactsRepository;
+import com.decoupledx.teammanagement.match.domain.port.RatingFactsService;
 import com.decoupledx.teammanagement.match.domain.port.ResultRecordingService;
 import com.decoupledx.teammanagement.season.adapter.api.SeasonApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
@@ -67,10 +69,15 @@ class MatchDomainConfig {
     }
 
     @Bean
+    RatingFactsService ratingFactsService(RatingFactsRepository facts) {
+        return new RatingFactsServiceImpl(facts);
+    }
+
+    @Bean
     ResultRecordingService resultRecordingService(MatchPermissionsService permissions,
             MatchQueryService query, SeasonApi seasons, MatchResultRepository results,
-            DomainEventPublisher events, TransactionRunner tx, Clock clock) {
-        return new ResultRecordingServiceImpl(permissions, query, seasons, results, events,
+            RatingFactsRepository facts, DomainEventPublisher events, TransactionRunner tx, Clock clock) {
+        return new ResultRecordingServiceImpl(permissions, query, seasons, results, facts, events,
                 tx, clock);
     }
 

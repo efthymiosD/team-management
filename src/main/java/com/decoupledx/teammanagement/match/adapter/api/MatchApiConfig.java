@@ -7,12 +7,18 @@ import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationServic
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
 import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
+import com.decoupledx.teammanagement.match.domain.port.RatingFactsService;
 import com.decoupledx.teammanagement.match.domain.port.ResultRecordingService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 class MatchApiConfig {
+
+    @Bean
+    MatchRatingFactsApi matchRatingFactsApi(RatingFactsService facts) {
+        return new MatchRatingFactsApiImpl(facts);
+    }
 
     @Bean
     MatchApi matchApi(MatchCreationService matchCreation, MatchQueryService matchQuery,

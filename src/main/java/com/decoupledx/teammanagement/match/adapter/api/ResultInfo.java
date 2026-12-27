@@ -16,5 +16,9 @@ public record ResultInfo(
         int scoreB,
         List<ResultParticipantInfo> sideA,
         List<ResultParticipantInfo> sideB,
-        long version) {
+        long version,
+        long guestsA,
+        long guestsB,
+        long headcountA,
+        long headcountB) {
 }

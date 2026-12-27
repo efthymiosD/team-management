@@ -2,7 +2,10 @@ package com.decoupledx.teammanagement.ranking.domain;
 
 import com.decoupledx.common.transaction.TransactionRunner;
 import com.decoupledx.teammanagement.match.adapter.api.MatchApi;
+import com.decoupledx.teammanagement.match.adapter.api.MatchRatingFactsApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.RatingReplayApi;
+import com.decoupledx.teammanagement.ranking.domain.port.GlobalRatingService;
 import com.decoupledx.teammanagement.ranking.domain.port.LeaderboardService;
 import com.decoupledx.teammanagement.ranking.domain.port.PlayerPerformanceService;
 import com.decoupledx.teammanagement.ranking.domain.port.SeasonArchiveRepository;
@@ -16,6 +19,12 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 class RankingDomainConfig {
+
+    @Bean
+    GlobalRatingService globalRatingService(MatchRatingFactsApi facts, RatingReplayApi replay,
+            PlayerProfileApi profiles, TransactionRunner tx) {
+        return new GlobalRatingServiceImpl(facts, replay, profiles, tx);
+    }
 
     @Bean
     StatsDerivationService statsDerivationService(MatchApi matches, StatsRepository stats,

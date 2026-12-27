@@ -137,6 +137,17 @@ class ModuleStructureSpec extends Specification {
                 .check(CLASSES)
     }
 
+    def "rating sources and identity projections do not depend on the replay coordinator or its consumers"() {
+        expect:
+        noClasses().that().resideInAPackage("..playerprofile..")
+                .should().dependOnClassesThat()
+                .resideInAnyPackage("..match..", "..ranking..", "..team..", "..matchsides..")
+                .check(CLASSES)
+        noClasses().that().resideInAPackage("..match..")
+                .should().dependOnClassesThat().resideInAnyPackage("..ranking..", "..matchsides..", "..playerprofile..")
+                .check(CLASSES)
+    }
+
     def "every type is a top-level type (records in their own files)"() {
         expect:
         noClasses()

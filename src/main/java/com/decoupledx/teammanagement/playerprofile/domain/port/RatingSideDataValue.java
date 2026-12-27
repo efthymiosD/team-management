@@ -2,7 +2,7 @@ package com.decoupledx.teammanagement.playerprofile.domain.port;
 
 import java.util.List;
 
-public record RatingSideDataValue(List<RatingEstimateDataValue> named, int anonymousSlots) {
+public record RatingSideDataValue(List<RatingEstimateDataValue> named, long anonymousSlots) {
 
     public RatingSideDataValue {
         named = List.copyOf(named);
@@ -12,6 +12,6 @@ public record RatingSideDataValue(List<RatingEstimateDataValue> named, int anony
     }
 
     public long size() {
-        return (long) named.size() + anonymousSlots;
+        return named.size() + anonymousSlots;
     }
 }

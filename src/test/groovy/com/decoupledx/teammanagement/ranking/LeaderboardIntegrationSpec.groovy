@@ -3,6 +3,7 @@ package com.decoupledx.teammanagement.ranking
 import com.decoupledx.common.event.DomainEventPublisher
 import com.decoupledx.common.transaction.TransactionRunner
 import com.decoupledx.teammanagement.match.adapter.api.ResultRecorded
+import com.decoupledx.teammanagement.ranking.adapter.api.RankingRatingsApi
 import com.decoupledx.teammanagement.ranking.domain.port.SeasonArchiveService
 import com.decoupledx.teammanagement.ranking.domain.port.StatsDerivationService
 import com.decoupledx.teammanagement.season.adapter.api.SeasonEnded
@@ -39,6 +40,7 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
     @Autowired ObjectMapper json
     @Autowired DomainEventPublisher events
     @Autowired TransactionRunner tx
+    @Autowired RankingRatingsApi ratings
 
     @MockitoSpyBean StatsDerivationService projections
     @MockitoSpyBean SeasonArchiveService archives
@@ -207,9 +209,15 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
         assert beforeRead.seasonId == null && beforeRead.seasonSequence == 1
         assert byId(beforeRead, member).rank == null
         assert seasonList(team).isEmpty()
+        assert jdbc.queryForObject("SELECT count(*) FROM player_ratings WHERE profile_id = ?", Integer, uuid(member)) == 0
         def first = record(team, kickedOffMatch(team, [member, opponent]), [member], [opponent], 1, 0)
-        assert awaitReaction(5000) { byId(board(team), member).points == 3 }
+        def ids = [uuid(member), uuid(opponent)]
+        assert awaitReaction(5000) {
+            byId(board(team), member).points == 3 &&
+                    ratings.currentRatings(ids).ratings()*.ratedAppearances() == [1, 1]
+        }
         def before = board(team)
+        def ratingsBefore = ratings.currentRatings(ids)
 
         when:
         end(team, MEMBER).andExpect(status().isForbidden())
@@ -231,7 +239,7 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
         opened.fullList.every { it.games == 0 && it.points == 0 && it.rank == null }
         opened.fullList.collectEntries { [it.profileId, [it.careerPoints, it.careerTier]] } ==
                 before.fullList.collectEntries { [it.profileId, [it.careerPoints, it.careerTier]] }
-        jdbc.queryForObject("SELECT count(*) FROM player_ratings WHERE profile_id = ?", Integer, uuid(member)) == 0
+        ratings.currentRatings(ids) == ratingsBefore
     }
 
     def "test_BV-042 a team's close does not affect a second team even with shared player identity"() {

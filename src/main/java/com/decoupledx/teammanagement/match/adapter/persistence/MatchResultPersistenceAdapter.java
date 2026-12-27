@@ -31,7 +31,7 @@ class MatchResultPersistenceAdapter implements MatchResultRepository {
 
     private static final String SELECT = "SELECT r.id, r.match_id, r.team_id, r.season_id, "
             + "r.dataset_id, r.source_row, r.score_a, r.score_b, r.created_by, r.updated_by, "
-            + "r.created_at, r.updated_at, r.version, s.profile_id AS side_profile_id, "
+            + "r.created_at, r.updated_at, r.version, r.guests_a, r.guests_b, s.profile_id AS side_profile_id, "
             + "s.side AS side_name, s.full_name AS side_full_name "
             + "FROM match_results r LEFT JOIN result_sides s ON s.result_id = r.id ";
     private static final ResultSetExtractor<List<MatchResultDataValue>> RESULTS = rs -> {
@@ -58,15 +58,19 @@ class MatchResultPersistenceAdapter implements MatchResultRepository {
     private final JdbcTemplate jdbc;
 
     @Override
-    public MatchResultDataValue save(MatchResultDataValue result) {
+    public MatchResultDataValue saveAppResult(MatchResultDataValue result, Instant playedAt) {
         try {
             jdbc.update("INSERT INTO match_results (id, match_id, team_id, season_id, "
                             + "dataset_id, source_row, score_a, score_b, created_by, updated_by, "
-                            + "created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "created_at, updated_at, version, played_at, played_zone, played_time_policy, "
+                             + "rating_format, rating_eligible, guests_a, guests_b) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UTC', "
+                             + "'APP_MATCH_START_INSTANT', 'APP_MATCH', true, ?, ?)",
                     result.id(), result.matchId(), result.teamId(), result.seasonId(),
                     result.datasetId(), result.sourceRow(), result.scoreA(), result.scoreB(),
                     result.createdBy(), result.updatedBy(), Timestamp.from(result.createdAt()),
-                    Timestamp.from(result.updatedAt()), result.version());
+                     Timestamp.from(result.updatedAt()), result.version(), Timestamp.from(playedAt),
+                     result.guestsA(), result.guestsB());
         } catch (DataIntegrityViolationException race) {
             throw new BusinessException(ErrorCode.RESULT_ALREADY_RECORDED);
         }
@@ -164,7 +168,9 @@ class MatchResultPersistenceAdapter implements MatchResultRepository {
                 UUID.fromString(rs.getString("updated_by")),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant(),
-                rs.getLong("version"));
+                 rs.getLong("version"),
+                 rs.getInt("guests_a"),
+                 rs.getInt("guests_b"));
     }
 
     private static Optional<MatchResultDataValue> single(List<MatchResultDataValue> rows) {

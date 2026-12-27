@@ -219,7 +219,7 @@ CREATE UNIQUE INDEX seasons_one_open_per_team ON seasons (team_id) WHERE ended_a
 -- ---------------------------------------------------------------------------
 CREATE TABLE player_ratings
 (
-    profile_id        UUID             NOT NULL REFERENCES player_profiles (id) ON DELETE CASCADE,
+    profile_id        UUID             NOT NULL,
     projection        TEXT             NOT NULL CHECK (projection IN ('SERVED', 'CLASSIC_COMPARISON')),
     mean              DOUBLE PRECISION NOT NULL CHECK (mean > '-Infinity' AND mean < 'Infinity'),
     variance          DOUBLE PRECISION NOT NULL CHECK (variance > 0 AND variance < 'Infinity'),
@@ -229,6 +229,40 @@ CREATE TABLE player_ratings
     model_identifier  TEXT             NOT NULL CHECK (model_identifier <> ''),
     parameter_version TEXT             NOT NULL CHECK (parameter_version <> ''),
     PRIMARY KEY (profile_id, projection)
+);
+
+-- Rating identities survive a profile merge or removal until the next publication.
+CREATE TABLE player_rating_identity_revision
+(
+    singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+    revision  BIGINT NOT NULL DEFAULT 0 CHECK (revision >= 0)
+);
+INSERT INTO player_rating_identity_revision DEFAULT VALUES;
+
+CREATE TABLE player_rating_aliases
+(
+    former_id    UUID PRIMARY KEY,
+    canonical_id UUID NOT NULL REFERENCES player_profiles (id),
+    CHECK (former_id <> canonical_id)
+);
+CREATE INDEX player_rating_aliases_canonical ON player_rating_aliases (canonical_id);
+
+CREATE TABLE player_rating_publication
+(
+    singleton           BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+    revision            BIGINT NOT NULL DEFAULT 0 CHECK (revision >= 0),
+    result_revision     BIGINT,
+    identity_revision   BIGINT,
+    model_version       TEXT,
+    eligibility_version TEXT,
+    published_at        TIMESTAMPTZ
+);
+INSERT INTO player_rating_publication DEFAULT VALUES;
+
+CREATE TABLE player_rating_exclusions
+(
+    source_key TEXT PRIMARY KEY,
+    reason     TEXT NOT NULL
 );
 
 -- ---------------------------------------------------------------------------
@@ -309,6 +343,18 @@ CREATE TABLE match_results
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at  TIMESTAMPTZ  NOT NULL,
     version     BIGINT       NOT NULL DEFAULT 0,
+    played_at   TIMESTAMPTZ  NULL CHECK (isfinite(played_at)),
+    played_zone TEXT NULL,
+    played_time_policy TEXT NULL,
+    rating_format TEXT NOT NULL DEFAULT 'UNCLASSIFIED',
+    rating_eligible BOOLEAN NOT NULL DEFAULT false,
+    guests_a INT NOT NULL DEFAULT 0 CHECK (guests_a >= 0),
+    guests_b INT NOT NULL DEFAULT 0 CHECK (guests_b >= 0),
+    rating_source_key TEXT COLLATE "C" GENERATED ALWAYS AS
+        (CASE WHEN match_id IS NOT NULL THEN 'app:' || match_id::text
+              ELSE 'dataset:' || dataset_id || ':' || source_row::text END) STORED,
+    CHECK (NOT rating_eligible OR
+        (played_at IS NOT NULL AND played_zone IS NOT NULL AND played_time_policy IS NOT NULL)),
     CONSTRAINT match_results_scores_check CHECK (score_a >= 0 AND score_b >= 0),
     CONSTRAINT match_results_identity_check
         CHECK ((match_id IS NOT NULL AND dataset_id IS NULL AND source_row IS NULL)
@@ -318,6 +364,15 @@ CREATE UNIQUE INDEX match_results_one_per_match ON match_results (match_id) WHER
 CREATE INDEX match_results_by_team ON match_results (team_id, created_at, id);
 CREATE UNIQUE INDEX match_results_dataset_row_unique
     ON match_results (dataset_id, source_row) WHERE dataset_id IS NOT NULL AND source_row IS NOT NULL;
+CREATE INDEX match_results_rating_chronology ON match_results (played_at, rating_source_key)
+    WHERE played_at IS NOT NULL;
+
+CREATE TABLE match_result_rating_revision
+(
+    singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+    revision  BIGINT NOT NULL DEFAULT 0 CHECK (revision >= 0)
+);
+INSERT INTO match_result_rating_revision DEFAULT VALUES;
 
 -- ---------------------------------------------------------------------------
 -- Result sides: the recorded side assignment per participant,

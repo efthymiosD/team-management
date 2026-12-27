@@ -7,11 +7,17 @@ import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfilePhot
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileReadService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerRatingService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.RatingReplayService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 class PlayerProfileApiConfig {
+
+    @Bean
+    RatingReplayApi ratingReplayApi(RatingReplayService replay) {
+        return new RatingReplayApiImpl(replay);
+    }
 
     @Bean
     PlayerProfileApi playerprofileApi(PlayerProfileReadService profiles, PlayerProfileService profileService,

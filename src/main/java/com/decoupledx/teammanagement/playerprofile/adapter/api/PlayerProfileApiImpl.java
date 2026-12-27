@@ -145,6 +145,11 @@ class PlayerProfileApiImpl implements PlayerProfileApi {
         return view(claims.redeemClaim(new PreparedClaimDataValue(claim.pendingProfileId(), claim.accountId()), rawToken));
     }
 
+    @Override
+    public void lockClaimIdentityChanges() {
+        claims.lockClaimIdentityChanges();
+    }
+
     private static PlayerProfileInfo view(ProfileContactDataValue contact) {
         return contact == null ? null : view(contact.profile(), contact.email(), null);
     }
