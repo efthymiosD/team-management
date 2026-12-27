@@ -39,6 +39,7 @@ public enum ErrorCode implements com.decoupledx.common.error.ErrorCode {
     RESULT_PARTICIPANT_DUPLICATED(400, "A participant appears more than once in the sides"),
     RESULT_SIDES_INVALID(400, "The recorded sides are invalid"),
     RESULT_EDIT_CONFLICT(409, "The result was modified in the meantime — reload and retry"),
+    RATINGS_NOT_CURRENT(409, "Player ratings are being refreshed — retry shortly"),
     PROPOSAL_NOT_FOUND(404, "Assignment proposal not found"),
     PROPOSAL_UNSUPPORTED_SIZE(409, "Proposals are only available for sizes 10 and 12"),
     PROPOSAL_ROSTER_TOO_SMALL(409, "The roster is too small for a balanced proposal"),

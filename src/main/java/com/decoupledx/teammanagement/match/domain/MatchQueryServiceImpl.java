@@ -59,7 +59,7 @@ class MatchQueryServiceImpl implements MatchQueryService {
 
     @Override
     public List<MatchResultDataValue> resultsForTeam(UUID teamId) {
-        return results.findByTeam(teamId);
+        return results.findByTeam(teamId).stream().map(GuestSlots::balanceAppResult).toList();
     }
 
     @Override
@@ -69,7 +69,8 @@ class MatchQueryServiceImpl implements MatchQueryService {
 
     @Override
     public Map<UUID, MatchResultDataValue> resultsForMatches(Collection<UUID> matchIds) {
-        return results.findByMatchIds(matchIds);
+        return results.findByMatchIds(matchIds).entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> GuestSlots.balanceAppResult(entry.getValue())));
     }
 
     @Override

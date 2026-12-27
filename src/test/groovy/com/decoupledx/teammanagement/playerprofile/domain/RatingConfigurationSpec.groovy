@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.playerprofile.domain
 
+import com.decoupledx.common.event.DomainEventPublisher
 import com.decoupledx.common.transaction.TransactionRunner
 import com.decoupledx.teammanagement.identity.adapter.api.AccountDirectoryApi
 import com.decoupledx.teammanagement.identity.adapter.api.CurrentAccountApi
@@ -7,6 +8,8 @@ import com.decoupledx.teammanagement.playerprofile.domain.port.CareerStatsReposi
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileRepository
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerRatingRepository
 import com.decoupledx.teammanagement.playerprofile.domain.port.RatingCalculation
+import com.decoupledx.teammanagement.playerprofile.domain.port.RatingIdentityRepository
+import com.decoupledx.teammanagement.playerprofile.domain.port.RatingReplayRepository
 import java.time.Clock
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import spock.lang.Specification
@@ -20,6 +23,9 @@ class RatingConfigurationSpec extends Specification {
             .withBean(TransactionRunner, { Stub(TransactionRunner) })
             .withBean(PlayerRatingRepository, { Stub(PlayerRatingRepository) })
             .withBean(PlayerProfileRepository, { Stub(PlayerProfileRepository) })
+            .withBean(RatingIdentityRepository, { Stub(RatingIdentityRepository) })
+            .withBean(RatingReplayRepository, { Stub(RatingReplayRepository) })
+            .withBean(DomainEventPublisher, { Stub(DomainEventPublisher) })
             .withBean(AccountDirectoryApi, { Stub(AccountDirectoryApi) })
             .withBean(CurrentAccountApi, { Stub(CurrentAccountApi) })
             .withBean(Clock, { Clock.systemUTC() })

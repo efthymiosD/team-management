@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.playerprofile.domain;
 
+import com.decoupledx.common.event.DomainEventPublisher;
 import com.decoupledx.common.transaction.TransactionRunner;
 import com.decoupledx.teammanagement.identity.adapter.api.AccountDirectoryApi;
 import com.decoupledx.teammanagement.identity.adapter.api.CurrentAccountApi;
@@ -15,6 +16,9 @@ import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileServ
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerRatingRepository;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerRatingService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.RatingCalculation;
+import com.decoupledx.teammanagement.playerprofile.domain.port.RatingIdentityRepository;
+import com.decoupledx.teammanagement.playerprofile.domain.port.RatingReplayRepository;
+import com.decoupledx.teammanagement.playerprofile.domain.port.RatingReplayService;
 import java.time.Clock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -33,6 +37,12 @@ class PlayerProfileDomainConfig {
     @Bean
     RatingCalculation ratingCalculation(RatingParametersConfig parameters) {
         return new TrueSkillService(parameters);
+    }
+
+    @Bean
+    RatingReplayService ratingReplayService(RatingReplayRepository replay, RatingIdentityRepository identities,
+            RatingCalculation calculation) {
+        return new RatingReplayServiceImpl(replay, identities, calculation);
     }
 
     @Bean
@@ -65,8 +75,9 @@ class PlayerProfileDomainConfig {
 
     @Bean
     PlayerClaimService playerClaimService(PlayerProfileRepository profiles, Clock clock,
-            CurrentAccountApi accounts, ProfileContactsService contacts) {
-        return new PlayerClaimServiceImpl(profiles, clock, accounts, contacts);
+            CurrentAccountApi accounts, ProfileContactsService contacts, RatingIdentityRepository identities,
+            DomainEventPublisher events) {
+        return new PlayerClaimServiceImpl(profiles, clock, accounts, contacts, identities, events);
     }
 
     @Bean

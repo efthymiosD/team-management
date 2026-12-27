@@ -60,6 +60,8 @@ class TeamAdministrationServiceImpl implements TeamAdministrationService {
     public void removeMember(UUID teamId, UUID profileId) {
         tx.run(() -> {
             permissions.requireAdmin(teamId);
+            // Claims lock identity before touching profiles and memberships; removal follows the same order.
+            players.lockClaimIdentityChanges();
             TeamMembershipDataValue membership = membership(teamId, profileId);
             if (TeamMembershipRole.ADMIN.name().equals(membership.role()) && memberships.lockAdmins(teamId).size() <= 1) {
                 throw new BusinessException(ErrorCode.LAST_ADMIN);

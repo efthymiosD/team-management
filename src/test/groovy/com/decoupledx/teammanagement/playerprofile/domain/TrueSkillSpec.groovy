@@ -40,7 +40,7 @@ class TrueSkillSpec extends Specification {
     def "BV-072: the independent 5v5 scoreline vectors match the approved weights and cap"() {
         when:
         def classic = rating.classic(five, five, 10, 1)
-        def result = rating.goalMarginWeighted(five, five, scoreA, scoreB)
+        def result = rating.scoreMarginWeighted(five, five, scoreA, scoreB)
 
         then:
         near(result.weight(), weight)
@@ -62,11 +62,11 @@ class TrueSkillSpec extends Specification {
 
     def "BV-073: draws with unequal priors match independent vectors and reverse by slot"() {
         when:
-        def draw = rating.goalMarginWeighted(UNEQUAL_A, UNEQUAL_B, 0, 0)
-        def otherDraw = rating.goalMarginWeighted(UNEQUAL_A, UNEQUAL_B, 8, 8)
-        def reversed = rating.goalMarginWeighted(UNEQUAL_B, UNEQUAL_A, 8, 8)
-        def win = rating.goalMarginWeighted(UNEQUAL_A, UNEQUAL_B, 12, 10)
-        def reversedWin = rating.goalMarginWeighted(UNEQUAL_B, UNEQUAL_A, 10, 12)
+        def draw = rating.scoreMarginWeighted(UNEQUAL_A, UNEQUAL_B, 0, 0)
+        def otherDraw = rating.scoreMarginWeighted(UNEQUAL_A, UNEQUAL_B, 8, 8)
+        def reversed = rating.scoreMarginWeighted(UNEQUAL_B, UNEQUAL_A, 8, 8)
+        def win = rating.scoreMarginWeighted(UNEQUAL_A, UNEQUAL_B, 12, 10)
+        def reversedWin = rating.scoreMarginWeighted(UNEQUAL_B, UNEQUAL_A, 10, 12)
         def forecast = rating.forecast(UNEQUAL_A, UNEQUAL_B)
         def reverseForecast = rating.forecast(UNEQUAL_B, UNEQUAL_A)
 
@@ -94,8 +94,8 @@ class TrueSkillSpec extends Specification {
         def fastDrift = model(2d)
 
         when:
-        def intermediate = fastDrift.goalMarginWeighted(UNEQUAL_A, UNEQUAL_B, 3, 1)
-        def full = fastDrift.goalMarginWeighted(UNEQUAL_A, UNEQUAL_B, 10, 1)
+        def intermediate = fastDrift.scoreMarginWeighted(UNEQUAL_A, UNEQUAL_B, 3, 1)
+        def full = fastDrift.scoreMarginWeighted(UNEQUAL_A, UNEQUAL_B, 10, 1)
         def classic = fastDrift.classic(UNEQUAL_A, UNEQUAL_B, 3, 1)
         def forecast = fastDrift.forecast(UNEQUAL_A, UNEQUAL_B)
 
@@ -113,13 +113,13 @@ class TrueSkillSpec extends Specification {
         full.weight() == 1d
         full.modelIdentifier() != classic.modelIdentifier()
         full.parameterVersion() != classic.parameterVersion()
-        full.modelIdentifier() == rating.goalMarginWeighted(UNEQUAL_A, UNEQUAL_B, 3, 1).modelIdentifier()
-        full.parameterVersion() != rating.goalMarginWeighted(UNEQUAL_A, UNEQUAL_B, 3, 1).parameterVersion()
+        full.modelIdentifier() == rating.scoreMarginWeighted(UNEQUAL_A, UNEQUAL_B, 3, 1).modelIdentifier()
+        full.parameterVersion() != rating.scoreMarginWeighted(UNEQUAL_A, UNEQUAL_B, 3, 1).parameterVersion()
 
         and: "Changing only the margin rule leaves the classic identity and calculation alone"
         def differentMarginRule = model(2d, 0.6d)
         differentMarginRule.classic(UNEQUAL_A, UNEQUAL_B, 3, 1) == classic
-        differentMarginRule.goalMarginWeighted(UNEQUAL_A, UNEQUAL_B, 3, 1).parameterVersion() != full.parameterVersion()
+        differentMarginRule.scoreMarginWeighted(UNEQUAL_A, UNEQUAL_B, 3, 1).parameterVersion() != full.parameterVersion()
     }
 
     def "anonymous slots contribute independent priors and have no reusable posterior"() {
@@ -128,8 +128,8 @@ class TrueSkillSpec extends Specification {
         def explicit = side(estimate(30, 30), rating.initialEstimate(), rating.initialEstimate())
 
         when:
-        def guestUpdate = rating.goalMarginWeighted(withGuests, UNEQUAL_B, 1, 0)
-        def explicitUpdate = rating.goalMarginWeighted(explicit, UNEQUAL_B, 1, 0)
+        def guestUpdate = rating.scoreMarginWeighted(withGuests, UNEQUAL_B, 1, 0)
+        def explicitUpdate = rating.scoreMarginWeighted(explicit, UNEQUAL_B, 1, 0)
         def guestForecast = rating.forecast(withGuests, UNEQUAL_B)
         def explicitForecast = rating.forecast(explicit, UNEQUAL_B)
 
@@ -139,7 +139,7 @@ class TrueSkillSpec extends Specification {
         near(guestForecast.bWins(), explicitForecast.bWins())
         assertEstimates(guestUpdate.sideA(), [[explicitUpdate.sideA()[0].mean(), explicitUpdate.sideA()[0].variance()]])
         assertEstimates(guestUpdate.sideB(), explicitUpdate.sideB().collect { [it.mean(), it.variance()] })
-        rating.goalMarginWeighted(withGuests, UNEQUAL_B, 1, 0) == guestUpdate
+        rating.scoreMarginWeighted(withGuests, UNEQUAL_B, 1, 0) == guestUpdate
         rating.initialEstimate() == estimate(25, SIGMA ** 2)
     }
 
@@ -148,16 +148,16 @@ class TrueSkillSpec extends Specification {
         int max = Integer.MAX_VALUE
 
         when:
-        def nearTie = rating.goalMarginWeighted(five, five, max, max - 1)
-        def cap = rating.goalMarginWeighted(five, five, max, 0)
-        def tie = rating.goalMarginWeighted(five, five, max, max)
+        def nearTie = rating.scoreMarginWeighted(five, five, max, max - 1)
+        def cap = rating.scoreMarginWeighted(five, five, max, 0)
+        def tie = rating.scoreMarginWeighted(five, five, max, max)
 
         then:
         Math.abs(nearTie.weight() - (0.75d + 0.25d / ((2L * max - 1) * 0.4d))) <= Math.ulp(0.75d)
         nearTie.weight() > 0.75d
         nearTie.weight() < cap.weight()
-        cap == rating.goalMarginWeighted(five, five, 20, 0)
-        tie == rating.goalMarginWeighted(five, five, 0, 0)
+        cap == rating.scoreMarginWeighted(five, five, 20, 0)
+        tie == rating.scoreMarginWeighted(five, five, 0, 0)
         nearTie.sideA().first().mean() < cap.sideA().first().mean()
         [nearTie, cap, tie].every { finite(it) }
     }
@@ -189,14 +189,14 @@ class TrueSkillSpec extends Specification {
 
         expect:
         1500.times {
-            def updated = rating.goalMarginWeighted(a, b, Integer.MAX_VALUE, Integer.MAX_VALUE - 1)
+            def updated = rating.scoreMarginWeighted(a, b, Integer.MAX_VALUE, Integer.MAX_VALUE - 1)
             assert finite(updated)
             a = new RatingSideDataValue(updated.sideA(), 0)
             b = new RatingSideDataValue(updated.sideB(), 0)
         }
         rating.forecast(a, b).expectedScoreA() > initialForecast.expectedScoreA()
         near(rating.forecast(a, b).expectedScoreA() + rating.forecast(b, a).expectedScoreA(), 1d)
-        finite(rating.goalMarginWeighted(a, b, 0, 0))
+        finite(rating.scoreMarginWeighted(a, b, 0, 0))
     }
 
     private static RatingCalculation model(double tau = 25d / 300, double minWeight = 0.75d) {

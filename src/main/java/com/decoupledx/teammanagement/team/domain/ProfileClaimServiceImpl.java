@@ -68,8 +68,8 @@ class ProfileClaimServiceImpl implements ProfileClaimService {
     /// The existing-account merge: every team the PENDING placeholder joined
     /// moves to the player's existing profile (duplicate memberships for a
     /// team the player is already in are simply discarded). One unit with
-    /// the caller's transaction — the re-points and the placeholder removal
-    /// (in the caller) commit or roll back together (aborted-tx rule).
+    /// the caller's transaction — the alias, re-points and placeholder removal
+    /// commit or roll back together (aborted-tx rule).
     private void repointMemberships(UUID fromProfileId, UUID toProfileId) {
         for (TeamMembershipDataValue pending : memberships.findByProfile(fromProfileId)) {
             if (memberships.find(pending.teamId(), toProfileId) != null) {
