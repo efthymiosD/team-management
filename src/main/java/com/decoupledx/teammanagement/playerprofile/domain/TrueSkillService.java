@@ -7,6 +7,7 @@ import com.decoupledx.teammanagement.playerprofile.domain.port.RatingEstimateDat
 import com.decoupledx.teammanagement.playerprofile.domain.port.RatingForecastDataValue;
 import com.decoupledx.teammanagement.playerprofile.domain.port.RatingSideDataValue;
 import com.decoupledx.teammanagement.playerprofile.domain.port.RatingUpdateDataValue;
+import java.util.Arrays;
 import java.util.List;
 import org.apache.commons.numbers.gamma.ErfDifference;
 import org.apache.commons.numbers.gamma.InverseErf;
@@ -50,6 +51,33 @@ final class TrueSkillService implements RatingCalculation {
         return new RatingForecastDataValue(TruncatedNormal.cdf(scale.difference() - scale.margin()),
                 0.5 * ErfDifference.value(low, high),
                 TruncatedNormal.cdf(-scale.difference() - scale.margin()));
+    }
+
+    @Override
+    public RatingForecastDataValue forecastAtVersion(String version, List<RatingEstimateDataValue> sideA,
+            List<RatingEstimateDataValue> sideB) {
+        return forVersion(version).forecast(new RatingSideDataValue(sideA, 0), new RatingSideDataValue(sideB, 0));
+    }
+
+    private TrueSkillService forVersion(String version) {
+        if (replayModelVersion().equals(version)) {
+            return this;
+        }
+        String prefix = GOAL_MARGIN_MODEL + "@";
+        String[] tracks = version.split(";");
+        if (tracks.length != 2 || !tracks[0].startsWith(prefix)) {
+            throw new IllegalArgumentException("Unsupported forecast model version");
+        }
+        String[] values = tracks[0].substring(prefix.length()).split(":");
+        if (values.length != 8) {
+            throw new IllegalArgumentException("Invalid forecast model parameters");
+        }
+        double[] p = Arrays.stream(values).mapToDouble(Double::parseDouble).toArray();
+        var historical = new TrueSkillService(new RatingParametersConfig(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]));
+        if (!historical.replayModelVersion().equals(version)) {
+            throw new IllegalArgumentException("Invalid forecast model version");
+        }
+        return historical;
     }
 
     @Override

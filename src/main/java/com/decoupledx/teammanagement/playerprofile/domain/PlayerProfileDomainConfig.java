@@ -47,8 +47,9 @@ class PlayerProfileDomainConfig {
     }
 
     @Bean
-    PlayerRatingService playerRatingService(PlayerRatingRepository ratings, RatingCalculation calculation) {
-        return new PlayerRatingServiceImpl(ratings, calculation.initialEstimate());
+    PlayerRatingService playerRatingService(PlayerRatingRepository ratings, RatingIdentityRepository identities,
+            RatingCalculation calculation) {
+        return new PlayerRatingServiceImpl(ratings, identities, calculation.initialEstimate());
     }
 
     @Bean

@@ -403,23 +403,16 @@ CREATE TABLE result_sides
 );
 
 -- ---------------------------------------------------------------------------
--- Assignment proposals: a deterministic balanced-teams proposal
--- for a match (sizes 10/12 only). `seed` stores the RNG seed so the
--- proposal is reproducible; `balance_score`/`penalty_score` are the
--- objective's components; `generation` counts regenerations. The by-columns
--- follow the state: proposed_by at creation, adjusted_by/adjusted_at when a
--- swap was applied (DRAFT only), finalized_by/finalized_at on finalize.
+-- Matchsides owns the mutable draft and immutable generated evidence separately.
 -- ---------------------------------------------------------------------------
 CREATE TABLE assignment_proposals
 (
     id            UUID        NOT NULL PRIMARY KEY,
+    team_id       UUID        NOT NULL,
     match_id      UUID        NOT NULL,
     state         VARCHAR(16) NOT NULL,
     generation    INT         NOT NULL,
-    seed          VARCHAR     NOT NULL,
-    balance_score INT         NOT NULL,
-    penalty_score INT         NOT NULL,
-    adjusted      BOOLEAN     NOT NULL DEFAULT false,
+    evaluation    JSONB       NOT NULL,
     proposed_by   UUID        NOT NULL,
     adjusted_by   UUID        NULL,
     finalized_by  UUID        NULL,
@@ -429,7 +422,20 @@ CREATE TABLE assignment_proposals
     updated_at    TIMESTAMPTZ NOT NULL,
     version       BIGINT      NOT NULL DEFAULT 0,
     CONSTRAINT assignment_proposals_match_unique UNIQUE (match_id),
-    CONSTRAINT assignment_proposals_state_check CHECK (state IN ('DRAFT', 'FINALIZED'))
+    CONSTRAINT assignment_proposals_state_check CHECK (
+        (state = 'DRAFT' AND finalized_at IS NULL AND finalized_by IS NULL) OR
+        (state = 'FINALIZED' AND finalized_at IS NOT NULL AND finalized_by IS NOT NULL)),
+    CONSTRAINT assignment_proposals_adjustment_check CHECK ((adjusted_at IS NULL) = (adjusted_by IS NULL)),
+    CHECK (generation > 0),
+    CHECK (version >= 0)
+);
+
+CREATE TABLE proposal_generations
+(
+    proposal_id UUID  NOT NULL REFERENCES assignment_proposals (id) ON DELETE CASCADE,
+    generation  INT   NOT NULL CHECK (generation > 0),
+    evidence    JSONB NOT NULL,
+    PRIMARY KEY (proposal_id, generation)
 );
 
 -- ---------------------------------------------------------------------------
@@ -448,24 +454,23 @@ CREATE TABLE assignment_sides
 );
 
 -- ---------------------------------------------------------------------------
--- Legacy schema for proposal-input snapshots. Its `power` column is not
--- the Playerprofile display score or a stored TrueSkill rating.
+-- Frozen, full-precision roster strengths for each generation; never returned raw.
 -- ---------------------------------------------------------------------------
 CREATE TABLE proposal_strengths
 (
-    proposal_id        UUID         NOT NULL REFERENCES assignment_proposals (id) ON DELETE CASCADE,
-    profile_id         UUID         NOT NULL,
-    power              INT          NOT NULL,
-    preferred_position VARCHAR(16)  NULL,
-    full_name          VARCHAR(200) NOT NULL,
-    CONSTRAINT proposal_strengths_pk PRIMARY KEY (proposal_id, profile_id)
+    proposal_id UUID  NOT NULL,
+    generation  INT   NOT NULL,
+    profile_id  UUID  NOT NULL,
+    snapshot    JSONB NOT NULL,
+    PRIMARY KEY (proposal_id, generation, profile_id),
+    FOREIGN KEY (proposal_id, generation) REFERENCES proposal_generations (proposal_id, generation) ON DELETE CASCADE
 );
 
 -- ---------------------------------------------------------------------------
 -- Assignment history: the all-time record of which side a player
 -- was finally assigned to per match — the pairing/rotation memory the
 -- balancer consumes (persists across seasons by design). `full_name` is
--- denormalized; rows cascade with their match.
+-- denormalized; historic rows do not depend on other modules' tables.
 -- ---------------------------------------------------------------------------
 CREATE TABLE assignment_history
 (
@@ -474,8 +479,11 @@ CREATE TABLE assignment_history
     profile_id UUID         NOT NULL,
     side       VARCHAR(8)   NOT NULL,
     full_name  VARCHAR(200) NOT NULL,
-    CONSTRAINT assignment_history_pk PRIMARY KEY (team_id, match_id, profile_id)
+    CONSTRAINT assignment_history_pk PRIMARY KEY (team_id, match_id, profile_id),
+    CONSTRAINT assignment_history_side_check CHECK (side IN ('A', 'B', 'BENCH'))
 );
+
+CREATE INDEX assignment_history_player ON assignment_history (team_id, profile_id, match_id) INCLUDE (side);
 
 -- ---------------------------------------------------------------------------
 -- Season ranking rows: the ARCHIVED ranking projection,

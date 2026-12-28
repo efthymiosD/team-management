@@ -32,7 +32,11 @@ class DisplayPowerServiceImpl implements DisplayPowerService {
     }
 
     private int displayPower(double mean) {
-        long rounded = Math.round(defaultPower + 2 * (mean - initialMean));
-        return (int) Math.clamp(rounded, MIN_POWER, MAX_POWER);
+        return (int) Math.round(scoringPower(mean));
+    }
+
+    @Override
+    public double scoringPower(double mean) {
+        return Math.clamp(defaultPower + 2 * (mean - initialMean), MIN_POWER, MAX_POWER);
     }
 }

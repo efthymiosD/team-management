@@ -8,6 +8,7 @@ import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfilePhot
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileReadService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerRatingService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.RatingCalculation;
 import com.decoupledx.teammanagement.playerprofile.domain.port.RatingReplayService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,8 +24,9 @@ class PlayerProfileApiConfig {
     @Bean
     PlayerProfileApi playerprofileApi(PlayerProfileReadService profiles, PlayerProfileService profileService,
             PlayerProfilePhotoService photoService, PlayerClaimService claims, CareerStatsService career,
-            PlayerRatingService ratings, DisplayPowerService displayPower, HistoricalProfileService historical) {
+            PlayerRatingService ratings, DisplayPowerService displayPower, HistoricalProfileService historical,
+            RatingCalculation calculation) {
         return new PlayerProfileApiImpl(profiles, profileService, photoService, claims, career, ratings, displayPower,
-                historical);
+                historical, calculation);
     }
 }

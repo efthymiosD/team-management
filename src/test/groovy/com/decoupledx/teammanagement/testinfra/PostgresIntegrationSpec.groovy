@@ -92,7 +92,7 @@ abstract class PostgresIntegrationSpec extends Specification {
         }
         List<String> all = new ArrayList<>(Arrays.asList(tables));
         for (String autoTable : ["matches", "match_ballots", "match_participant_snapshots",
-                                 "assignment_proposals", "assignment_sides", "proposal_strengths",
+                                 "assignment_proposals", "assignment_sides", "proposal_strengths", "proposal_generations",
                                  "assignment_history", "match_results", "result_sides",
                                  "seasons", "player_stats", "career_stats", "player_preferred_positions",
                                  "season_ranking_rows", "season_ranking_archives",

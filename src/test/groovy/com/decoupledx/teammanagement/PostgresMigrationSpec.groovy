@@ -47,7 +47,7 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
         where:
         table << ["seasons", "player_ratings", "player_stats", "career_stats", "match_results",
                   "result_sides", "assignment_proposals", "assignment_sides",
-                   "proposal_strengths", "assignment_history", "season_ranking_rows",
+                    "proposal_strengths", "proposal_generations", "assignment_history", "season_ranking_rows",
                    "season_ranking_archives", "player_registration_orders"]
     }
 
