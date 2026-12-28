@@ -30,9 +30,9 @@ class CareerStatsServiceImpl implements CareerStatsService {
         for (CareerStatsDataValue row : rows) {
             if (row.profileId() == null || !profiles.add(row.profileId())
                     || row.fullName() == null || row.fullName().isBlank()
-                    || row.games() < 1 || row.wins() < 0 || row.draws() < 0 || row.losses() < 0
+                    || row.games() < 0 || row.wins() < 0 || row.draws() < 0 || row.losses() < 0
                     || (long) row.wins() + row.draws() + row.losses() != row.games()
-                    || row.points() < 0) {
+                    || row.points() < 0 || (row.games() == 0 && row.points() != 0)) {
                 throw new IllegalArgumentException("Invalid per-player career totals");
             }
         }

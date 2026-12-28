@@ -27,6 +27,9 @@ public interface PlayerProfileApi {
     /// Replaces the complete career projection for this team, removing omitted rows.
     void replaceTeamCareer(UUID teamId, List<CareerStatsInfo> totals);
 
+    /// Creates historical profiles in input order without accounts, contacts or claim tokens.
+    List<UUID> createHistoricalProfiles(List<String> names);
+
     /// Internal batch read of derived display power and ordered positions.
     /// The display score is not a stored rating, an estimator input or a side-selection input.
     /// Unknown profiles are omitted; unrated profiles resolve to the configured default without a write.

@@ -8,6 +8,7 @@ import com.decoupledx.teammanagement.playerprofile.domain.port.CareerStatsReposi
 import com.decoupledx.teammanagement.playerprofile.domain.port.CareerStatsService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.CurrentPlayerProfile;
 import com.decoupledx.teammanagement.playerprofile.domain.port.DisplayPowerService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.HistoricalProfileService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerClaimService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfilePhotoService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileReadService;
@@ -78,6 +79,11 @@ class PlayerProfileDomainConfig {
             CurrentAccountApi accounts, ProfileContactsService contacts, RatingIdentityRepository identities,
             DomainEventPublisher events) {
         return new PlayerClaimServiceImpl(profiles, clock, accounts, contacts, identities, events);
+    }
+
+    @Bean
+    HistoricalProfileService historicalProfileService(PlayerProfileRepository profiles, Clock clock) {
+        return new HistoricalProfileServiceImpl(profiles, clock);
     }
 
     @Bean

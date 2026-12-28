@@ -3,6 +3,7 @@ package com.decoupledx.teammanagement.playerprofile.adapter.api;
 import com.decoupledx.teammanagement.playerprofile.domain.port.CareerStatsDataValue;
 import com.decoupledx.teammanagement.playerprofile.domain.port.CareerStatsService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.DisplayPowerService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.HistoricalProfileService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.IssuedClaimDataValue;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerClaimService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileDataValue;
@@ -30,6 +31,7 @@ class PlayerProfileApiImpl implements PlayerProfileApi {
     private final CareerStatsService career;
     private final PlayerRatingService ratings;
     private final DisplayPowerService displayPower;
+    private final HistoricalProfileService historical;
 
     @Override
     public PlayerProfileInfo currentProfile() {
@@ -59,6 +61,11 @@ class PlayerProfileApiImpl implements PlayerProfileApi {
         career.replaceTeamCareer(teamId, totals.stream().map(row -> new CareerStatsDataValue(
                 row.profileId(), row.fullName(), row.games(), row.wins(), row.draws(),
                 row.losses(), row.points())).toList());
+    }
+
+    @Override
+    public List<UUID> createHistoricalProfiles(List<String> names) {
+        return historical.create(names);
     }
 
     @Override

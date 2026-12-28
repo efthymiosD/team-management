@@ -1,12 +1,16 @@
 package com.decoupledx.teammanagement.ranking.domain;
 
 import com.decoupledx.common.transaction.TransactionRunner;
+import com.decoupledx.teammanagement.match.adapter.api.HistoricalResultsApi;
 import com.decoupledx.teammanagement.match.adapter.api.MatchApi;
 import com.decoupledx.teammanagement.match.adapter.api.MatchRatingFactsApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.RatingReplayApi;
 import com.decoupledx.teammanagement.ranking.domain.port.GlobalRatingService;
 import com.decoupledx.teammanagement.ranking.domain.port.LeaderboardService;
+import com.decoupledx.teammanagement.ranking.domain.port.LegacyDatasetSource;
+import com.decoupledx.teammanagement.ranking.domain.port.LegacyImportRepository;
+import com.decoupledx.teammanagement.ranking.domain.port.LegacyImportService;
 import com.decoupledx.teammanagement.ranking.domain.port.PlayerPerformanceService;
 import com.decoupledx.teammanagement.ranking.domain.port.SeasonArchiveRepository;
 import com.decoupledx.teammanagement.ranking.domain.port.SeasonArchiveService;
@@ -19,6 +23,14 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 class RankingDomainConfig {
+
+    @Bean
+    LegacyImportService legacyImportService(TeamApi teams, LegacyDatasetSource source, LegacyImportRepository imports,
+            MatchRatingFactsApi facts, HistoricalResultsApi historical, PlayerProfileApi profiles,
+            StatsDerivationService standings, GlobalRatingService ratings, TransactionRunner tx) {
+        return new LegacyImportServiceImpl(teams, source, imports, facts, historical,
+                new LegacyPlayerResolutionService(profiles), standings, ratings, tx);
+    }
 
     @Bean
     GlobalRatingService globalRatingService(MatchRatingFactsApi facts, RatingReplayApi replay,

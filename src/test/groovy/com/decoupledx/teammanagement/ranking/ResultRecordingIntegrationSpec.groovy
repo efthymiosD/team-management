@@ -174,6 +174,15 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
         then: "the write was stamped with the lazily created Season 1 (open, sequence 1)"
         rows("seasons", " WHERE team_id = ? AND id = ? AND sequence = 1 AND ended_at IS NULL",
                 UUID.fromString(teamId), UUID.fromString(seasonId)) == 1
+        and: "the persisted result carries app-match provenance, not import metadata"
+        jdbc.queryForObject("""
+                SELECT count(*) FROM match_results r JOIN matches m ON m.id = r.match_id
+                WHERE m.id = ? AND r.played_at = m.starts_at AND r.played_zone = 'UTC'
+                    AND r.played_time_policy = 'APP_MATCH_START_INSTANT' AND r.rating_format = 'APP_MATCH'
+                    AND r.rating_eligible AND r.dataset_id IS NULL AND r.source_row IS NULL
+                    AND r.played_source_local IS NULL AND r.created_by = r.updated_by
+                    AND r.created_at = r.updated_at AND r.version = 0
+                """, Integer, UUID.fromString(matchId)) == 1
         and: "the stats derive from the recorded event (async reaction window): side A won, side B lost"
         def statsDerived = awaitReaction(5000) {
             def stats = seasonStats(teamId)

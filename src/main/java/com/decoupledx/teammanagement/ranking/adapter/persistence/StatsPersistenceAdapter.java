@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.ranking.adapter.persistence;
 
+import com.decoupledx.teammanagement.ranking.domain.port.HistoricalRegistrationDataValue;
 import com.decoupledx.teammanagement.ranking.domain.port.PlayerStatsDataValue;
 import com.decoupledx.teammanagement.ranking.domain.port.StatsRepository;
 import java.sql.PreparedStatement;
@@ -74,6 +75,32 @@ class StatsPersistenceAdapter implements StatsRepository {
                 ps.setLong(3, entry.getValue());
             });
         }
+    }
+
+    @Override
+    public List<HistoricalRegistrationDataValue> historicalRegistrations(UUID teamId) {
+        return jdbc.query("""
+                SELECT profile_id, registration_order, historical_season_id, historical_name
+                FROM player_registration_orders WHERE team_id = ? AND historical_season_id IS NOT NULL
+                """, (rs, _) -> new HistoricalRegistrationDataValue(rs.getObject("historical_season_id", UUID.class),
+                rs.getObject("profile_id", UUID.class), rs.getLong("registration_order"),
+                rs.getString("historical_name")), teamId);
+    }
+
+    @Override
+    public void seedHistoricalRegistrations(UUID teamId, List<HistoricalRegistrationDataValue> rows) {
+        jdbc.batchUpdate("""
+                INSERT INTO player_registration_orders (team_id, profile_id, registration_order,
+                    historical_season_id, historical_name) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (team_id, profile_id) DO UPDATE SET historical_season_id = EXCLUDED.historical_season_id,
+                    historical_name = EXCLUDED.historical_name
+                """, rows, 128, (ps, row) -> {
+            ps.setObject(1, teamId);
+            ps.setObject(2, row.profileId());
+            ps.setLong(3, row.order());
+            ps.setObject(4, row.seasonId());
+            ps.setString(5, row.fullName());
+        });
     }
 
     @Override

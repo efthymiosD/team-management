@@ -1,0 +1,8 @@
+package com.decoupledx.teammanagement.playerprofile.domain.port;
+
+import java.util.List;
+import java.util.UUID;
+
+public interface HistoricalProfileService {
+    List<UUID> create(List<String> names);
+}

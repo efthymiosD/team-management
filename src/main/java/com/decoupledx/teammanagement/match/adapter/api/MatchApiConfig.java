@@ -3,6 +3,7 @@ package com.decoupledx.teammanagement.match.adapter.api;
 import com.decoupledx.teammanagement.match.adapter.config.MatchVenueProperties;
 import com.decoupledx.teammanagement.match.domain.KickOffSlotRules;
 import com.decoupledx.teammanagement.match.domain.MatchDurationRules;
+import com.decoupledx.teammanagement.match.domain.port.HistoricalResultService;
 import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
 import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
@@ -14,6 +15,11 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 class MatchApiConfig {
+
+    @Bean
+    HistoricalResultsApi historicalResultsApi(HistoricalResultService imports) {
+        return new HistoricalResultsApiImpl(imports);
+    }
 
     @Bean
     MatchRatingFactsApi matchRatingFactsApi(RatingFactsService facts) {

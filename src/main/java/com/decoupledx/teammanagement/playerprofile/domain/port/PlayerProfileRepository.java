@@ -12,6 +12,8 @@ public interface PlayerProfileRepository {
 
     PlayerProfileDataValue save(PlayerProfileDataValue profile);
 
+    void insertHistorical(List<PlayerProfileDataValue> profiles);
+
     /// Persists an account link; version and account uniqueness races surface as claim conflicts.
     PlayerProfileDataValue saveClaimedProfile(PlayerProfileDataValue profile);
 

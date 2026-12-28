@@ -2,6 +2,7 @@ package com.decoupledx.teammanagement.playerprofile.adapter.api;
 
 import com.decoupledx.teammanagement.playerprofile.domain.port.CareerStatsService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.DisplayPowerService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.HistoricalProfileService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerClaimService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfilePhotoService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileReadService;
@@ -22,7 +23,8 @@ class PlayerProfileApiConfig {
     @Bean
     PlayerProfileApi playerprofileApi(PlayerProfileReadService profiles, PlayerProfileService profileService,
             PlayerProfilePhotoService photoService, PlayerClaimService claims, CareerStatsService career,
-            PlayerRatingService ratings, DisplayPowerService displayPower) {
-        return new PlayerProfileApiImpl(profiles, profileService, photoService, claims, career, ratings, displayPower);
+            PlayerRatingService ratings, DisplayPowerService displayPower, HistoricalProfileService historical) {
+        return new PlayerProfileApiImpl(profiles, profileService, photoService, claims, career, ratings, displayPower,
+                historical);
     }
 }
