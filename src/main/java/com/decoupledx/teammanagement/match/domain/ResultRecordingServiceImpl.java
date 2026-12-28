@@ -12,18 +12,12 @@ import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultRepository;
 import com.decoupledx.teammanagement.match.domain.port.RatingFactsRepository;
-import com.decoupledx.teammanagement.match.domain.port.RecordedSideDataValue;
 import com.decoupledx.teammanagement.match.domain.port.ResultRecordingService;
 import com.decoupledx.teammanagement.season.adapter.api.SeasonApi;
 import com.decoupledx.teammanagement.season.adapter.api.SeasonInfo;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import java.time.Clock;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 
@@ -50,13 +44,13 @@ class ResultRecordingServiceImpl implements ResultRecordingService {
             if (snapshot == null) {
                 throw new BusinessException(ErrorCode.MATCH_KICKED_OFF);
             }
-            List<RecordedSideDataValue> sides = validatedSides(snapshot, sideA, sideB);
+            var lineup = ResultLineup.fromFrozenRoster(snapshot, sideA, sideB);
             SeasonInfo season = seasons.lockOpenSeasonForTeam(teamId);
             if (results.findByMatch(matchId).isPresent()) {
                 throw new BusinessException(ErrorCode.RESULT_ALREADY_RECORDED);
             }
             MatchResult aggregate = MatchResult.record(matchId, teamId, season.seasonId(),
-                    scoreA, scoreB, sides, admin, clock.instant());
+                    scoreA, scoreB, lineup, admin, clock.instant());
             MatchResultDataValue saved = results.saveAppResult(GuestSlots.balanceAppResult(aggregate.toData()),
                     match.startsAt());
             facts.advanceRevision();
@@ -119,46 +113,5 @@ class ResultRecordingServiceImpl implements ResultRecordingService {
         return results.findByMatch(matchId)
                 .filter(result -> result.teamId().equals(teamId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESULT_NOT_FOUND));
-    }
-
-    /**
-     * The sides are validated against the frozen snapshot: each side holds
-     * at least one participant, every participant was on the roster at
-     * kick-off, and nobody appears on both sides.
-     */
-    private List<RecordedSideDataValue> validatedSides(List<MatchParticipantInfo> snapshot,
-            List<UUID> sideA, List<UUID> sideB) {
-        if (sideA == null || sideB == null || sideA.isEmpty() || sideB.isEmpty()) {
-            throw new BusinessException(ErrorCode.RESULT_SIDES_INVALID);
-        }
-        Map<UUID, String> roster = new HashMap<>();
-        for (MatchParticipantInfo participant : snapshot) {
-            roster.put(participant.profileId(), participant.fullName());
-        }
-        Set<UUID> seen = new HashSet<>();
-        for (UUID profileId : sideA) {
-            if (!roster.containsKey(profileId)) {
-                throw new BusinessException(ErrorCode.RESULT_SIDES_INVALID);
-            }
-            if (!seen.add(profileId)) {
-                throw new BusinessException(ErrorCode.RESULT_PARTICIPANT_DUPLICATED);
-            }
-        }
-        for (UUID profileId : sideB) {
-            if (!roster.containsKey(profileId)) {
-                throw new BusinessException(ErrorCode.RESULT_SIDES_INVALID);
-            }
-            if (!seen.add(profileId)) {
-                throw new BusinessException(ErrorCode.RESULT_PARTICIPANT_DUPLICATED);
-            }
-        }
-        List<RecordedSideDataValue> sides = new ArrayList<>();
-        for (UUID profileId : sideA) {
-            sides.add(new RecordedSideDataValue(profileId, ResultSide.A, roster.get(profileId)));
-        }
-        for (UUID profileId : sideB) {
-            sides.add(new RecordedSideDataValue(profileId, ResultSide.B, roster.get(profileId)));
-        }
-        return sides;
     }
 }

@@ -76,21 +76,35 @@ class PlayerProfile {
     }
 
     static PlayerProfile forAccount(UUID accountId, String displayName, Instant now) {
-        return new PlayerProfile(UUID.randomUUID(),
-                validateName(displayName), null, null, null, null, null,
-                Objects.requireNonNull(accountId, "account id must not be null"),
-                null, now, now, 0L);
+        var profile = newProfile(displayName, now);
+        profile.accountId = Objects.requireNonNull(accountId, "account id must not be null");
+        return profile;
+    }
+
+    static PlayerProfile historical(String fullName, Instant now) {
+        return newProfile(fullName, now);
     }
 
     // Unlike self-service edits, registration and legacy import permit absent positions.
     static PlayerProfile unclaimed(String fullName, String phone, LocalDate birthDate,
             String nationality, List<PreferredPosition> preferredPositions,
             String claimTokenHash, Instant now) {
-        return new PlayerProfile(UUID.randomUUID(),
-                validateName(fullName), normalizePhone(phone, false), validateBirthDate(birthDate, now),
-                normalizeNationality(nationality), validatePositions(preferredPositions, false),
-                null, null, Objects.requireNonNull(claimTokenHash, "claim token hash must not be null"),
-                now, now, 0L);
+        var profile = newProfile(fullName, now);
+        profile.phone = normalizePhone(phone, false);
+        profile.birthDate = validateBirthDate(birthDate, now);
+        profile.nationality = normalizeNationality(nationality);
+        profile.preferredPositions = validatePositions(preferredPositions, false);
+        profile.claimTokenHash = Objects.requireNonNull(claimTokenHash, "claim token hash must not be null");
+        return profile;
+    }
+
+    private static PlayerProfile newProfile(String fullName, Instant now) {
+        var profile = new PlayerProfile();
+        profile.id = UUID.randomUUID();
+        profile.fullName = validateName(fullName);
+        profile.createdAt = now;
+        profile.updatedAt = now;
+        return profile;
     }
 
     static PlayerProfile from(PlayerProfileDataValue data) {

@@ -6,17 +6,20 @@ import com.decoupledx.teammanagement.match.domain.port.MatchResultDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultRepository;
 import com.decoupledx.teammanagement.match.domain.port.PlayerSeasonResultsDataValue;
 import com.decoupledx.teammanagement.match.domain.port.RecordedSideDataValue;
+import com.decoupledx.teammanagement.match.domain.port.ResultPlayedTimeDataValue;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +32,11 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class MatchResultPersistenceAdapter implements MatchResultRepository {
 
+    private static final String APP_MATCH = "APP_MATCH";
+    private static final String APP_MATCH_START_INSTANT = "APP_MATCH_START_INSTANT";
+    private static final String UTC = "UTC";
+    private static final String LEGACY_TOURNAMENT = "LEGACY_TOURNAMENT";
+    private static final String LEGACY_ORDINARY = "LEGACY_ORDINARY";
     private static final String SELECT = "SELECT r.id, r.match_id, r.team_id, r.season_id, "
             + "r.dataset_id, r.source_row, r.score_a, r.score_b, r.created_by, r.updated_by, "
             + "r.created_at, r.updated_at, r.version, r.guests_a, r.guests_b, s.profile_id AS side_profile_id, "
@@ -59,23 +67,35 @@ class MatchResultPersistenceAdapter implements MatchResultRepository {
 
     @Override
     public MatchResultDataValue saveAppResult(MatchResultDataValue result, Instant playedAt) {
+        var time = new ResultPlayedTimeDataValue(null, UTC, APP_MATCH_START_INSTANT, Objects.requireNonNull(playedAt));
+        insert(result, time, APP_MATCH);
+        return result;
+    }
+
+    @Override
+    public void saveHistoricalResult(MatchResultDataValue result, ResultPlayedTimeDataValue time, boolean tournament) {
+        insert(result, time, tournament ? LEGACY_TOURNAMENT : LEGACY_ORDINARY);
+    }
+
+    private void insert(MatchResultDataValue result, ResultPlayedTimeDataValue time, String format) {
         try {
-            jdbc.update("INSERT INTO match_results (id, match_id, team_id, season_id, "
-                            + "dataset_id, source_row, score_a, score_b, created_by, updated_by, "
-                            + "created_at, updated_at, version, played_at, played_zone, played_time_policy, "
-                             + "rating_format, rating_eligible, guests_a, guests_b) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UTC', "
-                             + "'APP_MATCH_START_INSTANT', 'APP_MATCH', true, ?, ?)",
-                    result.id(), result.matchId(), result.teamId(), result.seasonId(),
-                    result.datasetId(), result.sourceRow(), result.scoreA(), result.scoreB(),
-                    result.createdBy(), result.updatedBy(), Timestamp.from(result.createdAt()),
-                     Timestamp.from(result.updatedAt()), result.version(), Timestamp.from(playedAt),
-                     result.guestsA(), result.guestsB());
-        } catch (DataIntegrityViolationException race) {
-            throw new BusinessException(ErrorCode.RESULT_ALREADY_RECORDED);
+            jdbc.update("""
+                    INSERT INTO match_results (id, match_id, team_id, season_id, dataset_id, source_row, score_a, score_b,
+                        created_by, updated_by, created_at, updated_at, version, played_at, played_source_local,
+                        played_zone, played_time_policy, rating_format, rating_eligible, guests_a, guests_b)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, result.id(), result.matchId(), result.teamId(), result.seasonId(), result.datasetId(),
+                    result.sourceRow(), result.scoreA(), result.scoreB(), result.createdBy(), result.updatedBy(),
+                    Timestamp.from(result.createdAt()), Timestamp.from(result.updatedAt()), result.version(),
+                    time.instant() == null ? null : time.instant().atOffset(ZoneOffset.UTC), time.sourceLocal(),
+                    time.zone(), time.policy(), format, time.instant() != null, result.guestsA(), result.guestsB());
+        } catch (DataIntegrityViolationException failure) {
+            if (result.matchId() != null) {
+                throw new BusinessException(ErrorCode.RESULT_ALREADY_RECORDED);
+            }
+            throw failure;
         }
         insertSides(result.id(), result.sides());
-        return result;
     }
 
     @Override

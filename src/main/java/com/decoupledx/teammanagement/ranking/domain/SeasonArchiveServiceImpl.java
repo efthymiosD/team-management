@@ -44,7 +44,9 @@ class SeasonArchiveServiceImpl implements SeasonArchiveService {
         // A delayed reaction may already see results stamped into the next season.
         var results = matches.resultsForTeam(teamId).stream()
                 .filter(result -> closedSeasons.contains(result.seasonId())).toList();
-        var totals = new ResultStatistics(seasonId, results);
+        var historical = stats.historicalRegistrations(teamId).stream()
+                .filter(row -> closedSeasons.contains(row.seasonId())).toList();
+        var totals = new ResultStatistics(seasonId, results, historical);
         var orders = registration.allocateMissing(teamId, totals.profilesInResultOrder());
         var roster = players.profilesByIds(teams.rosterProfileIds(teamId)).stream().collect(Collectors.toMap(
                 PlayerProfileInfo::profileId, PlayerProfileInfo::fullName));

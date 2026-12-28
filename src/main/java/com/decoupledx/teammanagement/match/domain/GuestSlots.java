@@ -9,6 +9,10 @@ record GuestSlots(long a, long b) {
         if (result.matchId() == null) {
             return result;
         }
+        return balanceResult(result);
+    }
+
+    static MatchResultDataValue balanceResult(MatchResultDataValue result) {
         int namedA = (int) result.sides().stream().filter(side -> side.side() == ResultSide.A).count();
         GuestSlots balanced = balance(namedA, result.sides().size() - namedA, result.guestsA(), result.guestsB());
         return result.withGuests(balanced.a(), balanced.b());

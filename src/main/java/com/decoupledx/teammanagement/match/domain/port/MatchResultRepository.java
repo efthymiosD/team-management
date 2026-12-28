@@ -17,6 +17,8 @@ public interface MatchResultRepository {
 
     MatchResultDataValue saveAppResult(MatchResultDataValue result, Instant playedAt);
 
+    void saveHistoricalResult(MatchResultDataValue result, ResultPlayedTimeDataValue time, boolean tournament);
+
     Optional<MatchResultDataValue> findByMatch(UUID matchId);
 
     Optional<MatchResultDataValue> find(UUID resultId);

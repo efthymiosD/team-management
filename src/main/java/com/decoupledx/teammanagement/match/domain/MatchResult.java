@@ -5,11 +5,8 @@ import com.decoupledx.teammanagement.match.domain.port.MatchResultDataValue;
 import com.decoupledx.teammanagement.match.domain.port.RecordedSideDataValue;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import lombok.Getter;
 
@@ -59,21 +56,23 @@ class MatchResult {
 
     /** App-recorded result (the match row carries the identity). */
     static MatchResult record(UUID matchId, UUID teamId, UUID seasonId, int scoreA, int scoreB,
-            List<RecordedSideDataValue> sides, UUID createdBy, Instant now) {
-        return new MatchResult(UUID.randomUUID(), matchId, teamId, seasonId, null, null,
-                validateSides(sides), validateScore(scoreA), validateScore(scoreB),
-                Objects.requireNonNull(createdBy, "recording profile must not be null"),
-                createdBy, now, now, 0L);
+            ResultLineup lineup, UUID createdBy, Instant now) {
+        return create(matchId, teamId, seasonId, null, null, scoreA, scoreB, lineup, createdBy, now);
     }
 
     /** Legacy-imported result (the dataset identity carries the uniqueness). */
     static MatchResult imported(UUID teamId, UUID seasonId, String datasetId, int sourceRow,
             int scoreA, int scoreB, List<RecordedSideDataValue> sides, UUID createdBy, Instant now) {
         Objects.requireNonNull(datasetId, "dataset id must not be null");
-        Objects.requireNonNull(sourceRow, "source row must not be null");
-        return new MatchResult(UUID.randomUUID(), null, teamId, seasonId, datasetId, sourceRow,
-                validateSides(sides), validateScore(scoreA), validateScore(scoreB),
-                createdBy, createdBy, now, now, 0L);
+        return create(null, teamId, seasonId, datasetId, sourceRow, scoreA, scoreB,
+                ResultLineup.imported(sides), createdBy, now);
+    }
+
+    private static MatchResult create(UUID matchId, UUID teamId, UUID seasonId, String datasetId, Integer sourceRow,
+            int scoreA, int scoreB, ResultLineup lineup, UUID createdBy, Instant now) {
+        return new MatchResult(UUID.randomUUID(), matchId, teamId, seasonId, datasetId, sourceRow,
+                lineup.sides(), validateScore(scoreA), validateScore(scoreB),
+                Objects.requireNonNull(createdBy, "recording profile must not be null"), createdBy, now, now, 0L);
     }
 
     static MatchResult from(MatchResultDataValue data) {
@@ -108,20 +107,6 @@ class MatchResult {
                 .updatedAt(updatedAt)
                 .version(version)
                 .build();
-    }
-
-    private static List<RecordedSideDataValue> validateSides(List<RecordedSideDataValue> sides) {
-        Objects.requireNonNull(sides, "sides must not be null");
-        if (sides.isEmpty()) {
-            throw new BusinessException(ErrorCode.RESULT_SIDES_INVALID);
-        }
-        Set<UUID> seen = new LinkedHashSet<>();
-        for (RecordedSideDataValue side : sides) {
-            if (!seen.add(side.profileId())) {
-                throw new BusinessException(ErrorCode.RESULT_PARTICIPANT_DUPLICATED);
-            }
-        }
-        return new ArrayList<>(sides);
     }
 
     private static int validateScore(int score) {

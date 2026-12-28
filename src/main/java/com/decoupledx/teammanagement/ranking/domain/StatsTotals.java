@@ -12,6 +12,12 @@ final class StatsTotals {
     private int draws;
     private int losses;
 
+    static StatsTotals withName(String name) {
+        var totals = new StatsTotals();
+        totals.fullName = name;
+        return totals;
+    }
+
     void addGame(String fullName, boolean draw, boolean won) {
         this.fullName = fullName;
         games++;

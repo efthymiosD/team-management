@@ -4,6 +4,7 @@ import com.decoupledx.common.event.DomainEventPublisher;
 import com.decoupledx.common.transaction.TransactionRunner;
 import com.decoupledx.teammanagement.match.adapter.config.MatchDurationProperties;
 import com.decoupledx.teammanagement.match.adapter.config.MatchVenueProperties;
+import com.decoupledx.teammanagement.match.domain.port.HistoricalResultService;
 import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotRepository;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
@@ -71,6 +72,12 @@ class MatchDomainConfig {
     @Bean
     RatingFactsService ratingFactsService(RatingFactsRepository facts) {
         return new RatingFactsServiceImpl(facts);
+    }
+
+    @Bean
+    HistoricalResultService historicalResultService(SeasonApi seasons, MatchResultRepository results,
+            RatingFactsRepository facts, Clock clock) {
+        return new HistoricalResultServiceImpl(seasons, results, facts, clock);
     }
 
     @Bean

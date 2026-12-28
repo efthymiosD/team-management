@@ -6,6 +6,7 @@ import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileDataValue;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileRepository;
 import com.decoupledx.teammanagement.shared.ErrorCode;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -48,6 +49,19 @@ class PlayerProfilePersistenceAdapter implements PlayerProfileRepository {
         } catch (ConcurrencyFailureException deadlock) {
             return recoverExistingOrRethrow(profile, deadlock);
         }
+    }
+
+    @Override
+    public void insertHistorical(List<PlayerProfileDataValue> rows) {
+        jdbc.batchUpdate("""
+                INSERT INTO player_profiles (id, full_name, created_at, updated_at)
+                VALUES (?, ?, ?, ?)
+                """, rows, 128, (ps, row) -> {
+            ps.setObject(1, row.id());
+            ps.setString(2, row.fullName());
+            ps.setTimestamp(3, Timestamp.from(row.createdAt()));
+            ps.setTimestamp(4, Timestamp.from(row.updatedAt()));
+        });
     }
 
     @Override

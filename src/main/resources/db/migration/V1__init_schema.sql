@@ -277,8 +277,18 @@ CREATE TABLE player_registration_orders
     team_id            UUID   NOT NULL,
     profile_id         UUID   NOT NULL,
     registration_order BIGINT NOT NULL CHECK (registration_order > 0),
+    historical_season_id UUID NULL,
+    historical_name VARCHAR(200) NULL,
+    CHECK ((historical_season_id IS NULL) = (historical_name IS NULL)),
     PRIMARY KEY (team_id, profile_id),
     UNIQUE (team_id, registration_order)
+);
+
+CREATE TABLE legacy_imports
+(
+    dataset_id TEXT PRIMARY KEY,
+    mapping_version TEXT NOT NULL,
+    team_id UUID NOT NULL UNIQUE
 );
 
 CREATE TABLE player_stats
@@ -344,6 +354,7 @@ CREATE TABLE match_results
     updated_at  TIMESTAMPTZ  NOT NULL,
     version     BIGINT       NOT NULL DEFAULT 0,
     played_at   TIMESTAMPTZ  NULL CHECK (isfinite(played_at)),
+    played_source_local TEXT NULL,
     played_zone TEXT NULL,
     played_time_policy TEXT NULL,
     rating_format TEXT NOT NULL DEFAULT 'UNCLASSIFIED',
@@ -352,7 +363,8 @@ CREATE TABLE match_results
     guests_b INT NOT NULL DEFAULT 0 CHECK (guests_b >= 0),
     rating_source_key TEXT COLLATE "C" GENERATED ALWAYS AS
         (CASE WHEN match_id IS NOT NULL THEN 'app:' || match_id::text
-              ELSE 'dataset:' || dataset_id || ':' || source_row::text END) STORED,
+              WHEN played_source_local IS NULL THEN 'dataset:' || dataset_id || ':' || source_row::text
+              ELSE 'dataset:' || dataset_id || ':' || lpad(source_row::text, 10, '0') END) STORED,
     CHECK (NOT rating_eligible OR
         (played_at IS NOT NULL AND played_zone IS NOT NULL AND played_time_policy IS NOT NULL)),
     CONSTRAINT match_results_scores_check CHECK (score_a >= 0 AND score_b >= 0),
