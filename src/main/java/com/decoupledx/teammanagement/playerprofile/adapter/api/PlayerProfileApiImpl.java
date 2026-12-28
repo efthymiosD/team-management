@@ -13,11 +13,14 @@ import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileServ
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerRatingService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PreparedClaimDataValue;
 import com.decoupledx.teammanagement.playerprofile.domain.port.ProfileContactDataValue;
+import com.decoupledx.teammanagement.playerprofile.domain.port.RatingCalculation;
+import com.decoupledx.teammanagement.playerprofile.domain.port.RatingEstimateDataValue;
 import com.decoupledx.teammanagement.playerprofile.domain.port.RatingProfileDataValue;
 import com.decoupledx.teammanagement.playerprofile.domain.port.RatingProjectionDataValue;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 
@@ -32,6 +35,7 @@ class PlayerProfileApiImpl implements PlayerProfileApi {
     private final PlayerRatingService ratings;
     private final DisplayPowerService displayPower;
     private final HistoricalProfileService historical;
+    private final RatingCalculation calculation;
 
     @Override
     public PlayerProfileInfo currentProfile() {
@@ -78,6 +82,33 @@ class PlayerProfileApiImpl implements PlayerProfileApi {
     @Override
     public List<RatingProfileInfo> ratingProfiles(Collection<UUID> profileIds) {
         return ratings.ratingProfiles(profileIds).stream().map(PlayerProfileApiImpl::ratingView).toList();
+    }
+
+    @Override
+    public double scoringPower(double mean) {
+        return displayPower.scoringPower(mean);
+    }
+
+    @Override
+    public RatingEstimateInfo initialRating() {
+        var estimate = calculation.initialEstimate();
+        return new RatingEstimateInfo(estimate.mean(), estimate.variance());
+    }
+
+    @Override
+    public Map<UUID, UUID> ratingAliases(Collection<UUID> profileIds) {
+        return ratings.ratingAliases(profileIds);
+    }
+
+    @Override
+    public RatingForecastInfo forecast(String modelVersion, List<RatingEstimateInfo> sideA,
+            List<RatingEstimateInfo> sideB) {
+        var forecast = calculation.forecastAtVersion(modelVersion, estimates(sideA), estimates(sideB));
+        return new RatingForecastInfo(forecast.aWins(), forecast.draw(), forecast.bWins());
+    }
+
+    private static List<RatingEstimateDataValue> estimates(List<RatingEstimateInfo> side) {
+        return side.stream().map(p -> new RatingEstimateDataValue(p.mean(), p.variance())).toList();
     }
 
     private static RatingProfileInfo ratingView(RatingProfileDataValue row) {

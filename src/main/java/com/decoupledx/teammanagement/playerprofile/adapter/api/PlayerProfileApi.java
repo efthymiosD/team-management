@@ -3,6 +3,7 @@ package com.decoupledx.teammanagement.playerprofile.adapter.api;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /// Facade over the playerprofile module's use-case and query ports — the
@@ -38,6 +39,18 @@ public interface PlayerProfileApi {
     /// Full-precision internal batch read of the served person-wide estimates and ordered positions.
     /// Unknown profiles are omitted; an initial estimate has no projection metadata and creates no row.
     List<RatingProfileInfo> ratingProfiles(Collection<UUID> profileIds);
+
+    /// Full precision 0–100 power for the reference objective, derived from a pinned estimate.
+    double scoringPower(double mean);
+
+    /// Initial estimate when a frozen historical roster identity no longer has a profile.
+    RatingEstimateInfo initialRating();
+
+    /// Internal canonical identities for retired profile IDs; use under the rating identity guard.
+    Map<UUID, UUID> ratingAliases(Collection<UUID> profileIds);
+
+    /// Internal read-only forecast using estimates and model parameters captured at generation time.
+    RatingForecastInfo forecast(String modelVersion, List<RatingEstimateInfo> sideA, List<RatingEstimateInfo> sideB);
 
     /// Replaces the acting account's own profile photo (web path under /uploads).
     PlayerProfileInfo applyMyPhoto(String photoPath);
