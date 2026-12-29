@@ -1,5 +1,9 @@
 package com.decoupledx.teammanagement.ranking.adapter.persistence
 
+import com.decoupledx.common.transaction.TransactionRunner
+import com.decoupledx.teammanagement.match.adapter.api.MatchRatingFactsApi
+import com.decoupledx.teammanagement.playerprofile.domain.port.ForecastReplayService
+import com.decoupledx.teammanagement.ranking.ForecastReplayFixture
 import com.decoupledx.teammanagement.ranking.domain.port.LegacyDatasetDataValue
 import com.decoupledx.teammanagement.ranking.domain.port.LegacyDatasetSource
 import com.decoupledx.teammanagement.ranking.domain.port.LegacyGameDataValue
@@ -31,6 +35,9 @@ class LegacyImportIntegrationSpec extends PostgresIntegrationSpec {
 
     @Autowired MockMvc mvc
     @Autowired ObjectMapper json
+    @Autowired TransactionRunner tx
+    @Autowired MatchRatingFactsApi ratingFacts
+    @Autowired ForecastReplayService forecasts
     @MockitoBean LegacyDatasetSource source
 
     void cleanup() {
@@ -170,6 +177,37 @@ class LegacyImportIntegrationSpec extends PostgresIntegrationSpec {
                 Integer) == 3
         leaderboard(team).fullList.find { it.fullName == "A" }.points == 9
         jdbc.queryForObject("SELECT count(*) FROM player_ratings", Integer) == 0
+    }
+
+    def "four chronological forecasts share each ordinary cohort without changing served history"() {
+        given:
+        String team = createTeam()
+        when(source.load()).thenReturn(syntheticDataset())
+        importHistory(team)
+        def before = snapshot()
+
+        when:
+        def comparison = ForecastReplayFixture.evaluate(tx, ratingFacts, forecasts)
+
+        then:
+        comparison.missingOrIneligible() == 0
+        comparison.ordinary().matches() == 25
+        comparison.completeNamed().matches() == 20
+        comparison.ordinary().guestSlots() == 5
+        comparison.completeNamed().guestSlots() == 0
+        [comparison.ordinary(), comparison.completeNamed()].each { cohort ->
+            def (neutral, classic, constant, margin) = cohort.models()
+            assert cohort.models()*.predictions() == [cohort.matches()] * 4
+            assert neutral.expectedScoreMse() == 0.25d && neutral.brier() == null
+            assert classic.expectedScoreMse() == margin.expectedScoreMse()
+            assert classic.expectedScoreMse() < constant.expectedScoreMse()
+            assert constant.expectedScoreMse() < neutral.expectedScoreMse()
+            assert [classic, constant, margin].every { model ->
+                model.brier() > 0 && model.calibration()*.matches().sum() == cohort.matches() &&
+                        model.calibration().every { it.observedFrequencies().aWins() == 1d }
+            }
+        }
+        snapshot() == before
     }
 
     def "test_BV-064 failure during career write rolls back registrations, results and rating publication"() {

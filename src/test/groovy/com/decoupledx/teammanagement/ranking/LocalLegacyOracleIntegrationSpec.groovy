@@ -1,5 +1,8 @@
 package com.decoupledx.teammanagement.ranking
 
+import com.decoupledx.common.transaction.TransactionRunner
+import com.decoupledx.teammanagement.match.adapter.api.MatchRatingFactsApi
+import com.decoupledx.teammanagement.playerprofile.domain.port.ForecastReplayService
 import com.decoupledx.teammanagement.testinfra.JwtSupport
 import com.decoupledx.teammanagement.testinfra.PostgresIntegrationSpec
 import jakarta.servlet.ServletException
@@ -23,6 +26,9 @@ class LocalLegacyOracleIntegrationSpec extends PostgresIntegrationSpec {
 
     @Autowired MockMvc mvc
     @Autowired ObjectMapper json
+    @Autowired TransactionRunner tx
+    @Autowired MatchRatingFactsApi ratingFacts
+    @Autowired ForecastReplayService forecasts
 
     @DynamicPropertySource
     static void oracleProperties(DynamicPropertyRegistry registry) {
@@ -88,12 +94,28 @@ class LocalLegacyOracleIntegrationSpec extends PostgresIntegrationSpec {
         def publication = jdbc.queryForList("SELECT * FROM player_rating_publication")
         check(publication.first().result_revision == 1 && publication.first().revision == baselineRevision + 1,
                 "single publication")
+        verifyForecastComparison()
         def repeat = response(post("/api/teams/{id}/legacy-import", team.teamId)
                 .with(actor), 200, "repeat import")
         check(repeat == [importedPlayers: 0, importedResults: 0], "no-op response")
         check(publication == jdbc.queryForList("SELECT * FROM player_rating_publication"), "no new publication")
         check(board == response(get("/api/teams/{id}/leaderboard", team.teamId).with(actor), 200, "repeat board"),
                 "unchanged leaderboard")
+    }
+
+    private void verifyForecastComparison() {
+        def report = ForecastReplayFixture.evaluate(tx, ratingFacts, forecasts)
+        check(report.missingOrIneligible() == 0, "offline missing data")
+        def cohorts = [report.ordinary(), report.completeNamed()]
+        check(cohorts*.matches() == [25, 20] && cohorts*.guestSlots() == [5, 0], "offline cohorts")
+        check(cohorts.every { cohort ->
+            cohort.models().size() == 4 && cohort.models().every { it.predictions() == cohort.matches() } &&
+                    cohort.models().drop(1).every { it.calibration()*.matches().sum() == cohort.matches() }
+        }, "offline paired model and calibration counts")
+        check(Math.abs(report.ordinary().models().first().expectedScoreMse() - 0.24d) < 1e-12d &&
+                Math.abs(report.completeNamed().models().first().expectedScoreMse() - 0.2375d) < 1e-12d,
+                "offline neutral baseline")
+        println "Historical forecast comparison (aggregate only): ${report}"
     }
 
     private void verifyNamedSidesAndRatings(List<Map> sourceGames) {

@@ -16,6 +16,8 @@ final class TrueSkillService implements RatingCalculation {
 
     private static final String CLASSIC_MODEL = "trueskill-classic-v1";
     private static final String GOAL_MARGIN_MODEL = "trueskill-goal-margin-v1";
+    private static final String CONSTANT_MODEL = "trueskill-constant-085-v1";
+    private static final double DECISIVE_WEIGHT = 0.85;
 
     private final RatingParametersConfig parameters;
     private final RatingEstimateDataValue initial;
@@ -107,6 +109,13 @@ final class TrueSkillService implements RatingCalculation {
         return new RatingUpdateDataValue(model, version, weight,
                 posteriors(sideA, scale, moments, direction, weight),
                 posteriors(sideB, scale, moments, -direction, weight));
+    }
+
+    @Override
+    public RatingUpdateDataValue constantDamped(RatingSideDataValue sideA, RatingSideDataValue sideB, int scoreA, int scoreB) {
+        validateScore(scoreA, scoreB);
+        int outcome = Integer.compare(scoreA, scoreB);
+        return update(sideA, sideB, outcome, outcome == 0 ? 1 : DECISIVE_WEIGHT, CONSTANT_MODEL, classicVersion);
     }
 
     private List<RatingEstimateDataValue> posteriors(RatingSideDataValue side, MatchRatingScale scale,

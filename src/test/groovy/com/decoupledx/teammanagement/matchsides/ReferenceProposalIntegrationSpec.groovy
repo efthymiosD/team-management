@@ -5,6 +5,7 @@ import com.decoupledx.teammanagement.match.adapter.api.MatchApi
 import com.decoupledx.teammanagement.match.adapter.api.MatchBallotFreezeApi
 import com.decoupledx.teammanagement.match.adapter.api.MatchRatingFactsApi
 import com.decoupledx.teammanagement.matchsides.adapter.api.MatchSidesApi
+import com.decoupledx.teammanagement.matchsides.domain.port.ShadowComparisonService
 import com.decoupledx.teammanagement.testinfra.JwtSupport
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.builder.SpringApplicationBuilder
@@ -29,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReferenceProposalIntegrationSpec extends ProposalFixtures {
 
     @Autowired MatchRatingFactsApi facts
+    @Autowired ShadowComparisonService shadow
 
     def "committed freeze creates one default proposal and repeat delivery leaves it and its evidence intact"() {
         given:
@@ -47,6 +49,7 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         freezeDueBallots()
         def draft = asAccount(CAPTAIN) { proposals.proposal(teamId, match) }
         def inputs = capture(match)
+        def evidence = asAccount(CAPTAIN) { shadow.compare(teamId, match) }
         def pool = Executors.newFixedThreadPool(2)
         (1..2).collect { pool.submit({ redeliver(match) } as Runnable) }.each { it.get(10, TimeUnit.SECONDS) }
 
@@ -58,6 +61,8 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         (draft.sideA() + draft.sideB() + draft.bench()).toSet() == squad.values().toSet()
         draft.strengths()*.power().unique() == [50]
         capture(match) == inputs
+        evidence.status() == "CAPTURED"
+        asAccount(CAPTAIN) { shadow.compare(teamId, match) } == evidence
         inputs.origin == "AUTOMATIC"
         inputs.capturedAt == FREEZE.toInstant().toString()
         asAccount(CAPTAIN) { proposals.proposal(teamId, match) } == draft
@@ -82,6 +87,7 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         thrown(IllegalStateException)
         asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
         asAccount(CAPTAIN) { rejected { proposals.propose(teamId, match) } } == "PROPOSAL_INPUTS_UNAVAILABLE"
+        asAccount(CAPTAIN) { shadow.compare(teamId, match).status() } == "MISSING"
 
         when:
         freezeDueBallots()
@@ -153,8 +159,10 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         if (delay == 0) {
             assert asAccount(CAPTAIN) { proposals.proposal(teamId, match).proposedBy() } == null
             assert capture(match).capturedAt == FREEZE.plusMinutes(1).toInstant().toString()
+            assert asAccount(CAPTAIN) { shadow.compare(teamId, match).status() } == "CAPTURED"
         } else {
             assert asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
+            assert asAccount(CAPTAIN) { shadow.compare(teamId, match).status() } == "LATE"
         }
 
         where:
@@ -187,6 +195,13 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         draft.proposedBy() == captain
         inputs.origin == "MANUAL"
         inputs.capturedAt == UPCOMING.toInstant().toString()
+        asAccount(CAPTAIN) {
+            def evidence = shadow.compare(teamId, match)
+            assert evidence.status() == "LATE"
+            assert evidence.manualCapturedAt() == UPCOMING.toInstant()
+            assert evidence.selection() == null && evidence.paired() == null
+            true
+        }
         asAccount(CAPTAIN) { proposals.proposal(teamId, match) } == draft
         asAccount(CAPTAIN) { rejected { proposals.propose(teamId, match) } } == "PROPOSAL_EDIT_CONFLICT"
     }
@@ -239,6 +254,7 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         when:
         clock.at(FREEZE.plusSeconds(10))
         delivery.resume()
+        redeliver(match)
 
         then:
         asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
@@ -250,6 +266,13 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         capture(match).origin == "MANUAL"
         capture(match).capturedAt == FREEZE.plusSeconds(10).toInstant().toString()
         capture(match).publication.source.resultRevision == 1
+        asAccount(CAPTAIN) {
+            def evidence = shadow.compare(teamId, match)
+            assert evidence.status() == "STALE"
+            assert evidence.manualCapturedAt() == FREEZE.plusSeconds(10).toInstant()
+            assert evidence.selection() == null && evidence.paired() == null
+            true
+        }
     }
 
     def "manual creation can win a pending event and revisions keep pinned inputs without finalization"() {
@@ -283,6 +306,7 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         regenerated.strengths() == first.strengths()
         regenerated.strengths().find { it.profileId() == squad[player] }.preferredPositions() == [GK, ATTACKER]
         capture(match) == inputs
+        asAccount(CAPTAIN) { shadow.compare(teamId, match).status() } == "MANUAL_ONLY"
         asAccount(CAPTAIN) { rejected { proposals.regenerate(teamId, match, first.revision()) } } == "PROPOSAL_EDIT_CONFLICT"
         asAccount(CAPTAIN) { rejected { proposals.finalizeProposal(teamId, match, regenerated.revision()) } } == "PROPOSAL_FINALIZATION_RETIRED"
         asAccount(CAPTAIN) { proposals.proposal(teamId, match) } == regenerated
@@ -309,6 +333,7 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         def disabled = startWithProposalFlag(false, reportableEnd)
         def disabledMatches = disabled.getBean(MatchApi)
         def disabledProposals = disabled.getBean(MatchSidesApi)
+        def disabledShadow = disabled.getBean(ShadowComparisonService)
 
         when:
         freezeDueBallots(disabled.getBean(ScheduledTaskHolder))
@@ -320,6 +345,7 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         asAccount(MEMBER) { rejected { disabledMatches.optOut(teamId, skipped) } } == "VOTING_CLOSED"
         asAccount(CAPTAIN) { rejected { disabledProposals.proposal(teamId, skipped) } } == "PROPOSAL_NOT_FOUND"
         asAccount(CAPTAIN) { rejected { disabledProposals.propose(teamId, skipped) } } == "PROPOSALS_DISABLED"
+        asAccount(CAPTAIN) { disabledShadow.compare(teamId, skipped).status() } == "DISABLED"
         asAccount(MEMBER) { rejected { disabledProposals.propose(teamId, skipped) } } == "NOT_TEAM_ADMIN"
         asAccount(CAPTAIN) { rejected { disabledProposals.regenerate(teamId, existing, draft.revision()) } } == "PROPOSALS_DISABLED"
         asAccount(CAPTAIN) {
@@ -350,7 +376,10 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         disabled.close()
         def enabled = startWithProposalFlag(true, reportableEnd.plusSeconds(15))
         def restarted = enabled.getBean(MatchSidesApi)
+        def restartedShadow = enabled.getBean(ShadowComparisonService)
         freezeDueBallots(enabled.getBean(ScheduledTaskHolder))
+        clock.at(reportableEnd.plusSeconds(15))
+        redeliver(skipped)
 
         then:
         awaitReaction(5000) { jdbc.queryForObject("SELECT count(*) FROM event_publication", Integer) == 0 }
@@ -358,6 +387,13 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         asAccount(CAPTAIN) { restarted.proposal(teamId, existing) } == draft
         capture(existing) == inputs
         asAccount(CAPTAIN) { restarted.propose(teamId, skipped).proposedBy() } == captain
+        asAccount(CAPTAIN) {
+            def evidence = restartedShadow.compare(teamId, skipped)
+            assert evidence.status() == "DISABLED"
+            assert evidence.manualCapturedAt() == reportableEnd.plusSeconds(15).toInstant()
+            assert evidence.selection() == null && evidence.paired() == null
+            true
+        }
         historyCount() == 0
 
         cleanup:
@@ -540,6 +576,12 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         saved.sideA()*.profileId() == [ids[0]]
         saved.sideB()*.profileId() == [ids[1]]
         asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
+        asAccount(CAPTAIN) {
+            def evidence = shadow.compare(teamId, match)
+            assert evidence.status() == "MISSING" && evidence.resultAvailable()
+            assert evidence.paired() == null
+            true
+        }
 
         where:
         lateConfirm << [true, false]

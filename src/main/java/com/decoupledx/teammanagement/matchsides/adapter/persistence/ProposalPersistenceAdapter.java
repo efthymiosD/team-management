@@ -7,6 +7,7 @@ import com.decoupledx.teammanagement.matchsides.domain.port.ProposalLineupDataVa
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalRepository;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalStateDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalStrengthDataValue;
+import com.decoupledx.teammanagement.matchsides.domain.port.ShadowObservationDataValue;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -73,6 +74,22 @@ class ProposalPersistenceAdapter implements ProposalRepository {
 
     private ProposalInputsDataValue readInputs(ResultSet rs) throws SQLException {
         return json.readValue(rs.getString("inputs"), ProposalInputsDataValue.class);
+    }
+
+    @Override
+    public Optional<ShadowObservationDataValue> shadowObservation(UUID teamId, UUID matchId) {
+        return jdbc.query("""
+                SELECT observation FROM proposal_shadow_observations WHERE match_id = :match AND team_id = :team
+                """, Map.of("match", matchId, "team", teamId),
+                (rs, _) -> json.readValue(rs.getString(1), ShadowObservationDataValue.class)).stream().findFirst();
+    }
+
+    @Override
+    public void insertShadowObservation(UUID teamId, UUID matchId, ShadowObservationDataValue observation) {
+        jdbc.update("""
+                INSERT INTO proposal_shadow_observations (match_id, team_id, observation)
+                VALUES (:match, :team, CAST(:observation AS jsonb)) ON CONFLICT (match_id) DO NOTHING
+                """, Map.of("match", matchId, "team", teamId, "observation", json.writeValueAsString(observation)));
     }
 
     @Override

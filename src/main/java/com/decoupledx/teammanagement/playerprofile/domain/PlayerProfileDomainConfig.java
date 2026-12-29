@@ -8,6 +8,7 @@ import com.decoupledx.teammanagement.playerprofile.domain.port.CareerStatsReposi
 import com.decoupledx.teammanagement.playerprofile.domain.port.CareerStatsService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.CurrentPlayerProfile;
 import com.decoupledx.teammanagement.playerprofile.domain.port.DisplayPowerService;
+import com.decoupledx.teammanagement.playerprofile.domain.port.ForecastReplayService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.HistoricalProfileService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerClaimService;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfilePhotoService;
@@ -44,6 +45,11 @@ class PlayerProfileDomainConfig {
     RatingReplayService ratingReplayService(RatingReplayRepository replay, RatingIdentityRepository identities,
             RatingCalculation calculation) {
         return new RatingReplayServiceImpl(replay, identities, calculation);
+    }
+
+    @Bean
+    ForecastReplayService forecastReplayService(RatingCalculation calculation) {
+        return new ForecastReplayServiceImpl(calculation);
     }
 
     @Bean

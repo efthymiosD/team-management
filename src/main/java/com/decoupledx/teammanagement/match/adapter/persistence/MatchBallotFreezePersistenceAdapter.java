@@ -54,12 +54,14 @@ class MatchBallotFreezePersistenceAdapter implements MatchBallotFreezeRepository
     @Override
     public Optional<MatchBallotFreezeDataValue> frozenRoster(UUID teamId, UUID matchId) {
         return jdbc.sql("""
-                SELECT f.match_id, m.team_id, m.ballot_freeze_at, m.starts_at, m.required_team_size, f.roster::text AS roster
+                SELECT f.match_id, m.team_id, m.ballot_freeze_at, f.frozen_at, m.starts_at, m.required_team_size,
+                       f.roster::text AS roster
                 FROM match_ballot_freezes f JOIN matches m ON m.id = f.match_id
                 WHERE f.match_id = :id AND m.team_id = :team
                 """).param("id", matchId).param("team", teamId).query((rs, _) -> new MatchBallotFreezeDataValue(
                 rs.getObject("match_id", UUID.class), rs.getObject("team_id", UUID.class),
                 rs.getObject("ballot_freeze_at", OffsetDateTime.class).toInstant(),
+                rs.getObject("frozen_at", OffsetDateTime.class).toInstant(),
                 rs.getObject("starts_at", OffsetDateTime.class).toInstant(), rs.getInt("required_team_size"),
                 json.readValue(rs.getString("roster"), ROSTER_TYPE))).optional();
     }

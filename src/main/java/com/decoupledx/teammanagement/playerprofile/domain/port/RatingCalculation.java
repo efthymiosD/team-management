@@ -17,5 +17,7 @@ public interface RatingCalculation {
 
     RatingUpdateDataValue classic(RatingSideDataValue sideA, RatingSideDataValue sideB, int scoreA, int scoreB);
 
+    RatingUpdateDataValue constantDamped(RatingSideDataValue sideA, RatingSideDataValue sideB, int scoreA, int scoreB);
+
     RatingUpdateDataValue scoreMarginWeighted(RatingSideDataValue sideA, RatingSideDataValue sideB, int scoreA, int scoreB);
 }

@@ -453,6 +453,13 @@ CREATE TABLE proposal_input_snapshots
     CHECK (captured_at >= cutoff_at AND (origin = 'MANUAL' OR captured_at <= cutoff_at + INTERVAL '1 minute'))
 );
 
+CREATE TABLE proposal_shadow_observations
+(
+    match_id    UUID PRIMARY KEY REFERENCES matches (id) ON DELETE CASCADE,
+    team_id     UUID NOT NULL,
+    observation JSONB NOT NULL
+);
+
 CREATE TABLE proposal_generations
 (
     proposal_id UUID  NOT NULL REFERENCES assignment_proposals (id) ON DELETE CASCADE,

@@ -14,6 +14,10 @@ public interface ProposalRepository {
 
     void insertInputs(ProposalInputsDataValue inputs);
 
+    Optional<ShadowObservationDataValue> shadowObservation(UUID teamId, UUID matchId);
+
+    void insertShadowObservation(UUID teamId, UUID matchId, ShadowObservationDataValue observation);
+
     ProposalGenerationDataValue generation(ProposalStateDataValue state);
 
     List<ProposalStrengthDataValue> strengths(ProposalStateDataValue state);

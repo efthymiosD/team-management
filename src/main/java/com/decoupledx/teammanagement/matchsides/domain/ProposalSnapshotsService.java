@@ -10,6 +10,7 @@ import com.decoupledx.teammanagement.matchsides.domain.port.ProposalInputsDataVa
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalPairDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalRotationDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalStrengthDataValue;
+import com.decoupledx.teammanagement.matchsides.domain.port.ShadowSelectionDataValue;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.RatingEstimateInfo;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.RatingProfileInfo;
@@ -70,6 +71,14 @@ class ProposalSnapshotsService {
         var snapshot = new ProposalGenerationDataValue(generation, seed, inputs.policyVersion(), inputs.publication(),
                 inputs.kickoffAt(), inputs.requiredTeamSize(), now, actor, inputs.history(), selected.lineup(), evaluation);
         return new GeneratedProposal(snapshot, inputs.strengths());
+    }
+
+    ShadowSelectionDataValue shadowSelection(ProposalInputsDataValue inputs, ProposalGenerationDataValue reference) {
+        var model = inputs.publication().source().modelVersion();
+        var candidate = CandidateBalancer.choose(inputs.strengths(), inputs.history(), inputs.seed(),
+                (a, b) -> profiles.forecast(model, a, b));
+        return new ShadowSelectionDataValue(CandidateBalancer.VERSION, profiles.initialRating(),
+                reference.original(), reference.evaluation(), candidate.lineup(), candidate.score());
     }
 
     ProposalEvaluationDataValue evaluate(String modelVersion, ScoredLineup scored, List<ProposalStrengthDataValue> strengths) {

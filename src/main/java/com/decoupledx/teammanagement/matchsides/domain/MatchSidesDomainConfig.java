@@ -7,6 +7,7 @@ import com.decoupledx.teammanagement.match.adapter.api.MatchBallotFreezeApi;
 import com.decoupledx.teammanagement.match.adapter.api.MatchRatingFactsApi;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalRepository;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalService;
+import com.decoupledx.teammanagement.matchsides.domain.port.ShadowComparisonService;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.ranking.adapter.api.RankingRatingsApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
@@ -34,6 +35,12 @@ class MatchSidesDomainConfig {
             ProposalSnapshotsService snapshots, TransactionRunner tx, Clock clock,
             @Value("${app.features.proposals-enabled}") boolean proposalsEnabled) {
         return new InitialProposalService(matches, facts, proposals, snapshots, tx, clock, proposalsEnabled);
+    }
+
+    @Bean
+    ShadowComparisonService shadowComparisonService(TeamApi teams, CurrentAccountApi accounts, ProposalRepository proposals,
+            MatchApi matches, PlayerProfileApi profiles) {
+        return new ShadowComparisonServiceImpl(new ProposalViewsService(teams, accounts, false), proposals, matches, profiles);
     }
 
     @Bean

@@ -58,6 +58,24 @@ final class ReferenceObjective {
 
     ProposalScoreDataValue score(int sideA, int sideB) {
         BigDecimal power = BigDecimal.ZERO;
+        for (int i = 0; i < powers.length; i++) {
+            int bit = 1 << i;
+            if ((sideA & bit) != 0) {
+                power = power.add(powers[i]);
+            } else if ((sideB & bit) != 0) {
+                power = power.subtract(powers[i]);
+            }
+        }
+        power = power.abs();
+        var components = components(sideA, sideB);
+        int positionImbalance = KEEPER_WEIGHT * components.keepers() + components.otherPositions();
+        long penalty = PAIRING_WEIGHT * components.pairing() + POSITION_WEIGHT * positionImbalance
+                + ROTATION_WEIGHT * components.rotation();
+        return new ProposalScoreDataValue(power, components.pairing(), positionImbalance, components.rotation(), penalty,
+                power.multiply(POWER_WEIGHT).add(BigDecimal.valueOf(penalty)));
+    }
+
+    SplitComponents components(int sideA, int sideB) {
         long pairs = 0;
         long orientation = 0;
         Arrays.fill(counts, 0);
@@ -67,18 +85,14 @@ final class ReferenceObjective {
             if (!a && (sideB & bit) == 0) {
                 continue;
             }
-            power = a ? power.add(powers[i]) : power.subtract(powers[i]);
             orientation += rotation[i][a ? 0 : 1];
             for (int position : positions[i]) {
                 counts[position] += a ? 1 : -1;
             }
             pairs += previousPairs(i, (a ? sideA : sideB) & (bit - 1));
         }
-        int positionImbalance = positionImbalance();
-        power = power.abs();
-        long penalty = PAIRING_WEIGHT * pairs + POSITION_WEIGHT * positionImbalance + ROTATION_WEIGHT * orientation;
-        return new ProposalScoreDataValue(power, pairs, positionImbalance, orientation, penalty,
-                power.multiply(POWER_WEIGHT).add(BigDecimal.valueOf(penalty)));
+        int keepers = Math.abs(counts[KEEPER]);
+        return new SplitComponents(keepers, Arrays.stream(counts).map(Math::abs).sum() - keepers, pairs, orientation);
     }
 
     private long previousPairs(int i, int peers) {
@@ -90,11 +104,4 @@ final class ReferenceObjective {
         return penalty;
     }
 
-    private int positionImbalance() {
-        int result = 0;
-        for (int i = 0; i < counts.length; i++) {
-            result += Math.abs(counts[i]) * (i == KEEPER ? KEEPER_WEIGHT : 1);
-        }
-        return result;
-    }
 }
