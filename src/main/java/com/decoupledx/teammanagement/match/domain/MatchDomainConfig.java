@@ -85,8 +85,9 @@ class MatchDomainConfig {
     @Bean
     ResultRecordingService resultRecordingService(MatchPermissionsService permissions,
             MatchQueryService query, SeasonApi seasons, MatchResultRepository results,
-            RatingFactsRepository facts, MatchBallotFreezeRepository freezes, DomainEventPublisher events, TransactionRunner tx, Clock clock) {
-        return new ResultRecordingServiceImpl(permissions, query, seasons, results, facts, freezes, events,
+            RatingFactsRepository facts, MatchBallotFreezeRepository freezes, MatchViewsService views,
+            DomainEventPublisher events, TransactionRunner tx, Clock clock) {
+        return new ResultRecordingServiceImpl(permissions, query, seasons, results, facts, freezes, views, events,
                 tx, clock);
     }
 

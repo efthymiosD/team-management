@@ -2,6 +2,7 @@ package com.decoupledx.teammanagement.matchsides.domain;
 
 import com.decoupledx.common.transaction.TransactionRunner;
 import com.decoupledx.teammanagement.identity.adapter.api.CurrentAccountApi;
+import com.decoupledx.teammanagement.match.adapter.api.MatchApi;
 import com.decoupledx.teammanagement.match.adapter.api.MatchBallotFreezeApi;
 import com.decoupledx.teammanagement.match.adapter.api.MatchRatingFactsApi;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalRepository;
@@ -24,8 +25,8 @@ class MatchSidesDomainConfig {
 
     @Bean
     ProposalSnapshotsService proposalSnapshots(RankingRatingsApi ratings, PlayerProfileApi profiles,
-            ProposalRepository proposals, ReferenceBalancer balancer, Clock clock) {
-        return new ProposalSnapshotsService(ratings, profiles, proposals, balancer, clock);
+            MatchApi matches, ReferenceBalancer balancer, Clock clock) {
+        return new ProposalSnapshotsService(ratings, profiles, matches, balancer, clock);
     }
 
     @Bean

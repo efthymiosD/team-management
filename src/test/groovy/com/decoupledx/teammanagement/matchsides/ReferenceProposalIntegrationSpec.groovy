@@ -294,9 +294,10 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         UUID member = join(MEMBER)
         UUID other = team("Different squad", FOREIGN)
         UUID existing = confirmed([CAPTAIN, MEMBER])
-        def skippedAt = FREEZE.plusHours(2)
-        UUID reportable = schedule([CAPTAIN, MEMBER], 10, skippedAt)
-        UUID skipped = schedule([CAPTAIN, MEMBER], 10, skippedAt.plusHours(1))
+        def reportableKickoff = FREEZE.plusHours(2)
+        def reportableEnd = reportableKickoff.plusHours(1)
+        UUID reportable = schedule([CAPTAIN, MEMBER], 10, reportableKickoff)
+        UUID skipped = schedule([CAPTAIN, MEMBER], 10, reportableEnd.plusHours(1))
         asAccount(CAPTAIN) {
             matches.confirm(teamId, reportable)
             matches.confirm(teamId, skipped)
@@ -305,7 +306,7 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         freezeDueBallots()
         def draft = asAccount(CAPTAIN) { proposals.proposal(teamId, existing) }
         def inputs = capture(existing)
-        def disabled = startWithProposalFlag(false, skippedAt)
+        def disabled = startWithProposalFlag(false, reportableEnd)
         def disabledMatches = disabled.getBean(MatchApi)
         def disabledProposals = disabled.getBean(MatchSidesApi)
 
@@ -330,12 +331,15 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         asAccount(FOREIGN) { rejected { disabledProposals.proposal(other, existing) } } == "PROPOSAL_NOT_FOUND"
 
         when:
-        def result = asAccount(CAPTAIN) { disabledMatches.recordResult(teamId, reportable, 3, 1, [captain], [member]) }
+        def result = asAccount(CAPTAIN) { disabledMatches.recordResult(teamId, reportable, 3, 1, [captain], [], 0, 1) }
         def mvc = MockMvcBuilders.webAppContextSetup(disabled as WebApplicationContext).apply(springSecurity()).build()
         def oldRoute = "/api/teams/${teamId}/proposal-setting"
 
         then:
         result.scoreA() == 3
+        result.sideA()*.profileId() == [captain]
+        result.sideB().isEmpty()
+        result.guestsB() == 1
         asAccount(CAPTAIN) { rejected { disabledProposals.proposal(teamId, reportable) } } == "PROPOSAL_NOT_FOUND"
         mvc.perform(get(oldRoute).with(JwtSupport.account(CAPTAIN))).andExpect(status().isNotFound())
         mvc.perform(put(oldRoute).with(JwtSupport.account(CAPTAIN)).contentType("application/json")
@@ -344,7 +348,7 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
 
         when:
         disabled.close()
-        def enabled = startWithProposalFlag(true, skippedAt.plusSeconds(15))
+        def enabled = startWithProposalFlag(true, reportableEnd.plusSeconds(15))
         def restarted = enabled.getBean(MatchSidesApi)
         freezeDueBallots(enabled.getBean(ScheduledTaskHolder))
 
@@ -495,6 +499,9 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
 
         then:
         recorded.scoreA() == 4
+        recorded.sideA()*.profileId() == replacement.sideA()
+        recorded.sideB()*.profileId() == replacement.sideB()
+        replacement.state() == "DRAFT"
         asAccount(CAPTAIN) { proposals.proposal(teamId, match) } == replacement
         asAccount(CAPTAIN) { rejected { proposals.regenerate(teamId, match, replacement.revision()) } } == "PROPOSAL_WINDOW_CLOSED"
         historyCount() == 0
@@ -530,6 +537,8 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
 
         then:
         saved.scoreB() == 2
+        saved.sideA()*.profileId() == [ids[0]]
+        saved.sideB()*.profileId() == [ids[1]]
         asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
 
         where:

@@ -25,6 +25,8 @@ public interface MatchQueryService {
      */
     List<MatchResultDataValue> resultsForTeam(UUID teamId);
 
+    List<ActualSideFrequencyDataValue> actualSideHistory(UUID teamId, List<UUID> profileIds);
+
     List<PlayerSeasonResultsDataValue> playerSeasonResults(UUID teamId, UUID profileId);
 
     /**

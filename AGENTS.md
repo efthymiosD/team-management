@@ -50,9 +50,11 @@ before that acceptance. Deliver all UI mockups as browser-viewable HTML.
 
 Before presenting a change batch for review, run and apply findings from:
 
-1. **Clean code / SOLID / reusability** — no god methods (one reason per
-   method, small collaborators instead), no rule duplication (extract a
-   shared component), no dead parameters/keys, records in own files.
+1. **Clean code / SOLID / reusability** — use-case entry points should read
+   as short sequences of business steps. Keep validation, data preparation,
+   persistence, and event publication at a consistent level of abstraction,
+   with named methods or existing collaborators for the details. Avoid rule
+   duplication and dead parameters/keys; keep records in their own files.
 2. **Performance** — index-backed lookups, no accidental N+1 (batch the
    name/label lookups), bounded in-memory state, pagination counts only
    where the UI needs them.

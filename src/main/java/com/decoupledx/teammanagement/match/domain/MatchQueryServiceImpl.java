@@ -4,6 +4,7 @@ import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.teammanagement.match.adapter.api.MatchInfo;
 import com.decoupledx.teammanagement.match.adapter.api.MatchWithTeamInfo;
 import com.decoupledx.teammanagement.match.adapter.api.MyMatchesInfo;
+import com.decoupledx.teammanagement.match.domain.port.ActualSideFrequencyDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotRepository;
 import com.decoupledx.teammanagement.match.domain.port.MatchDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchParticipantDataValue;
@@ -60,6 +61,11 @@ class MatchQueryServiceImpl implements MatchQueryService {
     @Override
     public List<MatchResultDataValue> resultsForTeam(UUID teamId) {
         return results.findByTeam(teamId).stream().map(GuestSlots::balanceAppResult).toList();
+    }
+
+    @Override
+    public List<ActualSideFrequencyDataValue> actualSideHistory(UUID teamId, List<UUID> profileIds) {
+        return results.actualSideHistory(teamId, profileIds);
     }
 
     @Override

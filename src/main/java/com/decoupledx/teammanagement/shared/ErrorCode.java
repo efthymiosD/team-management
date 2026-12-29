@@ -34,6 +34,7 @@ public enum ErrorCode implements com.decoupledx.common.error.ErrorCode {
     MATCH_TEAM_SIZE_BELOW_OPTINS(409, "Cannot lower the required team size below the current opt-in count"),
     MATCH_ALREADY_CONFIRMED(409, "This match is already confirmed"),
     MATCH_KICKED_OFF(409, "The match has kicked off — the roster is final"),
+    MATCH_NOT_ENDED(409, "The match has not reached its scheduled end"),
     RESULT_NOT_FOUND(404, "Match result not found"),
     RESULT_ALREADY_RECORDED(409, "A result is already recorded for this match"),
     RESULT_PARTICIPANT_DUPLICATED(400, "A participant appears more than once in the sides"),

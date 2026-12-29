@@ -2,6 +2,7 @@ package com.decoupledx.teammanagement.match.adapter.persistence;
 
 import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.teammanagement.match.domain.ResultSide;
+import com.decoupledx.teammanagement.match.domain.port.ActualSideFrequencyDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultRepository;
 import com.decoupledx.teammanagement.match.domain.port.PlayerSeasonResultsDataValue;
@@ -26,6 +27,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -64,6 +66,7 @@ class MatchResultPersistenceAdapter implements MatchResultRepository {
     };
 
     private final JdbcTemplate jdbc;
+    private final NamedParameterJdbcTemplate namedJdbc;
 
     @Override
     public MatchResultDataValue saveAppResult(MatchResultDataValue result, Instant playedAt) {
@@ -120,6 +123,30 @@ class MatchResultPersistenceAdapter implements MatchResultRepository {
     public List<MatchResultDataValue> findByTeam(UUID teamId) {
         return jdbc.query(SELECT + "WHERE r.team_id = ? "
                 + "ORDER BY r.created_at, r.id, s.side, s.profile_id", RESULTS, teamId);
+    }
+
+    @Override
+    public List<ActualSideFrequencyDataValue> actualSideHistory(UUID teamId, List<UUID> profileIds) {
+        if (profileIds.isEmpty()) {
+            return List.of();
+        }
+        return namedJdbc.query("""
+                WITH relevant AS MATERIALIZED (
+                    SELECT s.result_id, s.profile_id, s.side
+                    FROM match_results r JOIN result_sides s ON s.result_id = r.id
+                    WHERE r.team_id = :team AND s.profile_id IN (:ids)
+                )
+                SELECT l.profile_id, r.profile_id AS peer, COUNT(*) AS together, 0 AS on_a, 0 AS on_b
+                FROM relevant l JOIN relevant r
+                    ON l.result_id = r.result_id AND l.side = r.side AND l.profile_id < r.profile_id
+                GROUP BY l.profile_id, r.profile_id
+                UNION ALL
+                SELECT profile_id, NULL, 0, COUNT(*) FILTER (WHERE side = 'A'), COUNT(*) FILTER (WHERE side = 'B')
+                FROM relevant GROUP BY profile_id
+                ORDER BY profile_id, peer
+                """, Map.of("team", teamId, "ids", profileIds),
+                (rs, _) -> new ActualSideFrequencyDataValue(rs.getObject("profile_id", UUID.class),
+                        rs.getObject("peer", UUID.class), rs.getLong("together"), rs.getLong("on_a"), rs.getLong("on_b")));
     }
 
     @Override

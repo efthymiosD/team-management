@@ -18,8 +18,6 @@ public interface ProposalRepository {
 
     List<ProposalStrengthDataValue> strengths(ProposalStateDataValue state);
 
-    ProposalHistoryDataValue history(UUID teamId, List<UUID> profileIds);
-
     boolean insert(ProposalStateDataValue state);
 
     boolean update(ProposalStateDataValue state, long expectedVersion);

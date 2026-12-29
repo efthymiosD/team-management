@@ -57,8 +57,8 @@ class MatchApiImpl implements MatchApi {
 
     @Override
     public ResultInfo recordResult(UUID teamId, UUID matchId, int scoreA, int scoreB,
-            List<UUID> sideA, List<UUID> sideB) {
-        return view(results.record(teamId, matchId, scoreA, scoreB, sideA, sideB));
+            List<UUID> sideA, List<UUID> sideB, int guestsA, int guestsB) {
+        return view(results.record(teamId, matchId, scoreA, scoreB, sideA, sideB, guestsA, guestsB));
     }
 
     @Override
@@ -79,6 +79,14 @@ class MatchApiImpl implements MatchApi {
     @Override
     public List<ResultInfo> resultsForTeam(UUID teamId) {
         return matchQuery.resultsForTeam(teamId).stream().map(this::view).toList();
+    }
+
+    @Override
+    public List<ActualSideFrequencyInfo> actualSideHistory(UUID teamId, List<UUID> profileIds) {
+        return matchQuery.actualSideHistory(teamId, profileIds).stream()
+                .map(row -> new ActualSideFrequencyInfo(row.profileId(), row.teammateId(),
+                        row.together(), row.onA(), row.onB()))
+                .toList();
     }
 
     @Override

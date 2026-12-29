@@ -355,10 +355,11 @@ class GlobalRatingReplayIntegrationSpec extends PostgresIntegrationSpec {
         1      | 1      | 2       | 1
     }
 
-    def "test_BV-080_invalid_submissions_write_nothing_and_a_repeat_still_conflicts"() {
+    def "invalid submissions write nothing and a repeat still conflicts"() {
         given:
         UUID teamId = team("Invalid confirmation")
-        def (a, b, c, outsider) = namedPlayers(teamId, 4)
+        def (a, b, c) = namedPlayers(teamId, 3)
+        UUID outsider = pending(team("Other roster"), "Outside player").id
         UUID match = kickoff(teamId, FIRST, [a, b, c])
         ratings.refresh()
         def initial = ratings.currentRatings([a, b, c])

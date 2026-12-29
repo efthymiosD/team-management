@@ -4,15 +4,13 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Inbound port for match results: recording (admin, post-kick-off, sides
- * from the frozen snapshot), version-guarded score edits, deletion and the
- * member read. Every mutation recalculates the ranking projections inside
- * its transaction and stamps the team's open season at write time.
+ * Inbound port for post-match actual sides and scores, score-only corrections,
+ * deletion and member reads.
  */
 public interface ResultRecordingService {
 
     MatchResultDataValue record(UUID teamId, UUID matchId, int scoreA, int scoreB,
-            List<UUID> sideA, List<UUID> sideB);
+            List<UUID> sideA, List<UUID> sideB, int guestsA, int guestsB);
 
     /**
      * The version-guarded score edit: null when the version raced — the
