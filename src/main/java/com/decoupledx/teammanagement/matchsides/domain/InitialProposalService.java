@@ -10,6 +10,7 @@ import com.decoupledx.teammanagement.matchsides.domain.port.AutomaticProposalSer
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalInputsDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalRepository;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalStateDataValue;
+import com.decoupledx.teammanagement.matchsides.domain.port.ShadowObservationDataValue;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import java.time.Clock;
 import java.time.Instant;
@@ -30,12 +31,8 @@ class InitialProposalService implements AutomaticProposalService {
 
     @Override
     public void ballotFrozen(MatchBallotFrozen event) {
-        if (!proposalsEnabled) {
-            return;
-        }
         tx.run(() -> matches.frozenRoster(event.teamId(), event.matchId())
                 .filter(ProposalEligibility::eligible)
-                .filter(match -> timely(match, clock.instant()))
                 .ifPresent(this::automaticallyCreate));
     }
 
@@ -60,20 +57,47 @@ class InitialProposalService implements AutomaticProposalService {
 
     private void automaticallyCreate(MatchBallotFreezeInfo match) {
         facts.lockRevision();
-        if (!matches.lockProposalWindow(match.teamId(), match.matchId()) || !timely(match, clock.instant())
-                || proposals.find(match.teamId(), match.matchId()).isPresent()
-                || proposals.inputs(match.matchId()).isPresent()) {
+        boolean open = matches.lockProposalWindow(match.teamId(), match.matchId());
+        if (proposals.shadowObservation(match.teamId(), match.matchId()).isPresent()) {
             return;
         }
-        snapshots.capture(match, ProposalSeeds.next(-1), ProposalOrigin.AUTOMATIC)
-                .filter(inputs -> timely(match, inputs.capturedAt()) && clock.instant().isBefore(match.kickoffAt()))
-                .ifPresent(inputs -> create(inputs, null, true));
+        if (!proposalsEnabled) {
+            skip(match, ShadowStatus.DISABLED);
+        } else if (!timely(match, match.frozenAt()) || !timely(match, clock.instant())) {
+            skip(match, ShadowStatus.LATE);
+        } else if (open && proposals.find(match.teamId(), match.matchId()).isEmpty()
+                && proposals.inputs(match.matchId()).isEmpty()) {
+            captureAutomatically(match);
+        }
+    }
+
+    private void captureAutomatically(MatchBallotFreezeInfo match) {
+        var capture = snapshots.capture(match, ProposalSeeds.next(-1), ProposalOrigin.AUTOMATIC);
+        if (capture.isEmpty()) {
+            skip(match, ShadowStatus.STALE);
+        } else if (capture.get().capturedAt().isBefore(match.frozenAt())
+                || !timely(match, capture.get().capturedAt()) || !clock.instant().isBefore(match.kickoffAt())) {
+            skip(match, ShadowStatus.LATE);
+        } else {
+            create(capture.get(), null, true);
+        }
+    }
+
+    private void skip(MatchBallotFreezeInfo match, ShadowStatus status) {
+        proposals.insertShadowObservation(match.teamId(), match.matchId(),
+                new ShadowObservationDataValue(status.name(), clock.instant(), null));
     }
 
     private ProposalStateDataValue create(ProposalInputsDataValue inputs, UUID actor, boolean automatic) {
         var generated = snapshots.generate(inputs, 1, actor, writeTime(inputs, automatic), inputs.seed());
-        var now = writeTime(inputs, automatic);
         var generation = generated.generation();
+        if (automatic) {
+            var selection = snapshots.shadowSelection(inputs, generation);
+            writeTime(inputs, true);
+            proposals.insertShadowObservation(inputs.teamId(), inputs.matchId(),
+                    new ShadowObservationDataValue(ShadowStatus.CAPTURED.name(), inputs.capturedAt(), selection));
+        }
+        var now = writeTime(inputs, automatic);
         var state = new ProposalStateDataValue(UUID.randomUUID(), inputs.teamId(), inputs.matchId(), 1, 0,
                 actor, now, null, null, null, null, now, generation.original(), generation.evaluation());
         if (!proposals.insert(state)) {

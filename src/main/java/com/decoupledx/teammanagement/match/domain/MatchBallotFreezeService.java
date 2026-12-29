@@ -75,7 +75,7 @@ class MatchBallotFreezeService implements MatchBallotFreezeApi, MatchBallotFreez
     @Override
     public Optional<MatchBallotFreezeInfo> frozenRoster(UUID teamId, UUID matchId) {
         return freezes.frozenRoster(teamId, matchId)
-                .map(f -> new MatchBallotFreezeInfo(f.matchId(), f.teamId(), f.cutoffAt(), f.kickoffAt(),
+                .map(f -> new MatchBallotFreezeInfo(f.matchId(), f.teamId(), f.cutoffAt(), f.frozenAt(), f.kickoffAt(),
                 f.requiredTeamSize(), views.participants(f.roster())));
     }
 
