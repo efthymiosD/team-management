@@ -8,6 +8,7 @@ import com.decoupledx.teammanagement.match.domain.port.MatchDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchRepository;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -20,13 +21,14 @@ class MatchAdministrationServiceImpl implements MatchAdministrationService {
     private final MatchRepository matches;
     private final Clock clock;
     private final TransactionRunner tx;
+    private final Duration freezeLead;
 
     @Override
     public MatchInfo confirm(UUID teamId, UUID matchId) {
         UUID admin = permissions.requireMatchAdmin(teamId);
-        Instant now = clock.instant();
         return tx.run(() -> {
             MatchDataValue match = mutations.lockedMatch(teamId, matchId);
+            Instant now = clock.instant();
             MatchMutations.requireBeforeKickOff(match, now);
             Match aggregate = Match.from(match);
             if (aggregate.getConfirmedAt() != null) {
@@ -34,7 +36,7 @@ class MatchAdministrationServiceImpl implements MatchAdministrationService {
                 // overwritten (QUORUM stays QUORUM).
                 return mutations.view(match, admin, now);
             }
-            aggregate.confirm(MatchConfirmationSource.MANUAL, now);
+            aggregate.confirm(MatchConfirmationSource.MANUAL, now, freezeLead);
             return mutations.view(matches.save(aggregate.toData()), admin, now);
         });
     }
@@ -42,10 +44,11 @@ class MatchAdministrationServiceImpl implements MatchAdministrationService {
     @Override
     public MatchInfo changeTeamSize(UUID teamId, UUID matchId, int requiredTeamSize) {
         UUID admin = permissions.requireMatchAdmin(teamId);
-        Instant now = clock.instant();
         return tx.run(() -> {
             MatchDataValue match = mutations.lockedMatch(teamId, matchId);
+            Instant now = clock.instant();
             MatchMutations.requireBeforeKickOff(match, now);
+            MatchMutations.requireBeforeBallotFreeze(match, now);
             MatchTeamSize newSize = MatchTeamSize.of(requiredTeamSize);
             int optIns = mutations.optIns(matchId);
             if (optIns > newSize.players()) {
@@ -58,7 +61,7 @@ class MatchAdministrationServiceImpl implements MatchAdministrationService {
                 // Confirmed iff optIns ≥ newSize — any window
                 // state; an already-confirmed match keeps its columns.
                 if (aggregate.getConfirmedAt() == null) {
-                    aggregate.confirm(MatchConfirmationSource.QUORUM, now);
+                    aggregate.confirm(MatchConfirmationSource.QUORUM, now, freezeLead);
                 }
             } else if (now.isBefore(match.votingClosesAt())
                     && aggregate.getConfirmedAt() != null) {

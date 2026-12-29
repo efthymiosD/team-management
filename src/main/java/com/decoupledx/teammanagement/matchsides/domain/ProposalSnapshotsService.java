@@ -1,16 +1,22 @@
 package com.decoupledx.teammanagement.matchsides.domain;
 
+import com.decoupledx.teammanagement.match.adapter.api.MatchBallotFreezeInfo;
+import com.decoupledx.teammanagement.match.adapter.api.MatchParticipantInfo;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalEvaluationDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalGenerationDataValue;
+import com.decoupledx.teammanagement.matchsides.domain.port.ProposalInputsDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalRepository;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalStrengthDataValue;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.RatingEstimateInfo;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.RatingProfileInfo;
+import com.decoupledx.teammanagement.ranking.adapter.api.CurrentRatingsInfo;
 import com.decoupledx.teammanagement.ranking.adapter.api.RankingRatingsApi;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -23,25 +29,35 @@ class ProposalSnapshotsService {
     private final PlayerProfileApi profiles;
     private final ProposalRepository proposals;
     private final ReferenceBalancer balancer;
+    private final Clock clock;
 
-    GeneratedProposal generate(UUID teamId, Instant kickoffAt, int requiredTeamSize, int generation,
-            UUID actor, Instant now, long seed, List<RosterPlayer> roster) {
-        var ids = roster.stream().map(RosterPlayer::profileId).toList();
-        var pinned = ratings.currentRatings(ids);
+    Optional<ProposalInputsDataValue> capture(MatchBallotFreezeInfo match, long seed, ProposalOrigin origin) {
+        var ids = match.roster().stream().map(MatchParticipantInfo::profileId).toList();
+        return ratings.freshRatings(ids).map(pinned -> snapshot(match, seed, origin, pinned, ids));
+    }
+
+    private ProposalInputsDataValue snapshot(MatchBallotFreezeInfo match, long seed, ProposalOrigin origin,
+            CurrentRatingsInfo pinned, List<UUID> ids) {
         Map<UUID, RatingProfileInfo> current = profilesById(pinned.ratings());
         var aliases = profiles.ratingAliases(ids.stream().filter(id -> !current.containsKey(id)).toList());
         var missing = aliases.values().stream().filter(id -> !current.containsKey(id)).distinct().toList();
         if (!missing.isEmpty()) {
             current.putAll(profilesById(profiles.ratingProfiles(missing)));
         }
-        var strengths = roster.stream().map(p -> strength(p,
+        var strengths = match.roster().stream().map(p -> strength(p,
                 current.get(aliases.getOrDefault(p.profileId(), p.profileId())))).toList();
-        var history = proposals.history(teamId, ids);
-        var selected = balancer.choose(strengths, history, seed);
-        var evaluation = evaluate(pinned.publication().source().modelVersion(), selected, strengths);
-        var snapshot = new ProposalGenerationDataValue(generation, seed, ReferenceBalancer.VERSION, pinned.publication(),
-                kickoffAt, requiredTeamSize, now, actor, history, selected.lineup(), evaluation);
-        return new GeneratedProposal(snapshot, strengths);
+        var history = proposals.history(match.teamId(), ids);
+        return new ProposalInputsDataValue(match.matchId(), match.teamId(), match.cutoffAt(), clock.instant(),
+                match.kickoffAt(), match.requiredTeamSize(), seed, ReferenceBalancer.VERSION, pinned.publication(), history, strengths,
+                origin.name());
+    }
+
+    GeneratedProposal generate(ProposalInputsDataValue inputs, int generation, UUID actor, Instant now, long seed) {
+        var selected = balancer.choose(inputs.strengths(), inputs.history(), seed);
+        var evaluation = evaluate(inputs.publication().source().modelVersion(), selected, inputs.strengths());
+        var snapshot = new ProposalGenerationDataValue(generation, seed, inputs.policyVersion(), inputs.publication(),
+                inputs.kickoffAt(), inputs.requiredTeamSize(), now, actor, inputs.history(), selected.lineup(), evaluation);
+        return new GeneratedProposal(snapshot, inputs.strengths());
     }
 
     ProposalEvaluationDataValue evaluate(String modelVersion, ScoredLineup scored, List<ProposalStrengthDataValue> strengths) {
@@ -52,7 +68,7 @@ class ProposalSnapshotsService {
         return new ProposalEvaluationDataValue(scored.score(), forecast);
     }
 
-    private ProposalStrengthDataValue strength(RosterPlayer player, RatingProfileInfo row) {
+    private ProposalStrengthDataValue strength(MatchParticipantInfo player, RatingProfileInfo row) {
         var rating = row == null ? profiles.initialRating() : new RatingEstimateInfo(row.mean(), row.variance());
         return new ProposalStrengthDataValue(player.profileId(), row == null ? null : row.profileId(), player.fullName(), player.votedAt(),
                 profiles.scoringPower(rating.mean()), rating, row == null || row.projection() == null,

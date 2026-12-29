@@ -1,42 +1,60 @@
 package com.decoupledx.teammanagement.matchsides
 
+import com.decoupledx.common.error.BusinessException
+import com.decoupledx.common.event.DomainEventPublisher
+import com.decoupledx.common.transaction.TransactionRunner
+import com.decoupledx.teammanagement.match.adapter.api.MatchApi
+import com.decoupledx.teammanagement.match.adapter.api.MatchBallotFrozen
+import com.decoupledx.teammanagement.matchsides.adapter.api.MatchSidesApi
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi
 import com.decoupledx.teammanagement.ranking.adapter.api.RankingRatingsApi
-import com.decoupledx.teammanagement.testinfra.JwtSupport
+import com.decoupledx.teammanagement.team.adapter.api.TeamApi
 import com.decoupledx.teammanagement.testinfra.PostgresIntegrationSpec
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.test.web.servlet.MockMvc
-import org.springframework.test.web.servlet.ResultActions
+import org.springframework.context.annotation.Import
+import org.springframework.scheduling.config.ScheduledTaskHolder
+import org.springframework.security.core.authority.AuthorityUtils
+import org.springframework.security.core.context.SecurityContextHolder
+import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
 import tools.jackson.databind.ObjectMapper
 
 import java.time.OffsetDateTime
 
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-
+@Import(ProposalClockTestConfig)
 abstract class ProposalFixtures extends PostgresIntegrationSpec {
 
     static final String CAPTAIN = "proposal-captain"
     static final String MEMBER = "proposal-member"
-    static final String PLATFORM = "proposal-platform"
     static final String FOREIGN = "proposal-foreign"
-    static final OffsetDateTime KICKOFF = OffsetDateTime.parse("2026-08-31T19:00:00Z")
+    static final OffsetDateTime FREEZE = OffsetDateTime.parse("2026-09-01T10:00:00Z")
+    static final OffsetDateTime UPCOMING = FREEZE.plusHours(1)
 
-    @Autowired MockMvc mvc
-    @Autowired ObjectMapper json
+    @Autowired TeamApi teams
+    @Autowired MatchApi matches
+    @Autowired MatchSidesApi proposals
+    @Autowired PlayerProfileApi profiles
     @Autowired RankingRatingsApi ratings
+    @Autowired ObjectMapper json
+    @Autowired ProposalTestClock clock
+    @Autowired ProposalEventExecutor delivery
+    @Autowired ScheduledTaskHolder scheduler
+    @Autowired DomainEventPublisher events
+    @Autowired TransactionRunner tx
 
     UUID teamId
     UUID captain
 
     void setup() {
+        clock.at(FREEZE.minusDays(2))
         resetTables()
-        teamId = team("Reference squad")
-        captain = player("Captain", CAPTAIN, "ADMIN")
+        teamId = team("Reference squad", CAPTAIN)
+        captain = asAccount(CAPTAIN) { profiles.currentProfileId() }
         ratings.refresh()
     }
 
     void cleanup() {
+        delivery.resume()
         resetTables()
     }
 
@@ -44,95 +62,77 @@ abstract class ProposalFixtures extends PostgresIntegrationSpec {
         truncate("team_invites", "team_memberships", "player_profiles", "teams", "accounts")
     }
 
-    UUID team(String name) {
-        UUID id = UUID.randomUUID()
-        jdbc.update("INSERT INTO teams (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)", id, name, KICKOFF, KICKOFF)
-        id
+    UUID team(String name, String admin) {
+        asAccount(admin) { teams.create(name).teamId() }
     }
 
-    UUID player(String name, String subject = null, String role = "PLAYER", UUID team = teamId) {
-        UUID id = UUID.randomUUID()
-        UUID account = subject == null ? null : UUID.randomUUID()
-        if (account != null) {
-            jdbc.update("INSERT INTO accounts (account_id, idp_subject) VALUES (?, ?)", account, subject)
+    UUID join(String subject, UUID target = teamId, String admin = CAPTAIN) {
+        String token = asAccount(admin) { teams.mintInvite(target).rawToken() }
+        asAccount(subject) { teams.joinByInvite(target, token).profileId() }
+    }
+
+    Map<String, UUID> roster(int count) {
+        (0..<count).collectEntries { index ->
+            String subject = "proposal-player-${index}"
+            [(subject): join(subject)]
         }
-        jdbc.update("INSERT INTO player_profiles (id, full_name, account_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-                id, name, account, KICKOFF, KICKOFF)
-        jdbc.update("INSERT INTO team_memberships (team_id, profile_id, role) VALUES (?, ?, ?)", team, id, role)
-        id
     }
 
-    List<UUID> players(int count) {
-        (1..count).collect { player("Roster ${it}".toString()) }
-    }
-
-    UUID kickoff(List<UUID> roster, int size = 10, OffsetDateTime at = KICKOFF) {
-        UUID match = UUID.randomUUID()
-        jdbc.update("""
-                INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size,
-                                     duration_minutes, created_by, locked_at)
-                VALUES (?, ?, ?, ?, ?, 60, ?, ?)
-                """, match, teamId, at, at, size, captain, at == KICKOFF ? at : null)
-        roster.eachWithIndex { id, index ->
-            jdbc.update("""
-                    INSERT INTO match_participant_snapshots (match_id, profile_id, full_name, voted_at)
-                    SELECT ?, id, full_name, ? FROM player_profiles WHERE id = ?
-                    """, match, at.minusHours(1).plusSeconds(index), id)
+    UUID schedule(Collection<String> subjects, int size = 10, OffsetDateTime kickoff = UPCOMING,
+                  String closesPreset = "KICKOFF", UUID target = teamId, String admin = CAPTAIN) {
+        UUID match = asAccount(admin) {
+            matches.create(target, kickoff.toInstant(), closesPreset, null, size, 60).id()
         }
+        subjects.each { actor -> asAccount(actor) { matches.optIn(target, match) } }
         match
     }
 
-    void position(UUID id, String... names) {
-        jdbc.update("DELETE FROM player_preferred_positions WHERE profile_id = ?", id)
-        names.eachWithIndex { name, i ->
-            jdbc.update("INSERT INTO player_preferred_positions (profile_id, position, sort_order) VALUES (?, ?, ?)",
-                    id, name, i + 1)
+    UUID confirmed(Collection<String> subjects, int size = 10) {
+        UUID match = schedule(subjects, size)
+        asAccount(CAPTAIN) { matches.confirm(teamId, match) }
+        match
+    }
+
+    void freezeDueBallots() {
+        freezeDueBallots(scheduler)
+    }
+
+    static void freezeDueBallots(ScheduledTaskHolder holder) {
+        holder.scheduledTasks.find { it.task.runnable.toString().endsWith(".freezeDueBallots") }.task.runnable.run()
+    }
+
+    void redeliver(UUID match) {
+        tx.run({ events.publish(new MatchBallotFrozen(teamId, match, FREEZE.toInstant())) } as Runnable)
+    }
+
+    Map capture(UUID match) {
+        json.readValue(jdbc.queryForObject("SELECT inputs::text FROM proposal_input_snapshots WHERE match_id = ?", String, match), Map)
+    }
+
+    long historyCount() {
+        jdbc.queryForObject("SELECT COUNT(*) FROM assignment_history", Long)
+    }
+
+    static String rejected(Closure action) {
+        try {
+            action.call()
+            return null
+        } catch (BusinessException error) {
+            return error.errorCode().name()
         }
     }
 
-    String url(UUID match, String suffix = "", UUID team = teamId) {
-        "/api/teams/${team}/matches/${match}/proposal${suffix}"
-    }
-
-    ResultActions submit(UUID match, String suffix = "", String subject = CAPTAIN, Map request = null) {
-        def action = post(url(match, suffix)).with(JwtSupport.account(subject))
-        if (request != null) {
-            action.contentType("application/json").content(json.writeValueAsString(request))
+    static <T> T asAccount(String actor, boolean platform = false, Closure<T> action) {
+        def previous = SecurityContextHolder.context
+        def context = SecurityContextHolder.createEmptyContext()
+        def jwt = Jwt.withTokenValue("fixture").header("alg", "none").subject(actor).build()
+        context.authentication = new JwtAuthenticationToken(jwt,
+                AuthorityUtils.createAuthorityList(platform ? "ROLE_ADMIN" : "ROLE_MEMBER"))
+        SecurityContextHolder.setContext(context)
+        try {
+            return action.call()
+        } finally {
+            SecurityContextHolder.setContext(previous)
         }
-        mvc.perform(action)
-    }
-
-    ResultActions read(UUID match, String subject = CAPTAIN, boolean platform = false, UUID team = teamId) {
-        mvc.perform(get(url(match, "", team)).with(platform ? JwtSupport.admin(subject) : JwtSupport.account(subject)))
-    }
-
-    Map proposed(UUID match) {
-        body(submit(match).andExpect(status().isCreated()))
-    }
-
-    Map generation(UUID match, int number) {
-        parse(jdbc.queryForObject("""
-                SELECT evidence::text FROM proposal_generations g JOIN assignment_proposals p ON p.id = g.proposal_id
-                WHERE p.match_id = ? AND g.generation = ?
-                """, String, match, number))
-    }
-
-    List<Map> frozen(UUID match, int number) {
-        jdbc.queryForList("""
-                SELECT snapshot::text FROM proposal_strengths s JOIN assignment_proposals p ON p.id = s.proposal_id
-                WHERE p.match_id = ? AND s.generation = ? ORDER BY s.profile_id
-                """, String, match, number).collect { parse(it) }
-    }
-
-    int rows(String table) {
-        jdbc.queryForObject("SELECT count(*) FROM ${table}".toString(), Integer)
-    }
-
-    Map body(ResultActions result) {
-        parse(result.andReturn().response.contentAsString)
-    }
-
-    Map parse(String raw) {
-        json.readValue(raw, Map)
     }
 }

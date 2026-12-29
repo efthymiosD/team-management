@@ -9,9 +9,9 @@ public interface MatchSidesApi {
 
     ProposalInfo proposal(UUID teamId, UUID matchId);
 
-    ProposalInfo swap(UUID teamId, UUID matchId, UUID playerA, UUID playerB);
+    ProposalInfo swap(UUID teamId, UUID matchId, long revision, UUID playerA, UUID playerB);
 
-    ProposalInfo regenerate(UUID teamId, UUID matchId);
+    ProposalInfo regenerate(UUID teamId, UUID matchId, long revision);
 
-    ProposalInfo finalizeProposal(UUID teamId, UUID matchId);
+    ProposalInfo finalizeProposal(UUID teamId, UUID matchId, long revision);
 }

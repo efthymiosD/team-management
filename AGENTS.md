@@ -106,13 +106,30 @@ source ~/tools/env.sh          # JDK 26 + Maven 3.9.16
   `admin(subject)`), `WebUserSupport` (OIDC session users).
 - `PostgresIntegrationSpec` (abstract base): ONE shared Testcontainers
   PostgreSQL per JVM, fixed clock `2026-09-01T10:00:00Z`, empty issuer (dev
-  key — Keycloak never required), `jdbc` for raw-SQL assertions, `truncate(...)`
-  helper per test.
-- Conventions carried over: integration specs are black-box (HTTP API via
-  MockMvc or raw SQL; NO direct domain-service calls); unit specs only for
-  domain-model logic, none for services with mocked deps; concurrency specs
-  expect exactly one success + 409s; persistence adapters translate BOTH
-  constraint races (`DataIntegrityViolationException` 23P01 and
+  key — Keycloak never required), and `truncate(...)` for test isolation.
+- Integration specs are black-box use-case tests against real wiring and
+  PostgreSQL. Prefer the existing module API when it expresses the use case;
+  otherwise call the inbound use-case port that the adapter already uses.
+  Do not call concrete internal services or add production API methods for
+  tests. Set up and change business state through supported entry points,
+  never direct database writes. Infrastructure cleanup is separate. Prefer
+  observable outcomes at the same boundary over storage assertions.
+- Group integration coverage into one spec per cohesive API or use-case group.
+  Cover every use case and its important cross-boundary behavior; do not
+  repeat domain edge cases that focused unit specs already cover. Reuse
+  Spring test configuration where possible so specs share cached contexts.
+- Prefer focused unit specs for rich domain models and pure logic, including
+  boundary values, invariants, and invalid transitions. Do not write
+  mocked-dependency service specs for delegation. Dedicated adapter tests
+  are optional; add them only for adapter-owned behavior that merits
+  coverage. Use descriptive behavior names and link DevFlow scenario IDs in
+  the verification report, not in test names.
+- Adapters delegate to existing inbound ports. Introduce an application
+  service when use-case orchestration or a transaction boundary needs to be
+  shared across adapters; do not add a layer for pure delegation.
+- Concurrency specs expect exactly one success + 409s for competing writes;
+  persistence adapters translate BOTH constraint races
+  (`DataIntegrityViolationException` 23P01 and
   `ConcurrencyFailureException` 40P01) to 409.
 - Opt-in `@Tag("keycloak")` realm-contract spec excluded by default
   (`-Dsurefire.excludedGroups=` to run vs live Keycloak).

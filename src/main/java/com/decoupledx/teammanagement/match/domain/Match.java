@@ -3,7 +3,9 @@ package com.decoupledx.teammanagement.match.domain;
 import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.teammanagement.match.domain.port.MatchDataValue;
 import com.decoupledx.teammanagement.shared.ErrorCode;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -36,11 +38,12 @@ class Match {
     private UUID createdBy;
     private Instant createdAt;
     private Instant lockedAt;
+    private Instant ballotFreezeAt;
 
     private Match(UUID id, UUID teamId, String label, Instant startsAt, Instant votingClosesAt,
             MatchClosePreset closesPreset, MatchTeamSize requiredTeamSize, Integer durationMinutes,
             Instant confirmedAt, MatchConfirmationSource confirmationSource, UUID createdBy,
-            Instant createdAt, Instant lockedAt) {
+            Instant createdAt, Instant lockedAt, Instant ballotFreezeAt) {
         this.id = id;
         this.teamId = teamId;
         this.label = label;
@@ -54,6 +57,7 @@ class Match {
         this.createdBy = createdBy;
         this.createdAt = createdAt;
         this.lockedAt = lockedAt;
+        this.ballotFreezeAt = ballotFreezeAt;
     }
 
     static Match create(UUID teamId, Instant startsAt, MatchClosePreset closesPreset, String label,
@@ -70,7 +74,7 @@ class Match {
         return new Match(UUID.randomUUID(), teamId, normalizeLabel(label), startsAt,
                 closesPreset.resolveClose(startsAt), closesPreset,
                 MatchTeamSize.of(requiredTeamSize), durationMinutes, null, null, createdBy, now,
-                null);
+                null, null);
     }
 
     static Match from(MatchDataValue data) {
@@ -80,13 +84,16 @@ class Match {
                 data.confirmedAt(),
                 data.confirmationSource() == null ? null
                         : MatchConfirmationSource.valueOf(data.confirmationSource()),
-                data.createdBy(), data.createdAt(), data.lockedAt());
+                data.createdBy(), data.createdAt(), data.lockedAt(), data.ballotFreezeAt());
     }
 
     /** Stamps the confirmation (quorum or manual) — never re-stamps. */
-    void confirm(MatchConfirmationSource source, Instant confirmedAt) {
-        this.confirmedAt = confirmedAt;
+    void confirm(MatchConfirmationSource source, Instant confirmedAt, Duration freezeLead) {
+        this.confirmedAt = confirmedAt.truncatedTo(ChronoUnit.MICROS);
         this.confirmationSource = source;
+        if (ballotFreezeAt == null) {
+            ballotFreezeAt = startsAt.minus(freezeLead).truncatedTo(ChronoUnit.MICROS);
+        }
     }
 
     /** The confirmation columns reset together, never partially. */
@@ -114,6 +121,7 @@ class Match {
                 .createdBy(createdBy)
                 .createdAt(createdAt)
                 .lockedAt(lockedAt)
+                .ballotFreezeAt(ballotFreezeAt)
                 .build();
     }
 

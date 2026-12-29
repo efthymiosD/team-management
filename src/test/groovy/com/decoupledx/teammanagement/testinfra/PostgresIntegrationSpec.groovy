@@ -2,9 +2,6 @@ package com.decoupledx.teammanagement.testinfra
 
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.ArrayList
-import java.util.Arrays
-import java.util.List
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.JdbcTemplate
@@ -24,7 +21,8 @@ import spock.lang.Specification
  */
 @SpringBootTest(properties = [
         "app.clock.fixed-instant=2026-09-01T10:00:00Z",
-        "app.security.issuer-uri="
+        "app.security.issuer-uri=",
+        "app.match.ballot-freeze.worker-initial-delay=PT24H"
 ])
 abstract class PostgresIntegrationSpec extends Specification {
 
@@ -91,7 +89,8 @@ abstract class PostgresIntegrationSpec extends Specification {
             jdbc.queryForObject("SELECT count(*) FROM event_publication", Integer) == 0
         }
         List<String> all = new ArrayList<>(Arrays.asList(tables));
-        for (String autoTable : ["matches", "match_ballots", "match_participant_snapshots",
+        for (String autoTable : ["matches", "match_ballots", "match_participant_snapshots", "match_ballot_freezes",
+                                  "proposal_input_snapshots",
                                  "assignment_proposals", "assignment_sides", "proposal_strengths", "proposal_generations",
                                  "assignment_history", "match_results", "result_sides",
                                  "seasons", "player_stats", "career_stats", "player_preferred_positions",

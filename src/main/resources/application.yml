@@ -99,6 +99,8 @@ app:
     # Player photos / team logos (decision: photo upload is in the MVP scope).
     dir: ${UPLOADS_DIR:uploads}
   match:
+    ballot-freeze:
+      lead: 1h
     venue:
       # Kick-off slot rules: ONE daily opening window —
       # no overnight (opens-at < closes-at, both validated at startup) —
@@ -123,6 +125,7 @@ app:
   features:
     # Admin surfaces are unaffected by this visibility switch.
     power-score-visible: ${APP_FEATURES_POWER_SCORE_VISIBLE:true}
+    proposals-enabled: ${APP_FEATURES_PROPOSALS_ENABLED:true}
 
 springdoc:
   swagger-ui:

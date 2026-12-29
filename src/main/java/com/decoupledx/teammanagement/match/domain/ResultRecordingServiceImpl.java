@@ -8,6 +8,7 @@ import com.decoupledx.teammanagement.match.adapter.api.MatchParticipantInfo;
 import com.decoupledx.teammanagement.match.adapter.api.ResultDeleted;
 import com.decoupledx.teammanagement.match.adapter.api.ResultEdited;
 import com.decoupledx.teammanagement.match.adapter.api.ResultRecorded;
+import com.decoupledx.teammanagement.match.domain.port.MatchBallotFreezeRepository;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultRepository;
@@ -29,6 +30,7 @@ class ResultRecordingServiceImpl implements ResultRecordingService {
     private final SeasonApi seasons;
     private final MatchResultRepository results;
     private final RatingFactsRepository facts;
+    private final MatchBallotFreezeRepository freezes;
     private final DomainEventPublisher events;
     private final TransactionRunner tx;
     private final Clock clock;
@@ -51,6 +53,7 @@ class ResultRecordingServiceImpl implements ResultRecordingService {
             }
             MatchResult aggregate = MatchResult.record(matchId, teamId, season.seasonId(),
                     scoreA, scoreB, lineup, admin, clock.instant());
+            freezes.closeProposals(matchId, clock.instant());
             MatchResultDataValue saved = results.saveAppResult(GuestSlots.balanceAppResult(aggregate.toData()),
                     match.startsAt());
             facts.advanceRevision();
@@ -91,6 +94,7 @@ class ResultRecordingServiceImpl implements ResultRecordingService {
             facts.lockRevision();
             seasons.lockOpenSeasonForTeam(teamId);
             MatchResultDataValue existing = existing(teamId, matchId);
+            freezes.closeProposals(matchId, existing.createdAt());
             results.delete(existing.id());
             facts.advanceRevision();
             events.publish(new ResultDeleted(existing.id(), existing.teamId(), existing.seasonId(),
