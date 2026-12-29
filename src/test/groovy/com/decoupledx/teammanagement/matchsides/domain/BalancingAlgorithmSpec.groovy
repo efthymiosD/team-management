@@ -11,6 +11,7 @@ import spock.lang.Specification
 import java.time.Instant
 
 import static com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition.ATTACKER
+import static com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition.DEFENDER
 import static com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition.GK
 
 class BalancingAlgorithmSpec extends Specification {
@@ -19,7 +20,7 @@ class BalancingAlgorithmSpec extends Specification {
 
     private final ReferenceBalancer balancer = new ReferenceBalancer()
 
-    def "test_BV-021_canonical_seed_is_reproducible_varies_ties_and_does_not_use_power_for_bench"() {
+    def "canonical seed is reproducible varies ties and does not use power for bench"() {
         given:
         def roster = (1..5).collect { player(it, 50) }
 
@@ -41,7 +42,7 @@ class BalancingAlgorithmSpec extends Specification {
         seed << [5L, 19L, 23456L]
     }
 
-    def "test_BV-022_BV-023_exact_reference_terms_ignore_bench_and_unset_positions_and_score_both_orientations"() {
+    def "exact reference terms ignore bench and unset positions and score both orientations"() {
         given:
         def (a, b, c, d, bench) = [player(1, 50.125d, [GK, ATTACKER]), player(2, 50d),
                                  player(3, 50d, [ATTACKER]), player(4, 50d), player(5, 95d, [GK])]
@@ -66,6 +67,32 @@ class BalancingAlgorithmSpec extends Specification {
         scored.balanceScore() == 37.5G
         reversed.sideRotation() == 3
         reversed.balanceScore() == 35.5G
+    }
+
+    def "seeded choice finds the weighted optimum across every oriented split"() {
+        given:
+        def roster = [player(1, 60.25d, [ATTACKER, GK]), player(2, 50.5d, [DEFENDER, GK]),
+                      player(3, 59.75d, [ATTACKER]), player(4, 51d)]
+        def objective = { List a, List b ->
+            def powerGap = (a.sum { it.power() } - b.sum { it.power() }).abs()
+            def positions = [GK, DEFENDER, ATTACKER].sum { role ->
+                (a.count { role in it.preferredPositions() } - b.count { role in it.preferredPositions() }).abs()
+                        * (role == GK ? 2 : 1)
+            }
+            100 * powerGap + 5 * positions
+        }
+        def scores = (0..3).collectMany { i ->
+            ((i + 1)..<4).collect { j -> objective([roster[i], roster[j]], roster - [roster[i], roster[j]]) }
+        }
+
+        when:
+        def selected = balancer.choose(roster, COLD, 12345L)
+
+        then:
+        selected.score().balanceScore() == scores.min()
+        selected.score().balanceScore() == 25G
+        [selected.lineup().sideA().toSet(), selected.lineup().sideB().toSet()].toSet() ==
+                [roster[0..1]*.profileId().toSet(), roster[2..3]*.profileId().toSet()].toSet()
     }
 
     private static ProposalStrengthDataValue player(int id, double power, List positions = []) {

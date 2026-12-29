@@ -39,6 +39,13 @@ class MatchMutations {
         }
     }
 
+    static void requireBeforeBallotFreeze(MatchDataValue match, Instant now) {
+        if (match.confirmedAt() != null && match.ballotFreezeAt() != null
+                && !now.isBefore(match.ballotFreezeAt())) {
+            throw new BusinessException(ErrorCode.VOTING_CLOSED);
+        }
+    }
+
     /** The live opt-in count, read inside the mutation's tx. */
     int optIns(UUID matchId) {
         return ballots.ballotCounts(List.of(matchId)).getOrDefault(matchId, 0);

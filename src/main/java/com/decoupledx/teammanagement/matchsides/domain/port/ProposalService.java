@@ -8,9 +8,9 @@ public interface ProposalService {
 
     ProposalViewDataValue proposal(UUID teamId, UUID matchId);
 
-    ProposalViewDataValue swap(UUID teamId, UUID matchId, UUID playerA, UUID playerB);
+    ProposalViewDataValue swap(UUID teamId, UUID matchId, long revision, UUID playerA, UUID playerB);
 
-    ProposalViewDataValue regenerate(UUID teamId, UUID matchId);
+    ProposalViewDataValue regenerate(UUID teamId, UUID matchId, long revision);
 
-    ProposalViewDataValue finalizeProposal(UUID teamId, UUID matchId);
+    ProposalViewDataValue finalizeProposal(UUID teamId, UUID matchId, long revision);
 }

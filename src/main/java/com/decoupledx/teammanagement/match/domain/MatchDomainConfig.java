@@ -2,10 +2,12 @@ package com.decoupledx.teammanagement.match.domain;
 
 import com.decoupledx.common.event.DomainEventPublisher;
 import com.decoupledx.common.transaction.TransactionRunner;
+import com.decoupledx.teammanagement.match.adapter.config.MatchBallotFreezeProperties;
 import com.decoupledx.teammanagement.match.adapter.config.MatchDurationProperties;
 import com.decoupledx.teammanagement.match.adapter.config.MatchVenueProperties;
 import com.decoupledx.teammanagement.match.domain.port.HistoricalResultService;
 import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
+import com.decoupledx.teammanagement.match.domain.port.MatchBallotFreezeRepository;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotRepository;
 import com.decoupledx.teammanagement.match.domain.port.MatchBallotService;
 import com.decoupledx.teammanagement.match.domain.port.MatchCreationService;
@@ -29,7 +31,7 @@ import org.springframework.context.annotation.Configuration;
  * venue properties bind here and feed the framework-free KickOffSlotRules.
  */
 @Configuration
-@EnableConfigurationProperties({MatchVenueProperties.class, MatchDurationProperties.class})
+@EnableConfigurationProperties({MatchVenueProperties.class, MatchDurationProperties.class, MatchBallotFreezeProperties.class})
 class MatchDomainConfig {
 
     @Bean
@@ -83,8 +85,8 @@ class MatchDomainConfig {
     @Bean
     ResultRecordingService resultRecordingService(MatchPermissionsService permissions,
             MatchQueryService query, SeasonApi seasons, MatchResultRepository results,
-            RatingFactsRepository facts, DomainEventPublisher events, TransactionRunner tx, Clock clock) {
-        return new ResultRecordingServiceImpl(permissions, query, seasons, results, facts, events,
+            RatingFactsRepository facts, MatchBallotFreezeRepository freezes, DomainEventPublisher events, TransactionRunner tx, Clock clock) {
+        return new ResultRecordingServiceImpl(permissions, query, seasons, results, facts, freezes, events,
                 tx, clock);
     }
 
@@ -95,16 +97,24 @@ class MatchDomainConfig {
     }
 
     @Bean
+    MatchBallotFreezeService matchBallotFreezeService(MatchRepository matches, MatchBallotRepository ballots,
+            MatchBallotFreezeRepository freezes, MatchResultRepository results, DomainEventPublisher events,
+            MatchViewsService views, TransactionRunner tx, Clock clock) {
+        return new MatchBallotFreezeService(matches, ballots, freezes, results, events, views, tx, clock);
+    }
+
+    @Bean
     MatchBallotService matchBallotService(MatchPermissionsService permissions,
             MatchMutations mutations, MatchRepository matches, MatchBallotRepository ballots,
-            MatchViewsService views, Clock clock, TransactionRunner tx) {
+            MatchViewsService views, Clock clock, TransactionRunner tx, MatchBallotFreezeProperties freeze) {
         return new MatchBallotServiceImpl(permissions, mutations, matches, ballots, views, clock,
-                tx);
+                tx, freeze.lead());
     }
 
     @Bean
     MatchAdministrationService matchAdministrationService(MatchPermissionsService permissions,
-            MatchMutations mutations, MatchRepository matches, Clock clock, TransactionRunner tx) {
-        return new MatchAdministrationServiceImpl(permissions, mutations, matches, clock, tx);
+            MatchMutations mutations, MatchRepository matches, Clock clock, TransactionRunner tx,
+            MatchBallotFreezeProperties freeze) {
+        return new MatchAdministrationServiceImpl(permissions, mutations, matches, clock, tx, freeze.lead());
     }
 }

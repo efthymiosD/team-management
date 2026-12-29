@@ -48,7 +48,7 @@ class ProposalViewsService {
         boolean showScores = players.stream().allMatch(player -> player.power() != null);
         var score = state.evaluation().score();
         return new ProposalViewDataValue(state.id(), state.matchId(), state.finalized() ? FINALIZED : DRAFT,
-                state.generation(), Long.toString(generation.seed()), generation.kickoffAt(), generation.requiredTeamSize(),
+                state.version(), state.generation(), Long.toString(generation.seed()), generation.kickoffAt(), generation.requiredTeamSize(),
                 state.lineup(), players, showScores ? score.balanceScore().setScale(0, RoundingMode.HALF_UP).longValueExact() : null,
                 showScores ? score.penaltyScore() : null, state.proposedBy(), state.adjustedBy(), state.adjustedAt(),
                 state.finalizedBy(), state.finalizedAt());

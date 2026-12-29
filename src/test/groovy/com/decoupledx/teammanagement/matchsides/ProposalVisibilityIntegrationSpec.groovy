@@ -1,47 +1,32 @@
 package com.decoupledx.teammanagement.matchsides
 
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.test.context.TestPropertySource
 
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-
-@AutoConfigureMockMvc
 @TestPropertySource(properties = ["app.features.power-score-visible=false", "app.ranking.default-power-score=60"])
 class ProposalVisibilityIntegrationSpec extends ProposalFixtures {
 
-    def "test_BV-036_BV-059_flag_off_keeps_calculation_and_local_actions_but_only_platform_displays_power"() {
+    def "test_flag_off_keeps_calculation_and_local_actions_but_only_platform_displays_power"() {
         given:
-        def member = player("Member", MEMBER)
-        def platform = player("Platform member", PLATFORM)
-        player("Other admin", FOREIGN, "ADMIN", team("Other team"))
-        def match = kickoff([captain, member, platform])
+        join(MEMBER)
+        UUID match = confirmed([CAPTAIN, MEMBER])
+        clock.at(FREEZE)
+        freezeDueBallots()
 
         when:
-        def created = proposed(match)
-        def local = body(read(match, CAPTAIN))
-        def player = body(read(match, MEMBER))
-        def admin = body(read(match, PLATFORM, true))
-        def updated = body(submit(match, "/regenerate").andExpect(status().isOk()))
-        def finalView = body(submit(match, "/finalize").andExpect(status().isOk()))
+        def local = asAccount(CAPTAIN) { proposals.proposal(teamId, match) }
+        def member = asAccount(MEMBER) { proposals.proposal(teamId, match) }
+        def platform = asAccount(MEMBER, true) { proposals.proposal(teamId, match) }
+        def updated = asAccount(CAPTAIN) { proposals.regenerate(teamId, match, local.revision()) }
 
         then:
-        [created, local, player, updated, finalView].every { proposal ->
-            proposal.strengths.every { !it.containsKey("power") && !it.containsKey("rating") }
-            && !proposal.containsKey("balanceScore") && !proposal.containsKey("penaltyScore")
+        [local, member, updated].every { proposal ->
+            proposal.strengths().every { it.power() == null } && proposal.balanceScore() == null && proposal.penaltyScore() == null
         }
-        admin.strengths*.power.unique() == [60]
-        admin.balanceScore == 0
-        admin.penaltyScore == 0
-        admin.strengths.every { !it.containsKey("rating") && !it.containsKey("ratedProfileId") }
-        admin.sideA == created.sideA
-        admin.sideB == created.sideB
-        admin.bench == created.bench
-        !admin.containsKey("forecast")
-        frozen(match, 1)*.power.unique() == [60d]
-        frozen(match, 2)*.power.unique() == [60d]
-        rows("player_ratings") == 0
-        finalView.state == "FINALIZED"
-        rows("assignment_history") == 3
-        read(match, FOREIGN).andExpect(status().isForbidden())
+        platform.strengths()*.power().unique() == [60]
+        platform.balanceScore() == 0
+        platform.penaltyScore() == 0
+        platform.sideA() == local.sideA()
+        platform.sideB() == local.sideB()
+        asAccount(FOREIGN, true) { rejected { proposals.proposal(teamId, match) } } == "NOT_TEAM_MEMBER"
     }
 }

@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
@@ -55,15 +56,20 @@ class GlobalRatingServiceImpl implements GlobalRatingService {
 
     @Override
     public RatingBatchDataValue currentRatings(Collection<UUID> profileIds) {
+        return freshRatings(profileIds).orElseThrow(() -> new BusinessException(ErrorCode.RATINGS_NOT_CURRENT));
+    }
+
+    @Override
+    public Optional<RatingBatchDataValue> freshRatings(Collection<UUID> profileIds) {
         return tx.run(() -> {
             RatingSourceInfo source = lockSources();
             RatingPublicationInfo publication = replay.lockPublication();
             if (!source.equals(publication.source())) {
                 LOG.warn("Rejected stale rating read at result revision {} and identity revision {}",
                         source.resultRevision(), source.identityRevision());
-                throw new BusinessException(ErrorCode.RATINGS_NOT_CURRENT);
+                return Optional.empty();
             }
-            return new RatingBatchDataValue(publication, profiles.ratingProfiles(profileIds));
+            return Optional.of(new RatingBatchDataValue(publication, profiles.ratingProfiles(profileIds)));
         });
     }
 

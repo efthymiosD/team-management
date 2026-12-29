@@ -18,5 +18,6 @@ public record MatchDataValue(
         String confirmationSource,
         UUID createdBy,
         Instant createdAt,
-        Instant lockedAt) {
+        Instant lockedAt,
+        Instant ballotFreezeAt) {
 }

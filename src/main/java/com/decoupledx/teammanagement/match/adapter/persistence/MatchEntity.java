@@ -55,6 +55,9 @@ class MatchEntity {
     @Column(name = "locked_at")
     private Instant lockedAt;
 
+    @Column(name = "ballot_freeze_at")
+    private Instant ballotFreezeAt;
+
     MatchEntity(MatchDataValue data) {
         this.id = data.id();
         this.teamId = data.teamId();
@@ -69,6 +72,7 @@ class MatchEntity {
         this.createdBy = data.createdBy();
         this.createdAt = data.createdAt();
         this.lockedAt = data.lockedAt();
+        this.ballotFreezeAt = data.ballotFreezeAt();
     }
 
     void syncFrom(MatchDataValue data) {
@@ -81,6 +85,7 @@ class MatchEntity {
         this.confirmedAt = data.confirmedAt();
         this.confirmationSource = data.confirmationSource();
         this.lockedAt = data.lockedAt();
+        this.ballotFreezeAt = data.ballotFreezeAt();
     }
 
     MatchDataValue toData() {
@@ -98,6 +103,7 @@ class MatchEntity {
                 .createdBy(createdBy)
                 .createdAt(createdAt)
                 .lockedAt(lockedAt)
+                .ballotFreezeAt(ballotFreezeAt)
                 .build();
     }
 }

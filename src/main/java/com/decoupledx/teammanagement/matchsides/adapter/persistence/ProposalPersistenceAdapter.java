@@ -3,6 +3,7 @@ package com.decoupledx.teammanagement.matchsides.adapter.persistence;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalEvaluationDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalGenerationDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalHistoryDataValue;
+import com.decoupledx.teammanagement.matchsides.domain.port.ProposalInputsDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalLineupDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalPairDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalRepository;
@@ -15,6 +16,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -47,6 +49,34 @@ class ProposalPersistenceAdapter implements ProposalRepository {
                 FROM assignment_proposals p
                 WHERE p.team_id = :team AND p.match_id = :match
                 """, Map.of("team", teamId, "match", matchId), (rs, _) -> state(rs)).stream().findFirst();
+    }
+
+    @Override
+    public boolean lock(UUID teamId, UUID matchId, boolean write) {
+        String query = "SELECT id FROM assignment_proposals WHERE team_id = :team AND match_id = :match";
+        return !jdbc.queryForList(query + (write ? " FOR UPDATE" : " FOR SHARE"),
+                Map.of("team", teamId, "match", matchId), UUID.class).isEmpty();
+    }
+
+    @Override
+    public Optional<ProposalInputsDataValue> inputs(UUID matchId) {
+        return jdbc.query("SELECT inputs FROM proposal_input_snapshots WHERE match_id = :match",
+                Map.of("match", matchId), (rs, _) -> readInputs(rs)).stream().findFirst();
+    }
+
+    @Override
+    public void insertInputs(ProposalInputsDataValue inputs) {
+        jdbc.update("""
+                INSERT INTO proposal_input_snapshots (match_id, team_id, cutoff_at, captured_at, inputs, origin)
+                VALUES (:match, :team, :cutoff, :captured, CAST(:inputs AS jsonb), :origin)
+                ON CONFLICT (match_id) DO NOTHING
+                """, Map.of("match", inputs.matchId(), "team", inputs.teamId(), "cutoff", timestamp(inputs.cutoffAt()),
+                "captured", timestamp(inputs.capturedAt().truncatedTo(ChronoUnit.MICROS)),
+                "inputs", json.writeValueAsString(inputs), "origin", inputs.origin()));
+    }
+
+    private ProposalInputsDataValue readInputs(ResultSet rs) throws SQLException {
+        return json.readValue(rs.getString("inputs"), ProposalInputsDataValue.class);
     }
 
     @Override
@@ -135,19 +165,17 @@ class ProposalPersistenceAdapter implements ProposalRepository {
     }
 
     @Override
+    public void deleteGeneration(UUID proposalId, int generation) {
+        jdbc.update("DELETE FROM proposal_generations WHERE proposal_id = :id AND generation = :generation",
+                Map.of("id", proposalId, "generation", generation));
+    }
+
+    @Override
     public void replaceLineup(ProposalStateDataValue state, List<ProposalStrengthDataValue> strengths) {
         jdbc.update("DELETE FROM assignment_sides WHERE proposal_id = :id", Map.of("id", state.id()));
         jdbc.batchUpdate("""
                 INSERT INTO assignment_sides (proposal_id, profile_id, side, full_name)
                 VALUES (:id, :profile, :side, :name)
-                """, assignments(state, strengths));
-    }
-
-    @Override
-    public void insertHistory(ProposalStateDataValue state, List<ProposalStrengthDataValue> strengths) {
-        jdbc.batchUpdate("""
-                INSERT INTO assignment_history (team_id, match_id, profile_id, side, full_name)
-                VALUES (:team, :match, :profile, :side, :name)
                 """, assignments(state, strengths));
     }
 
@@ -160,7 +188,6 @@ class ProposalPersistenceAdapter implements ProposalRepository {
                 .collect(Collectors.toMap(ProposalStrengthDataValue::profileId, Function.identity()));
         return sides.entrySet().stream().sorted(Map.Entry.comparingByKey())
                 .map(row -> new MapSqlParameterSource().addValue("id", state.id())
-                        .addValue("team", state.teamId()).addValue("match", state.matchId())
                         .addValue("profile", row.getKey()).addValue("side", row.getValue())
                         .addValue("name", players.get(row.getKey()).fullName()))
                 .toArray(MapSqlParameterSource[]::new);

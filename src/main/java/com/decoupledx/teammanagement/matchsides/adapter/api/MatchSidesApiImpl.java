@@ -22,17 +22,17 @@ class MatchSidesApiImpl implements MatchSidesApi {
     }
 
     @Override
-    public ProposalInfo swap(UUID teamId, UUID matchId, UUID playerA, UUID playerB) {
-        return ProposalInfo.from(proposals.swap(teamId, matchId, playerA, playerB));
+    public ProposalInfo swap(UUID teamId, UUID matchId, long revision, UUID playerA, UUID playerB) {
+        return ProposalInfo.from(proposals.swap(teamId, matchId, revision, playerA, playerB));
     }
 
     @Override
-    public ProposalInfo regenerate(UUID teamId, UUID matchId) {
-        return ProposalInfo.from(proposals.regenerate(teamId, matchId));
+    public ProposalInfo regenerate(UUID teamId, UUID matchId, long revision) {
+        return ProposalInfo.from(proposals.regenerate(teamId, matchId, revision));
     }
 
     @Override
-    public ProposalInfo finalizeProposal(UUID teamId, UUID matchId) {
-        return ProposalInfo.from(proposals.finalizeProposal(teamId, matchId));
+    public ProposalInfo finalizeProposal(UUID teamId, UUID matchId, long revision) {
+        return ProposalInfo.from(proposals.finalizeProposal(teamId, matchId, revision));
     }
 }

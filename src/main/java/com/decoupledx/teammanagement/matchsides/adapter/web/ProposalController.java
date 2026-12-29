@@ -36,17 +36,19 @@ class ProposalController {
     @PostMapping("/swaps")
     ResponseEntity<ProposalInfo> swap(@PathVariable UUID teamId, @PathVariable UUID matchId,
             @Valid @RequestBody SwapProposalRequest request) {
-        return response(HttpStatus.OK, proposals.swap(teamId, matchId, request.playerA(), request.playerB()));
+        return response(HttpStatus.OK, proposals.swap(teamId, matchId, request.revision(), request.playerA(), request.playerB()));
     }
 
     @PostMapping("/regenerate")
-    ResponseEntity<ProposalInfo> regenerate(@PathVariable UUID teamId, @PathVariable UUID matchId) {
-        return response(HttpStatus.OK, proposals.regenerate(teamId, matchId));
+    ResponseEntity<ProposalInfo> regenerate(@PathVariable UUID teamId, @PathVariable UUID matchId,
+            @Valid @RequestBody ProposalRevisionRequest request) {
+        return response(HttpStatus.OK, proposals.regenerate(teamId, matchId, request.revision()));
     }
 
     @PostMapping("/finalize")
-    ResponseEntity<ProposalInfo> finalizeProposal(@PathVariable UUID teamId, @PathVariable UUID matchId) {
-        return response(HttpStatus.OK, proposals.finalizeProposal(teamId, matchId));
+    ResponseEntity<ProposalInfo> finalizeProposal(@PathVariable UUID teamId, @PathVariable UUID matchId,
+            @Valid @RequestBody ProposalRevisionRequest request) {
+        return response(HttpStatus.OK, proposals.finalizeProposal(teamId, matchId, request.revision()));
     }
 
     private static ResponseEntity<ProposalInfo> response(HttpStatus status, ProposalViewDataValue view) {

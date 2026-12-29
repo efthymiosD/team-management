@@ -153,6 +153,9 @@ CREATE TABLE matches
     duration_minutes    INT          NOT NULL,
     confirmed_at        TIMESTAMPTZ  NULL,
     confirmation_source VARCHAR(16)  NULL,
+    ballot_freeze_at    TIMESTAMPTZ  NULL,
+    ballot_freeze_completed_at TIMESTAMPTZ NULL,
+    first_result_at     TIMESTAMPTZ NULL,
     created_by          UUID         NOT NULL,
     created_at          TIMESTAMPTZ  NOT NULL DEFAULT now(),
     locked_at           TIMESTAMPTZ  NULL,
@@ -163,6 +166,15 @@ CREATE TABLE matches
     CONSTRAINT matches_confirmation_source_check CHECK (confirmation_source IN ('QUORUM', 'MANUAL'))
 );
 CREATE INDEX matches_team_idx ON matches (team_id);
+CREATE INDEX matches_ballot_freeze_due ON matches (ballot_freeze_at, id)
+    WHERE confirmed_at < ballot_freeze_at AND ballot_freeze_completed_at IS NULL;
+
+CREATE TABLE match_ballot_freezes
+(
+    match_id             UUID PRIMARY KEY REFERENCES matches (id) ON DELETE CASCADE,
+    frozen_at            TIMESTAMPTZ NOT NULL,
+    roster               JSONB NOT NULL
+);
 
 -- ---------------------------------------------------------------------------
 -- Ballots: a member's current opt-in state per match, one row per (match,
@@ -413,7 +425,7 @@ CREATE TABLE assignment_proposals
     state         VARCHAR(16) NOT NULL,
     generation    INT         NOT NULL,
     evaluation    JSONB       NOT NULL,
-    proposed_by   UUID        NOT NULL,
+    proposed_by   UUID        NULL,
     adjusted_by   UUID        NULL,
     finalized_by  UUID        NULL,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -428,6 +440,17 @@ CREATE TABLE assignment_proposals
     CONSTRAINT assignment_proposals_adjustment_check CHECK ((adjusted_at IS NULL) = (adjusted_by IS NULL)),
     CHECK (generation > 0),
     CHECK (version >= 0)
+);
+
+CREATE TABLE proposal_input_snapshots
+(
+    match_id     UUID PRIMARY KEY,
+    team_id      UUID NOT NULL,
+    captured_at  TIMESTAMPTZ NOT NULL,
+    cutoff_at    TIMESTAMPTZ NOT NULL,
+    inputs       JSONB NOT NULL,
+    origin       TEXT NOT NULL DEFAULT 'AUTOMATIC' CHECK (origin IN ('AUTOMATIC', 'MANUAL')),
+    CHECK (captured_at >= cutoff_at AND (origin = 'MANUAL' OR captured_at <= cutoff_at + INTERVAL '1 minute'))
 );
 
 CREATE TABLE proposal_generations

@@ -8,6 +8,12 @@ public interface ProposalRepository {
 
     Optional<ProposalStateDataValue> find(UUID teamId, UUID matchId);
 
+    boolean lock(UUID teamId, UUID matchId, boolean write);
+
+    Optional<ProposalInputsDataValue> inputs(UUID matchId);
+
+    void insertInputs(ProposalInputsDataValue inputs);
+
     ProposalGenerationDataValue generation(ProposalStateDataValue state);
 
     List<ProposalStrengthDataValue> strengths(ProposalStateDataValue state);
@@ -20,7 +26,8 @@ public interface ProposalRepository {
 
     void insertGeneration(UUID proposalId, ProposalGenerationDataValue generation, List<ProposalStrengthDataValue> strengths);
 
+    void deleteGeneration(UUID proposalId, int generation);
+
     void replaceLineup(ProposalStateDataValue state, List<ProposalStrengthDataValue> strengths);
 
-    void insertHistory(ProposalStateDataValue state, List<ProposalStrengthDataValue> strengths);
 }
