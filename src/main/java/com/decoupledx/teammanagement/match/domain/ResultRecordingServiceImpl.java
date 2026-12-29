@@ -17,7 +17,9 @@ import com.decoupledx.teammanagement.match.domain.port.ResultRecordingService;
 import com.decoupledx.teammanagement.season.adapter.api.SeasonApi;
 import com.decoupledx.teammanagement.season.adapter.api.SeasonInfo;
 import com.decoupledx.teammanagement.shared.ErrorCode;
+import com.decoupledx.teammanagement.team.adapter.api.TeamWithMembersInfo;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -31,35 +33,30 @@ class ResultRecordingServiceImpl implements ResultRecordingService {
     private final MatchResultRepository results;
     private final RatingFactsRepository facts;
     private final MatchBallotFreezeRepository freezes;
+    private final MatchViewsService views;
     private final DomainEventPublisher events;
     private final TransactionRunner tx;
     private final Clock clock;
 
     @Override
     public MatchResultDataValue record(UUID teamId, UUID matchId, int scoreA, int scoreB,
-            List<UUID> sideA, List<UUID> sideB) {
-        UUID admin = permissions.requireMatchAdmin(teamId);
+            List<UUID> sideA, List<UUID> sideB, int guestsA, int guestsB) {
+        TeamWithMembersInfo team = permissions.requireAdminTeam(teamId);
+        UUID admin = permissions.mine(team).profileId();
         return tx.run(() -> {
             facts.lockRevision();
             MatchInfo match = query.detail(teamId, matchId);
-            List<MatchParticipantInfo> snapshot = match.participants();
-            if (snapshot == null) {
-                throw new BusinessException(ErrorCode.MATCH_KICKED_OFF);
-            }
-            var lineup = ResultLineup.fromFrozenRoster(snapshot, sideA, sideB);
-            SeasonInfo season = seasons.lockOpenSeasonForTeam(teamId);
-            if (results.findByMatch(matchId).isPresent()) {
-                throw new BusinessException(ErrorCode.RESULT_ALREADY_RECORDED);
-            }
+            Instant now = clock.instant();
+            requireMatchEnded(match, now);
+            ResultLineup lineup = ResultLineup.actual(
+                    reportingRoster(teamId, matchId, match), team.members(), sideA, sideB, guestsA, guestsB,
+                    match.requiredTeamSize());
+            SeasonInfo season = lockSeasonForNewResult(teamId, matchId);
             MatchResult aggregate = MatchResult.record(matchId, teamId, season.seasonId(),
-                    scoreA, scoreB, lineup, admin, clock.instant());
-            freezes.closeProposals(matchId, clock.instant());
-            MatchResultDataValue saved = results.saveAppResult(GuestSlots.balanceAppResult(aggregate.toData()),
-                    match.startsAt());
+                    scoreA, scoreB, lineup, admin, now);
+            MatchResultDataValue saved = closeProposalsAndSave(aggregate, match.startsAt(), guestsA, guestsB);
             facts.advanceRevision();
-            events.publish(new ResultRecorded(saved.id(), saved.teamId(), saved.seasonId(),
-                    saved.matchId(), saved.datasetId(), saved.sourceRow(), admin,
-                    saved.createdAt()));
+            publishRecorded(saved, admin);
             return saved;
         });
     }
@@ -111,6 +108,40 @@ class ResultRecordingServiceImpl implements ResultRecordingService {
                 .filter(result -> result.teamId().equals(teamId))
                 .map(GuestSlots::balanceAppResult))
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESULT_NOT_FOUND));
+    }
+
+    private static void requireMatchEnded(MatchInfo match, Instant now) {
+        if (now.isBefore(match.startsAt())) {
+            throw new BusinessException(ErrorCode.MATCH_KICKED_OFF);
+        }
+        if (now.isBefore(match.matchEndInstant())) {
+            throw new BusinessException(ErrorCode.MATCH_NOT_ENDED);
+        }
+    }
+
+    private List<MatchParticipantInfo> reportingRoster(UUID teamId, UUID matchId, MatchInfo match) {
+        return freezes.frozenRoster(teamId, matchId)
+                .map(freeze -> views.participants(freeze.roster()))
+                .orElseGet(() -> match.participants() == null ? List.of() : match.participants());
+    }
+
+    private SeasonInfo lockSeasonForNewResult(UUID teamId, UUID matchId) {
+        SeasonInfo season = seasons.lockOpenSeasonForTeam(teamId);
+        if (results.findByMatch(matchId).isPresent()) {
+            throw new BusinessException(ErrorCode.RESULT_ALREADY_RECORDED);
+        }
+        return season;
+    }
+
+    private MatchResultDataValue closeProposalsAndSave(MatchResult result, Instant startsAt, int guestsA, int guestsB) {
+        freezes.closeProposals(result.getMatchId(), result.getCreatedAt());
+        var balanced = GuestSlots.balanceAppResult(result.toData().withGuests(guestsA, guestsB));
+        return results.saveAppResult(balanced, startsAt);
+    }
+
+    private void publishRecorded(MatchResultDataValue saved, UUID admin) {
+        events.publish(new ResultRecorded(saved.id(), saved.teamId(), saved.seasonId(),
+                saved.matchId(), saved.datasetId(), saved.sourceRow(), admin, saved.createdAt()));
     }
 
     private MatchResultDataValue existing(UUID teamId, UUID matchId) {

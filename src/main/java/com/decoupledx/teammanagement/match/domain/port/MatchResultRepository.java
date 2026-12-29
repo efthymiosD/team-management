@@ -29,6 +29,8 @@ public interface MatchResultRepository {
     /** The team's results with their sides, in recorded order (recompute read). */
     List<MatchResultDataValue> findByTeam(UUID teamId);
 
+    List<ActualSideFrequencyDataValue> actualSideHistory(UUID teamId, List<UUID> profileIds);
+
     List<PlayerSeasonResultsDataValue> countPlayerResultsBySeason(UUID teamId, UUID profileId);
 
     /** The results of the given matches, keyed by match id (card display). */

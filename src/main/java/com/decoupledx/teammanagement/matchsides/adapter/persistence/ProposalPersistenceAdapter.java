@@ -2,12 +2,9 @@ package com.decoupledx.teammanagement.matchsides.adapter.persistence;
 
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalEvaluationDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalGenerationDataValue;
-import com.decoupledx.teammanagement.matchsides.domain.port.ProposalHistoryDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalInputsDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalLineupDataValue;
-import com.decoupledx.teammanagement.matchsides.domain.port.ProposalPairDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalRepository;
-import com.decoupledx.teammanagement.matchsides.domain.port.ProposalRotationDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalStateDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalStrengthDataValue;
 import java.sql.Array;
@@ -17,7 +14,6 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -92,37 +88,6 @@ class ProposalPersistenceAdapter implements ProposalRepository {
                 SELECT snapshot FROM proposal_strengths WHERE proposal_id = :id AND generation = :generation
                 ORDER BY profile_id
                 """, generationKey(state), (rs, _) -> json.readValue(rs.getString(1), ProposalStrengthDataValue.class));
-    }
-
-    @Override
-    public ProposalHistoryDataValue history(UUID teamId, List<UUID> profileIds) {
-        return jdbc.query("""
-                WITH relevant AS MATERIALIZED (
-                    SELECT match_id, profile_id, side FROM assignment_history
-                    WHERE team_id = :team AND profile_id IN (:ids) AND side IN ('A', 'B')
-                )
-                SELECT l.profile_id AS profile_id, r.profile_id AS peer, COUNT(*) AS together, 0 AS on_a, 0 AS on_b
-                FROM relevant l JOIN relevant r
-                    ON l.match_id = r.match_id AND l.side = r.side AND l.profile_id < r.profile_id
-                GROUP BY l.profile_id, r.profile_id
-                UNION ALL
-                SELECT profile_id, NULL, 0, COUNT(*) FILTER (WHERE side = 'A'), COUNT(*) FILTER (WHERE side = 'B')
-                FROM relevant GROUP BY profile_id
-                ORDER BY profile_id, peer
-                """, Map.of("team", teamId, "ids", profileIds), rs -> {
-                    List<ProposalPairDataValue> pairs = new ArrayList<>();
-                    List<ProposalRotationDataValue> rotation = new ArrayList<>();
-                    while (rs.next()) {
-                        UUID player = uuid(rs, "profile_id");
-                        UUID peer = uuid(rs, "peer");
-                        if (peer == null) {
-                            rotation.add(new ProposalRotationDataValue(player, rs.getLong("on_a"), rs.getLong("on_b")));
-                        } else {
-                            pairs.add(new ProposalPairDataValue(player, peer, rs.getLong("together")));
-                        }
-                    }
-                    return new ProposalHistoryDataValue(pairs, rotation);
-                });
     }
 
     @Override

@@ -74,13 +74,16 @@ public interface MatchApi {
     List<String> remainingKickOffSlots(UUID teamId, String date);
 
     /**
-     * Records the final score of a kicked-off match (team admins only):
-     * both sides are picked from the frozen roster snapshot; the team's
-     * open season is resolved synchronously and stamps the result; a second
-     * recording for the same match is an honest 409.
+     * Records actual sides and score at or after scheduled end (team admins only).
+     * An admin may replace a frozen player with a teammate or anonymous guest.
      */
+    default ResultInfo recordResult(UUID teamId, UUID matchId, int scoreA, int scoreB,
+            List<UUID> sideA, List<UUID> sideB) {
+        return recordResult(teamId, matchId, scoreA, scoreB, sideA, sideB, 0, 0);
+    }
+
     ResultInfo recordResult(UUID teamId, UUID matchId, int scoreA, int scoreB,
-            List<UUID> sideA, List<UUID> sideB);
+            List<UUID> sideA, List<UUID> sideB, int guestsA, int guestsB);
 
     /**
      * The version-guarded score edit (team admins only): 200 + the
@@ -100,6 +103,12 @@ public interface MatchApi {
      * snapshotted sides, in recorded order — ONE batched query.
      */
     List<ResultInfo> resultsForTeam(UUID teamId);
+
+    /**
+     * Internal batched proposal input. A row without a teammate carries a player's
+     * Side A/B totals; a pair row counts shared sides once, independent of orientation.
+     */
+    List<ActualSideFrequencyInfo> actualSideHistory(UUID teamId, List<UUID> profileIds);
 
     /// Recorded outcomes for one player, grouped by season, for member-facing stats.
     List<PlayerSeasonResultsInfo> playerSeasonResults(UUID teamId, UUID profileId);

@@ -11,8 +11,8 @@ import java.util.UUID;
 import lombok.Getter;
 
 /**
- * A recorded match result: the final score plus the two sides snapshotted
- * from the match's frozen roster. Exactly one identity is present — an app
+ * A recorded match result: the final score plus the two actual named sides.
+ * Exactly one identity is present — an app
  * result (match row) or a legacy-imported one (dataset id + source row).
  * `seasonId` is the team's open season at WRITE time (a result recorded after
  * a season boundary belongs to the new season).

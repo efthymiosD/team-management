@@ -4,13 +4,9 @@ import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.teammanagement.match.adapter.api.MatchParticipantInfo;
 import com.decoupledx.teammanagement.match.domain.port.RecordedSideDataValue;
 import com.decoupledx.teammanagement.shared.ErrorCode;
-import java.util.EnumSet;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
+
+import java.util.*;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -20,7 +16,6 @@ final class ResultLineup {
 
     private ResultLineup(List<RecordedSideDataValue> sides, Predicate<UUID> eligible) {
         Set<UUID> seen = new HashSet<>();
-        var represented = EnumSet.noneOf(ResultSide.class);
         for (var player : sides) {
             if (!eligible.test(player.profileId()) || player.side() == null) {
                 throw new BusinessException(ErrorCode.RESULT_SIDES_INVALID);
@@ -28,19 +23,18 @@ final class ResultLineup {
             if (!seen.add(player.profileId())) {
                 throw new BusinessException(ErrorCode.RESULT_PARTICIPANT_DUPLICATED);
             }
-            represented.add(player.side());
-        }
-        if (!represented.contains(ResultSide.A) || !represented.contains(ResultSide.B)) {
-            throw new BusinessException(ErrorCode.RESULT_SIDES_INVALID);
         }
         this.sides = List.copyOf(sides);
     }
 
-    static ResultLineup fromFrozenRoster(List<MatchParticipantInfo> snapshot, List<UUID> sideA, List<UUID> sideB) {
-        if (sideA == null || sideB == null || sideA.isEmpty() || sideB.isEmpty()) {
-            throw new BusinessException(ErrorCode.RESULT_SIDES_INVALID);
-        }
+    static ResultLineup actual(List<MatchParticipantInfo> snapshot, List<TeamMemberInfo> members,
+            List<UUID> sideA, List<UUID> sideB, int guestsA, int guestsB, int maxGuests) {
+        requireOccupiedSide(sideA, guestsA, maxGuests);
+        requireOccupiedSide(sideB, guestsB, maxGuests);
         Map<UUID, String> roster = new HashMap<>();
+        for (var member : members) {
+            roster.put(member.profileId(), member.fullName());
+        }
         for (var participant : snapshot) {
             roster.put(participant.profileId(), participant.fullName());
         }
@@ -49,8 +43,18 @@ final class ResultLineup {
         return new ResultLineup(sides, roster::containsKey);
     }
 
+    private static void requireOccupiedSide(List<UUID> named, int guests, int maxGuests) {
+        if (named == null || guests < 0 || guests > maxGuests || (named.isEmpty() && guests == 0)) {
+            throw new BusinessException(ErrorCode.RESULT_SIDES_INVALID);
+        }
+    }
+
     static ResultLineup imported(List<RecordedSideDataValue> sides) {
-        return new ResultLineup(sides, id -> id != null);
+        if (sides.stream().noneMatch(player -> player.side() == ResultSide.A)
+                || sides.stream().noneMatch(player -> player.side() == ResultSide.B)) {
+            throw new BusinessException(ErrorCode.RESULT_SIDES_INVALID);
+        }
+        return new ResultLineup(sides, Objects::nonNull);
     }
 
     List<RecordedSideDataValue> sides() {

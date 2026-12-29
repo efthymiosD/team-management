@@ -28,7 +28,7 @@ class MatchResultController {
     ResultInfo record(@PathVariable UUID teamId, @PathVariable UUID matchId,
             @Valid @RequestBody RecordResultRequest request) {
         return matches.recordResult(teamId, matchId, request.scoreA(), request.scoreB(),
-                request.sideA(), request.sideB());
+                request.sideA(), request.sideB(), request.guestsA(), request.guestsB());
     }
 
     @GetMapping("/api/teams/{teamId}/matches/{matchId}/result")

@@ -24,11 +24,15 @@ class MatchPermissionsService {
 
     /** Admin gate for match management; returns the acting profile id. */
     UUID requireMatchAdmin(UUID teamId) {
+        return mine(requireAdminTeam(teamId)).profileId();
+    }
+
+    TeamWithMembersInfo requireAdminTeam(UUID teamId) {
         TeamWithMembersInfo team = teams.team(teamId);
         if (!team.viewerIsAdmin()) {
             throw new BusinessException(ErrorCode.NOT_TEAM_ADMIN);
         }
-        return mine(team).profileId();
+        return team;
     }
 
     /** Member gate for match reads; returns the acting profile id. */
@@ -44,7 +48,7 @@ class MatchPermissionsService {
         return teams.myTeamsDirectory();
     }
 
-    private TeamMemberInfo mine(TeamWithMembersInfo team) {
+    TeamMemberInfo mine(TeamWithMembersInfo team) {
         return team.members().stream()
                 .filter(TeamMemberInfo::mine)
                 .findFirst()

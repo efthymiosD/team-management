@@ -347,22 +347,23 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
         rows("match_results", "") == 0
     }
 
-    def "side participants outside the snapshot and empty sides are rejected (BV-005)"() {
-        given: "a kicked-off match with two snapshot players and a team member who never opted in"
+    def "a foreign player and an empty side are rejected"() {
+        given: "a kicked-off match with two snapshot players and a pending member of another team"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
+        def otherTeam = teamIdOf("admin-2", "Other team")
         def matchId = createdMatchId("admin-1", teamId, 10)
         def optIns = seedOptIns("admin-1", teamId, matchId, 2)
-        def outsider = mvc.perform(post("/api/teams/" + teamId + "/members")
-                .with(JwtSupport.account("admin-1"))
+        def outsider = mvc.perform(post("/api/teams/" + otherTeam + "/members")
+                .with(JwtSupport.account("admin-2"))
                 .contentType("application/json")
                 .content('{"fullName":"Player 9","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
-        def notOnSnapshot = json.readTree(outsider).get("profileId").textValue()
+        def foreignPlayer = json.readTree(outsider).get("profileId").textValue()
         kickOff(matchId)
-        when: "a side containing a non-participant profile"
+        when: "a side containing a foreign profile"
         record("admin-1", teamId, matchId,
-                '{"scoreA":3,"scoreB":1,"sideA":["' + optIns[0] + '","' + notOnSnapshot
+                '{"scoreA":3,"scoreB":1,"sideA":["' + optIns[0] + '","' + foreignPlayer
                         + '"],"sideB":["' + optIns[1] + '"]}')
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath('$.title').value("RESULT_SIDES_INVALID"))
