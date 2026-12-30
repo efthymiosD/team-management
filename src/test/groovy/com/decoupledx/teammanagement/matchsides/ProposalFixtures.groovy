@@ -4,7 +4,8 @@ import com.decoupledx.common.error.BusinessException
 import com.decoupledx.common.event.DomainEventPublisher
 import com.decoupledx.common.transaction.TransactionRunner
 import com.decoupledx.teammanagement.match.adapter.api.MatchApi
-import com.decoupledx.teammanagement.match.adapter.api.MatchBallotFrozen
+import com.decoupledx.teammanagement.match.adapter.api.MatchBallotClosed
+import com.decoupledx.teammanagement.match.domain.port.MatchBallotCloseJobs
 import com.decoupledx.teammanagement.matchsides.adapter.api.MatchSidesApi
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi
 import com.decoupledx.teammanagement.ranking.adapter.api.RankingRatingsApi
@@ -12,7 +13,6 @@ import com.decoupledx.teammanagement.team.adapter.api.TeamApi
 import com.decoupledx.teammanagement.testinfra.PostgresIntegrationSpec
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
-import org.springframework.scheduling.config.ScheduledTaskHolder
 import org.springframework.security.core.authority.AuthorityUtils
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.oauth2.jwt.Jwt
@@ -38,7 +38,7 @@ abstract class ProposalFixtures extends PostgresIntegrationSpec {
     @Autowired ObjectMapper json
     @Autowired ProposalTestClock clock
     @Autowired ProposalEventExecutor delivery
-    @Autowired ScheduledTaskHolder scheduler
+    @Autowired MatchBallotCloseJobs closeJobs
     @Autowired DomainEventPublisher events
     @Autowired TransactionRunner tx
 
@@ -72,37 +72,57 @@ abstract class ProposalFixtures extends PostgresIntegrationSpec {
     }
 
     Map<String, UUID> roster(int count) {
+        String tag = UUID.randomUUID().toString().substring(0, 8)
         (0..<count).collectEntries { index ->
-            String subject = "proposal-player-${index}"
+            String subject = "proposal-player-${tag}-${index}"
             [(subject): join(subject)]
         }
     }
 
+    /** count claimed members + the captain's named squad (uniqueness per test). */
+    Map<String, UUID> squadOf(int count) {
+        def squad = roster(count - 1)
+        squad[CAPTAIN] = captain
+        squad
+    }
+
     UUID schedule(Collection<String> subjects, int size = 10, OffsetDateTime kickoff = UPCOMING,
-                  String closesPreset = "KICKOFF", UUID target = teamId, String admin = CAPTAIN) {
+                  String closesPreset = "ONE_HOUR", UUID target = teamId, String admin = CAPTAIN) {
+        // ONE_HOUR puts the close instant AT FREEZE (kickoff − 1 h) — the
+        // same cutoff/kickoff instants the freeze-era fixtures tested.
         UUID match = asAccount(admin) {
-            matches.create(target, kickoff.toInstant(), closesPreset, null, size, 60).id()
+            matches.create(target, kickoff.toInstant(), closesPreset, null, 60).id()
         }
         subjects.each { actor -> asAccount(actor) { matches.optIn(target, match) } }
         match
     }
 
+    /**
+     * A CONFIRMED match fixture: the named subjects vote, fresh members fill
+     * the ballot up to the ACTIVE preset (a confirmed roster always equals
+     * one), then the close worker runs AT FREEZE — a SOFT_LOCKED ballot
+     * auto-confirms (source AUTO) and the close capture publishes the event.
+     * Callers that need the "before close" state must NOT use this.
+     */
     UUID confirmed(Collection<String> subjects, int size = 10) {
-        UUID match = schedule(subjects, size)
-        asAccount(CAPTAIN) { matches.confirm(teamId, match) }
+        def match = schedule(subjects, size)
+        (subjects.size()..<size).each { index ->
+            String filler = "proposal-filler-" + UUID.randomUUID()
+            join(filler)
+            asAccount(filler) { matches.optIn(teamId, match) }
+        }
+        clock.at(FREEZE)
+        closeAtFreeze()
         match
     }
 
-    void freezeDueBallots() {
-        freezeDueBallots(scheduler)
-    }
-
-    static void freezeDueBallots(ScheduledTaskHolder holder) {
-        holder.scheduledTasks.find { it.task.runnable.toString().endsWith(".freezeDueBallots") }.task.runnable.run()
+    /** Runs the close worker at the current clock (the scheduler is pinned). */
+    void closeAtFreeze() {
+        closeJobs.runDue()
     }
 
     void redeliver(UUID match) {
-        tx.run({ events.publish(new MatchBallotFrozen(teamId, match, FREEZE.toInstant())) } as Runnable)
+        tx.run({ events.publish(new MatchBallotClosed(teamId, match, FREEZE.toInstant())) } as Runnable)
     }
 
     Map capture(UUID match) {

@@ -34,8 +34,14 @@ class MatchEntity {
     @Column(name = "closes_preset", nullable = false)
     private String closesPreset;
 
-    @Column(name = "required_team_size", nullable = false)
-    private Integer requiredTeamSize;
+    @Column(name = "status", nullable = false)
+    private String status;
+
+    @Column(name = "ballot_state", nullable = false)
+    private String ballotState;
+
+    @Column(name = "confirmed_size")
+    private Integer confirmedSize;
 
     @Column(name = "duration_minutes")
     private Integer durationMinutes;
@@ -46,6 +52,9 @@ class MatchEntity {
     @Column(name = "confirmation_source")
     private String confirmationSource;
 
+    @Column(name = "cancelled_at")
+    private Instant cancelledAt;
+
     @Column(name = "created_by", nullable = false)
     private UUID createdBy;
 
@@ -55,9 +64,6 @@ class MatchEntity {
     @Column(name = "locked_at")
     private Instant lockedAt;
 
-    @Column(name = "ballot_freeze_at")
-    private Instant ballotFreezeAt;
-
     MatchEntity(MatchDataValue data) {
         this.id = data.id();
         this.teamId = data.teamId();
@@ -65,14 +71,16 @@ class MatchEntity {
         this.startsAt = data.startsAt();
         this.votingClosesAt = data.votingClosesAt();
         this.closesPreset = data.closesPreset();
-        this.requiredTeamSize = data.requiredTeamSize();
+        this.status = data.status();
+        this.ballotState = data.ballotState();
+        this.confirmedSize = data.confirmedSize();
         this.durationMinutes = data.durationMinutes();
         this.confirmedAt = data.confirmedAt();
         this.confirmationSource = data.confirmationSource();
+        this.cancelledAt = data.cancelledAt();
         this.createdBy = data.createdBy();
         this.createdAt = data.createdAt();
         this.lockedAt = data.lockedAt();
-        this.ballotFreezeAt = data.ballotFreezeAt();
     }
 
     void syncFrom(MatchDataValue data) {
@@ -80,30 +88,19 @@ class MatchEntity {
         this.startsAt = data.startsAt();
         this.votingClosesAt = data.votingClosesAt();
         this.closesPreset = data.closesPreset();
-        this.requiredTeamSize = data.requiredTeamSize();
+        this.status = data.status();
+        this.ballotState = data.ballotState();
+        this.confirmedSize = data.confirmedSize();
         this.durationMinutes = data.durationMinutes();
         this.confirmedAt = data.confirmedAt();
         this.confirmationSource = data.confirmationSource();
+        this.cancelledAt = data.cancelledAt();
         this.lockedAt = data.lockedAt();
-        this.ballotFreezeAt = data.ballotFreezeAt();
     }
 
     MatchDataValue toData() {
-        return MatchDataValue.builder()
-                .id(id)
-                .teamId(teamId)
-                .label(label)
-                .startsAt(startsAt)
-                .votingClosesAt(votingClosesAt)
-                .closesPreset(closesPreset)
-                .requiredTeamSize(requiredTeamSize)
-                .durationMinutes(durationMinutes)
-                .confirmedAt(confirmedAt)
-                .confirmationSource(confirmationSource)
-                .createdBy(createdBy)
-                .createdAt(createdAt)
-                .lockedAt(lockedAt)
-                .ballotFreezeAt(ballotFreezeAt)
-                .build();
+        return new MatchDataValue(id, teamId, label, startsAt, votingClosesAt, closesPreset,
+                status, ballotState, confirmedSize, durationMinutes, confirmedAt,
+                confirmationSource, cancelledAt, createdBy, createdAt, lockedAt);
     }
 }

@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.match
 
+import com.decoupledx.teammanagement.match.domain.port.MatchBallotCloseJobs
 import com.decoupledx.teammanagement.testinfra.JwtSupport
 import com.decoupledx.teammanagement.testinfra.PostgresIntegrationSpec
 import org.springframework.beans.factory.annotation.Autowired
@@ -11,7 +12,6 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
@@ -20,12 +20,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Black-box HTTP API integration over real PostgreSQL: the kick-off
- * finalization — the first post-kick-off access locks the match
- * and freezes the participant snapshot (ALL opt-ins, confirmation-
- * independent); the snapshot is stable and survives later profile edits.
- * The fixed clock cannot advance, so a live vote history is recorded on a
- * FUTURE match and the row's starts_at/voting_closes_at are then shifted into
- * the past via jdbc (simulating a clock past starts_at).
+ * finalization — the first post-kick-off access of a CONFIRMED match locks
+ * it and freezes the participant snapshot (the ballots, vote-time order);
+ * the snapshot is stable and survives later profile edits. The fixed clock
+ * cannot advance, so live votes are recorded on a FUTURE match whose close
+ * already lies behind the clock (TWENTY_FOUR_HOURS preset); the fill-in
+ * flow confirms the roster to the preset and the row's starts_at is then
+ * shifted into the past via jdbc (a CLOCK shift only — never business
+ * state).
  */
 @AutoConfigureMockMvc
 class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
@@ -36,8 +38,12 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
     @Autowired
     ObjectMapper json
 
+    @Autowired
+    MatchBallotCloseJobs closeJobs
+
     void cleanup() {
         truncate("matches", "match_ballots", "match_participant_snapshots",
+                "match_ballot_closes",
                 "team_invites", "team_memberships", "player_profiles", "teams")
     }
 
@@ -58,8 +64,7 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
                 .with(JwtSupport.account(adminAccount)))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
-        def rawToken = json.readTree(body).get("rawToken").textValue()
-        mvc.perform(post("/api/teams/" + teamId + "/join/" + rawToken)
+        mvc.perform(post("/api/teams/" + teamId + "/join/" + json.readTree(body).get("rawToken").textValue())
                 .with(JwtSupport.account(memberAccount)))
                 .andExpect(status().isCreated())
     }
@@ -88,16 +93,6 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
                 .with(JwtSupport.account(account)))
     }
 
-    def optOut(String account, String teamId, String matchId) {
-        mvc.perform(delete("/api/teams/" + teamId + "/matches/" + matchId + "/ballot")
-                .with(JwtSupport.account(account)))
-    }
-
-    def confirm(String account, String teamId, String matchId) {
-        mvc.perform(post("/api/teams/" + teamId + "/matches/" + matchId + "/confirm")
-                .with(JwtSupport.account(account)))
-    }
-
     def matchDetail(String account, String teamId, String matchId) {
         json.readTree(mvc.perform(get("/api/teams/" + teamId + "/matches/" + matchId)
                 .with(JwtSupport.account(account)))
@@ -105,24 +100,25 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
                 .andReturn().response.contentAsString)
     }
 
-    def myMemberRow(String account, String teamId) {
-        def body = mvc.perform(get("/api/teams/" + teamId)
-                .with(JwtSupport.account(account)))
-                .andExpect(status().isOk())
-                .andReturn().response.contentAsString
-        json.readTree(body).get("members").find { it.get("mine").booleanValue() }
+    static String pastCloseBody() {
+        '{"startsAt":"2026-09-01T18:00:00Z","durationMinutes":90}'
     }
 
-    /** Registers count members and records their ballots at KNOWN instants. */
-    List<String> seedOptIns(String adminAccount, String teamId, String matchId, int count) {
-        (1..count).collect { i ->
-            def profileId = registerMember(adminAccount, teamId, "Player " + i)
-            jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) "
-                    + "VALUES (?, ?, ?)", UUID.fromString(matchId), UUID.fromString(profileId),
-                    OffsetDateTime.ofInstant(
-                            Instant.parse("2026-08-28T1" + (i - 1) + ":00:00Z"), ZoneOffset.UTC))
-            profileId
-        }
+    /** Confirms the match through the fill-in flow up to the preset. */
+    void confirmByFillIn(String adminAccount, String teamId, String matchId, int voters) {
+        // time shift ONLY: the close instant moves behind the clock
+        jdbc.update("UPDATE matches SET voting_closes_at = ? WHERE id = ?",
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-31T18:00:00Z"), ZoneOffset.UTC),
+                UUID.fromString(matchId))
+        closeJobs.runDue()
+        assert matchDetail(adminAccount, teamId, matchId).get("ballotState").textValue() == "CLOSED"
+        def fillers = (1..(10 - voters)).collect { registerMember(adminAccount, teamId, "Filler " + it) }
+        def payload = '{"additionalMembers":[' + fillers.collect { '"' + it + '"' }.join(",") + '],"guests":0}'
+        mvc.perform(post("/api/teams/" + teamId + "/matches/" + matchId + "/confirm")
+                .with(JwtSupport.account(adminAccount))
+                .contentType("application/json")
+                .content(payload))
+                .andExpect(status().isOk())
     }
 
     /** Simulates the clock advancing past kick-off (fixed-clock harness). */
@@ -135,24 +131,33 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
 
     // --- scenarios ---------------------------------------------------------
 
-    def "the first post-kickoff access finalizes: snapshot == all opt-ins, stable"() {
-        given: "a never-confirmed match, three opt-ins recorded live, then kick-off passes"
+    def "the first post-kickoff access finalizes: snapshot == the ballots, stable"() {
+        given: "a confirmed match with a live vote history; kick-off passes"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
-        def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
-        def seeded = seedOptIns("admin-1", teamId, matchId, 2)
+        def matchId = createdMatchId("admin-1", teamId, pastCloseBody())
+        def seeded = [
+                registerMember("admin-1", teamId, "Player 1"),
+                registerMember("admin-1", teamId, "Player 2"),
+        ]
+        jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) VALUES (?, ?, ?)",
+                UUID.fromString(matchId), UUID.fromString(seeded[0]),
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-28T10:00:00Z"), ZoneOffset.UTC))
+        jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) VALUES (?, ?, ?)",
+                UUID.fromString(matchId), UUID.fromString(seeded[1]),
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-28T11:00:00Z"), ZoneOffset.UTC))
         optIn("member-1", teamId, matchId).andExpect(status().isCreated())
+        confirmByFillIn("admin-1", teamId, matchId, 3)
         shiftPastKickOff(matchId)
 
         when: "the member reads after kick-off"
         def match = matchDetail("member-1", teamId, matchId)
-        then: "the match locked and the snapshot is EXACTLY the opt-ins, opt-in order"
+        then: "the match locked and the snapshot is EXACTLY the ballots, vote-time order"
         jdbc.queryForObject("SELECT locked_at FROM matches WHERE id = ?", OffsetDateTime.class,
                 UUID.fromString(matchId)).toInstant() == Instant.parse("2026-09-01T10:00:00Z")
         !match.get("votingOpen").booleanValue()
-        !match.get("confirmed").booleanValue()
-        match.get("confirmationSource").isNull()
+        match.get("confirmed").booleanValue()
+        match.get("confirmationSource").textValue() == "MANUAL"
         def participants = match.get("participants")
         participants.size() == 3
         participants.get(0).get("profileId").textValue() == seeded[0]
@@ -174,9 +179,10 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
         given:
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
-        def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
-        seedOptIns("admin-1", teamId, matchId, 2)
+        def matchId = createdMatchId("admin-1", teamId, pastCloseBody())
+        registerMember("admin-1", teamId, "Player 1")
+        optIn("member-1", teamId, matchId).andExpect(status().isCreated())
+        confirmByFillIn("admin-1", teamId, matchId, 1)
         shiftPastKickOff(matchId)
 
         expect: "the list is the FIRST post-kickoff access — it finalizes"
@@ -184,57 +190,31 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
                 .with(JwtSupport.account("member-1")))
                 .andExpect(status().isOk())
                 .andReturn().response.contentAsString)
-        list.get(0).get("participants").size() == 2
+        list.get(0).get("participants").size() == 1
         jdbc.queryForObject("SELECT locked_at IS NOT NULL FROM matches WHERE id = ?",
                 Boolean.class, UUID.fromString(matchId))
     }
 
-    def "a removed member's opt-in is in the snapshot with their name (read half)"() {
-        given: "a member opts in live and is then removed (claimed profile survives)"
-        def teamId = teamIdOf("admin-1", "FC Dynamo")
-        addMember("admin-1", "member-1", teamId)
-        def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
-        optIn("member-1", teamId, matchId).andExpect(status().isCreated())
-        def removedRow = myMemberRow("member-1", teamId)
-        def removedProfileId = removedRow.get("profileId").textValue()
-        def removedName = removedRow.get("fullName").textValue()
-        mvc.perform(delete("/api/teams/" + teamId + "/members/" + removedProfileId)
-                .with(JwtSupport.account("admin-1")))
-                .andExpect(status().isNoContent())
-        shiftPastKickOff(matchId)
-
-        expect: "the admin's post-kickoff read carries the removed member's opt-in"
-        def participants = matchDetail("admin-1", teamId, matchId).get("participants")
-        participants.size() == 1
-        participants.get(0).get("profileId").textValue() == removedProfileId
-        participants.get(0).get("fullName").textValue() == removedName
-        participants.get(0).get("votedAt").textValue() == "2026-09-01T10:00:00Z"
-    }
-
-    def "the snapshot captures the full reopen history; mutations are kicked off"() {
-        given: "a live vote history on a future match"
+    def "the snapshot captures the vote history; mutations are kicked off"() {
+        given: "a live vote history on a future match, confirmed by fill-in"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         addMember("admin-1", "member-2", teamId)
-        def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+        def matchId = createdMatchId("admin-1", teamId, pastCloseBody())
         optIn("member-1", teamId, matchId).andExpect(status().isCreated())
         optIn("member-2", teamId, matchId).andExpect(status().isCreated())
-        confirm("admin-1", teamId, matchId).andExpect(status().isOk())
-        optOut("member-2", teamId, matchId).andExpect(status().isNoContent())
-        optIn("member-2", teamId, matchId).andExpect(status().isCreated())
+        confirmByFillIn("admin-1", teamId, matchId, 2)
         shiftPastKickOff(matchId)
 
-        expect: "the snapshot includes the re-opt-in (its final votedAt)"
+        expect: "the snapshot carries both voters"
         def participants = matchDetail("member-1", teamId, matchId).get("participants")
         participants.size() == 2
-        participants.get(1).get("votedAt").textValue() == "2026-09-01T10:00:00Z"
         and: "ballot mutations at/after kick-off are MATCH_KICKED_OFF"
         optIn("member-1", teamId, matchId)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath('$.title').value("MATCH_KICKED_OFF"))
-        optOut("member-1", teamId, matchId)
+        mvc.perform(delete("/api/teams/" + teamId + "/matches/" + matchId + "/ballot")
+                .with(JwtSupport.account("member-1")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath('$.title').value("MATCH_KICKED_OFF"))
     }
@@ -242,9 +222,12 @@ class MatchKickoffSnapshotIntegrationSpec extends PostgresIntegrationSpec {
     def "the denormalized name survives later profile edits"() {
         given: "a finalized match with one seeded participant"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
-        def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
-        def profileId = seedOptIns("admin-1", teamId, matchId, 1)[0]
+        def matchId = createdMatchId("admin-1", teamId, pastCloseBody())
+        def profileId = registerMember("admin-1", teamId, "Player 1")
+        jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) VALUES (?, ?, ?)",
+                UUID.fromString(matchId), UUID.fromString(profileId),
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-28T10:00:00Z"), ZoneOffset.UTC))
+        confirmByFillIn("admin-1", teamId, matchId, 1)
         shiftPastKickOff(matchId)
         matchDetail("admin-1", teamId, matchId)
 

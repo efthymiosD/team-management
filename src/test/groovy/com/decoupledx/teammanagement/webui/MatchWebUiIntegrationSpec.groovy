@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.webui
 
+import com.decoupledx.teammanagement.match.domain.port.MatchBallotCloseJobs
 import com.decoupledx.teammanagement.testinfra.JwtSupport
 import com.decoupledx.teammanagement.testinfra.PostgresIntegrationSpec
 import java.time.Instant
@@ -40,6 +41,9 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
 
     @Autowired
     ObjectMapper json
+
+    @Autowired
+    MatchBallotCloseJobs closeJobs
 
     def cleanup() {
         truncate("matches", "match_ballots", "match_participant_snapshots",
@@ -102,8 +106,16 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
     }
 
     void seedConfirmation(String matchId) {
-        jdbc.update("UPDATE matches SET confirmed_at = now(), confirmation_source = 'QUORUM' "
+        jdbc.update("UPDATE matches SET status = 'CONFIRMED', ballot_state = 'CLOSED', "
+                + "confirmed_at = now(), confirmation_source = 'AUTO', confirmed_size = 10 "
                 + "WHERE id = ?", UUID.fromString(matchId))
+    }
+
+    /** Clock shift + the CONFIRMED stamp: only a confirmed match finalizes
+     *  its kick-off snapshot (a played match is a confirmed one). */
+    void shiftPlayed(String matchId) {
+        shiftToPast(matchId)
+        seedConfirmation(matchId)
     }
 
     String myProfileIdOf(String account, String teamId) {
@@ -155,15 +167,15 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def openId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
         def confirmedId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-06T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-06T15:00:00Z","durationMinutes":90}')
         seedBallot(confirmedId, myProfileIdOf("member-1", teamId))
         seedConfirmation(confirmedId)
         def closedId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-01T16:00:00Z","closesPreset":"TWENTY_FOUR_HOURS","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-01T16:00:00Z","closesPreset":"TWENTY_FOUR_HOURS","durationMinutes":90}')
         def startedId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-08T15:00:00Z","durationMinutes":90}')
         seedBallot(startedId, myProfileIdOf("member-1", teamId))
         shiftToPast(startedId)
 
@@ -206,13 +218,17 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def formPage = teamMatchesPage("admin-1", teamId)
                 .andExpect(status().isOk())
                 .andReturn().response.contentAsString
-        expect: "the enforced entry: day select + slot select + preset radios; 10 preselected"
+        expect: "the enforced entry: day select + slot select + preset radios; NO size\n  input — the ballot resolves the size (BV-093 UI part)"
         formPage.contains('name="startDate"')
         formPage.contains('name="startTime"')
         formPage.contains('name="closesPreset" value="KICKOFF" checked')
-        formPage.contains('name="requiredTeamSize" value="10" checked')
-        formPage.contains('name="requiredTeamSize" value="15" disabled')
-        formPage.contains("Coming later")
+        !formPage.contains('name="requiredTeamSize"')
+        formPage.contains("Match size — the vote decides it")
+        formPage.contains("10 (5 v 5) or 12 (6 v 6) players when voting closes")
+        and: "the reserved presets render as NON-interactive dashed chips"
+        formPage.contains('class="coming-chip"')
+        formPage.contains("15 players · Coming later")
+        formPage.contains("18 players · Coming later")
         formPage.contains('data-venue-zone="Europe/Warsaw"')
         and: "the duration select renders visible labels for the configured presets"
         formPage.contains('id="matchDuration"') && formPage.contains('name="durationMinutes"')
@@ -220,7 +236,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         (formPage =~ /<option value="60"\s+selected="selected">1 h<\/option>/).find()
         formPage.contains('<option value="150">2.5 h</option>')
 
-        when: "a valid no-JS submit (18:00 Warsaw = 16:00Z, KICKOFF default)"
+        when: "a valid no-JS submit (18:00 Warsaw = 16:00Z, KICKOFF default);\n  the RETIRED size param rides along and is simply ignored (BV-093)"
         teamScopedPost("admin-1", teamId, [
                 startDate: "2026-09-05",
                 startTime: "18:00",
@@ -240,7 +256,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 startDate: "2026-09-01",
                 startTime: "10:00",
                 label: "Stale slot game",
-                requiredTeamSize: "10", durationMinutes: "90"])
+                durationMinutes: "90"])
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("error", "The match could not be created."))
                 .andReturn()
@@ -262,7 +278,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 startDate: "2026-09-05",
                 startTime: "18:00",
                 label: "x".repeat(61),
-                requiredTeamSize: "10", durationMinutes: "90"])
+                durationMinutes: "90"])
                 .andExpect(status().is3xxRedirection())
                 .andReturn()
         then:
@@ -298,8 +314,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 teamId: memberTeam,
                 startDate: "2026-09-05",
                 startTime: "18:00",
-                label: "Forbidden team game",
-                requiredTeamSize: "10", durationMinutes: "90"])
+                label: "Forbidden team game", durationMinutes: "90"])
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("error", "Only team administrators may perform this action"))
                 .andReturn()
@@ -323,8 +338,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 startDate: "2026-09-05",
                 startTime: "18:00",
                 closesPreset: "TWO_HOURS",
-                label: "Aggregate game",
-                requiredTeamSize: "10", durationMinutes: "90"])
+                label: "Aggregate game", durationMinutes: "90"])
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/matches"))
                 .andExpect(flash().attribute("message", "Match created."))
@@ -354,9 +368,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         aggregatePost("admin-1", [
                 teamId: teamId,
                 startDate: "2026-09-05",
-                startTime: "18:00",
-                requiredTeamSize: "10",
-                durationMinutes: "90",
+                startTime: "18:00",                durationMinutes: "90",
                 action: "slots"])
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("message", "Match created."))
@@ -373,9 +385,9 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         addMember("admin-1", "member-1", teamA)
         addMember("admin-2", "member-1", teamB)
         createdMatchId("admin-1", teamA,
-                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
         createdMatchId("admin-2", teamB,
-                '{"startsAt":"2026-09-06T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-06T15:00:00Z","durationMinutes":90}')
 
         when:
         def page = matchesHome("member-1")
@@ -401,9 +413,15 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         addMember("admin-1", "member-1", teamA)
         addMember("admin-2", "member-1", teamB)
         createdMatchId("admin-1", teamA,
-                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
         createdMatchId("admin-2", teamB,
-                '{"startsAt":"2026-09-06T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-06T15:00:00Z","durationMinutes":90}')
+        // the safeguard blocks removals while a match is unresolved — cancel first
+        def teamAMatchId = jdbc.queryForObject(
+                "SELECT id FROM matches WHERE team_id = ? LIMIT 1", String.class, UUID.fromString(teamA))
+        mvc.perform(post("/api/teams/" + teamA + "/matches/" + teamAMatchId + "/cancel")
+                .with(JwtSupport.account("admin-1")))
+                .andExpect(status().isOk())
         mvc.perform(delete("/api/teams/" + teamA + "/members/" + myProfileIdOf("member-1", teamA))
                 .with(JwtSupport.account("admin-1")))
                 .andExpect(status().isNoContent())
@@ -444,9 +462,9 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
 
         when: "two future matches — the hero is the earliest"
         def second = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-06T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-06T15:00:00Z","durationMinutes":90}')
         def earliest = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
         def heroPage = matchesHome("member-1")
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("expandedMatchId", UUID.fromString(earliest)))
@@ -470,7 +488,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         when: "every match has kicked off"
         shiftToPast(second)
         def lastMatch = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-09T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-09T15:00:00Z","durationMinutes":90}')
         shiftToPast(lastMatch)
         def degraded = matchesHome("member-1")
                 .andExpect(status().isOk())
@@ -486,7 +504,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
 
         when:
         def page = matchesHome("member-1")
@@ -522,9 +540,12 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.update("UPDATE player_profiles SET full_name = ?, photo_path = ? WHERE id = ?",
                 "Visible Voter", "/uploads/roster-example.png", UUID.fromString(voter))
         createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
         def second = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-06T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-06T15:00:00Z","durationMinutes":90}')
+        def firstMatchId = jdbc.queryForObject(
+                "SELECT id FROM matches WHERE team_id = ? AND id <> ?",
+                String.class, UUID.fromString(teamId), UUID.fromString(second))
         def path = "/teams/${teamId}/matches/${second}"
         def profileLink = "/teams/${teamId}/members/${voter}"
 
@@ -540,11 +561,12 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .flashAttrs(vote.flashMap))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("expandedMatchId", UUID.fromString(second)))
-        viewerPage.contains("Who’s in (1)")
-        viewerPage.contains('href="' + profileLink + '"')
-        viewerPage.contains('src="/uploads/roster-example.png"')
-        viewerPage.contains("Visible Voter") && viewerPage.contains("Goalkeeper")
-        !viewerPage.contains("+48 600 000 000")
+        and: "the UPCOMING panel renders the vote-time roster: plain names + a\n  visible timestamp for everyone — no profile links there (BV-109 UI part)"
+        viewerPage.contains("Who’s in (1) — ordered by vote time")
+        viewerPage.contains("Visible Voter")
+        viewerPage.contains("voted ")
+        !viewerPage.contains('href="' + profileLink + '"')
+        !viewerPage.contains('src="/uploads/roster-example.png"')
 
         when: "the voter opts out"
         mvc.perform(post(path + "/opt-out").with(JwtSupport.account("voter-1")).with(csrf()))
@@ -553,14 +575,30 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         !teamMatchesPage("viewer-1", teamId).andExpect(status().isOk())
                 .andReturn().response.contentAsString.contains("Visible Voter")
 
-        when: "the match starts with five recorded opt-ins, including a removed teammate"
+        when: "the match is resolved (played + recorded) so the removal is permitted"
         seedBallot(second, voter)
-        (1..4).each { index ->
-            seedBallot(second, registerMember("admin-1", teamId, "Roster Player ${index}"))
+        def rosterIds = (1..4).collect { index ->
+            def id = registerMember("admin-1", teamId, "Roster Player ${index}")
+            seedBallot(second, id)
+            id
         }
+        shiftPlayed(second)
+        teamMatchesPage("viewer-1", teamId).andExpect(status().isOk())
+        mvc.perform(post("/api/teams/" + teamId + "/matches/" + second + "/result")
+                .with(JwtSupport.account("admin-1"))
+                .contentType("application/json")
+                .content('{"scoreA":2,"scoreB":1,'
+                        + '"sideA":["' + voter + '"],'
+                        + '"sideB":["' + rosterIds[0] + '"]}'))
+                .andExpect(status().isCreated())
+        mvc.perform(post("/api/teams/" + teamId + "/matches/" + firstMatchId + "/cancel")
+                .with(JwtSupport.account("admin-1")))
+                .andExpect(status().isOk())
         mvc.perform(delete(profileLink.replaceFirst("/teams", "/api/teams"))
                 .with(JwtSupport.account("admin-1"))).andExpect(status().isNoContent())
-        shiftToPast(second)
+        awaitReaction(5000) {
+            jdbc.queryForObject("SELECT count(*) FROM event_publication", Integer) == 0
+        }
         def past = teamMatchesPage("viewer-1", teamId).andExpect(status().isOk())
                 .andReturn().response.contentAsString
         then:
@@ -575,9 +613,9 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
         createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-12-05T16:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-12-05T16:00:00Z","durationMinutes":90}')
 
         expect: "summer 15:00Z and winter 16:00Z BOTH render 17:00 venue-zone"
         def page = matchesHome("member-1")
@@ -634,8 +672,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 teamId: teamId,
                 startDate: "2026-08-31",
                 startTime: "18:00",
-                label: "Raced game",
-                requiredTeamSize: "10", durationMinutes: "90"])
+                label: "Raced game", durationMinutes: "90"])
                 .andExpect(status().is3xxRedirection())
                 .andReturn()
         def page = mvc.perform(get("/matches")
@@ -692,27 +729,6 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(jsonPath('$.title').value("VALIDATION_FAILED"))
     }
 
-    def "size change from the aggregate row preserves the filter in the redirect"() {
-        given:
-        def teamA = teamIdOf("admin-1", "FC Dynamo")
-        addMember("admin-1", "member-1", teamA)
-        def matchId = createdMatchId("admin-1", teamA,
-                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
-
-        when: "the admin (viewing team A filtered) changes the size"
-        mvc.perform(post("/teams/" + teamA + "/matches/" + matchId + "/team-size")
-                .with(JwtSupport.account("admin-1")).with(csrf())
-                .param("size", "12").param("team", teamA))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/matches?team=" + teamA))
-                .andExpect(flash().attribute("message",
-                        "Required size changed to 12 — 0 / 12 in, so voting reopens until the close time."))
-        then:
-        jdbc.queryForObject("SELECT required_team_size = 12 FROM matches WHERE id = ?",
-                Boolean.class, UUID.fromString(matchId))
-    }
-
-
     // --- match duration (config presets + open-ended play) -------------------
 
     def "the creation form offers exactly the configured presets (BV-053)"() {
@@ -743,9 +759,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 startDate: "2026-09-05",
                 startTime: "18:00",
                 closesPreset: "KICKOFF",
-                label: "Timed game",
-                requiredTeamSize: "10",
-                durationMinutes: "90"])
+                label: "Timed game",                durationMinutes: "90"])
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("message", "Match created."))
         then: "the exact duration is stored"
@@ -784,7 +798,6 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 startTime: "18:00",
                 closesPreset: "KICKOFF",
                 label: "Odd game",
-                requiredTeamSize: "10",
                 durationMinutes: "45"])
                 .andExpect(status().is3xxRedirection())
                 .andReturn()
@@ -798,5 +811,183 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 + "[60, 90, 120, 150]")
         and: "nothing was created"
         jdbc.queryForObject("SELECT count(*) FROM matches", Integer.class) == 0
+    }
+
+    // --- voters bar (BV-109 UI part) ------------------------------------------
+
+    def "the voters bar renders EVERY active threshold with ticks, captions and visible timestamps; the countdown chip sits within 24 h (BV-109 UI part)"() {
+        given: "two matches with two voters each — one close beyond 24 h, one within"
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+        addMember("admin-1", "member-1", teamId)
+        addMember("admin-1", "member-2", teamId)
+        def farMatch = createdMatchId("admin-1", teamId,
+                '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
+        def nearMatch = createdMatchId("admin-1", teamId,
+                '{"startsAt":"2026-09-01T18:30:00Z","durationMinutes":60}')
+        [farMatch, nearMatch].each { id ->
+            mvc.perform(post("/api/teams/" + teamId + "/matches/" + id + "/ballot")
+                    .with(JwtSupport.account("member-1"))).andExpect(status().isCreated())
+            mvc.perform(post("/api/teams/" + teamId + "/matches/" + id + "/ballot")
+                    .with(JwtSupport.account("member-2"))).andExpect(status().isCreated())
+        }
+        when:
+        def page = teamMatchesPage("member-1", teamId)
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "one tick per ACTIVE preset — the scale ends at the largest (12)"
+        page.count('class="vmark"') == 4
+        page.count('left:calc(100% - 1px)') == 4
+        and: "the meter row counts below the first threshold"
+        page.count("2 voted · 8 more locks the match") == 2
+        and: "the far close shows the quiet caption — size resolves at close"
+        page.contains("Size resolves at close: 10 or 12")
+        and: "the meter carries the honest summary, not color alone"
+        page.count('aria-label="2 votes — the scale runs to 12 players."') == 2
+        page.count("Thresholds: 10 players not met yet; 12 players not met yet.") == 2
+        and: "the vote-time roster: caption + a visible timestamp per voter"
+        page.count("Who’s in (2) — ordered by vote time") == 2
+        page.count("<li class=\"voter\"") == 4
+        page.count(">voted ") == 4
+        and: "the near close sits within 24 h — the server-rendered countdown chip"
+        page.contains("closes in 8 h 30 m")
+        and: "no waiting list below the smallest preset"
+        !page.contains("Waiting list")
+    }
+
+    def "SOFT_LOCKED renders the locked pill, the lock banner, the waiting queue strip and the over-voting note (BV-109 UI part)"() {
+        given: "11 voters with a soft-locked ballot, close within 24 h"
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+        (1..11).each { addMember("admin-1", "voter-" + it, teamId) }
+        def matchId = createdMatchId("admin-1", teamId,
+                '{"startsAt":"2026-09-01T18:30:00Z","durationMinutes":60}')
+        (1..11).each {
+            mvc.perform(post("/api/teams/" + teamId + "/matches/" + matchId + "/ballot")
+                    .with(JwtSupport.account("voter-" + it))).andExpect(status().isCreated())
+        }
+        jdbc.update("UPDATE matches SET ballot_state = 'SOFT_LOCKED' WHERE id = ?",
+                UUID.fromString(matchId))
+        when:
+        def page = teamMatchesPage("voter-1", teamId)
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "the eye-catching treatment: filled pill + accent banner"
+        page.contains('class="status-pill status-soft"')
+        page.contains("On — locked in")
+        page.contains("Quorum reached — the match is on.")
+        and: "the meter row restates the squad/queue split (the close capture's)"
+        page.contains("11 voted · first 10 play · 1 waiting")
+        page.contains("Waiting list (1):")
+        page.contains('class="wt-pill"')
+        and: "the voter hint carries the honest return-to-OPEN rule"
+        page.contains("the ballot returns to OPEN only if the count falls below 10")
+        and: "the countdown chip still renders"
+        page.contains("closes in 8 h 30 m")
+    }
+
+    def "CLOSED still-DRAFT: the frozen note, no vote forms, and the admin fill-in confirm resolves the roster to exactly one preset (copy matrix)"() {
+        given: "a match whose close passed with 8 voters (no quorum) + one bench member"
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+        def matchId = createdMatchId("admin-1", teamId,
+                '{"startsAt":"2026-09-01T16:00:00Z","closesPreset":"TWENTY_FOUR_HOURS","durationMinutes":90}')
+        (1..8).each { addMember("admin-1", "closer-" + it, teamId) }
+        // The close time has already passed — voting is honestly closed, so
+        // the captured ballots are seeded and the close worker settles the
+        // ballot through its supported tick (a close RECORD is the fill-in
+        // path's precondition).
+        (1..8).each {
+            seedBallot(matchId, myProfileIdOf("closer-" + it, teamId))
+        }
+        def bench = registerMember("admin-1", teamId, "Bench Player")
+        closeJobs.runDue()
+        when: "the admin opens the page after the close time"
+        def page = teamMatchesPage("admin-1", teamId)
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "the closed copy + NO vote affordances + the fill-in disclosure"
+        page.contains('class="status-pill status-closed"')
+        page.contains("without a quorum")
+        page.contains("Captured roster (8)")
+        !page.contains(matchId + "/vote")
+        page.contains("Admin — confirm with fill-in")
+        page.contains("Bench Player")
+        and: "a plain member sees the closed panel WITHOUT the admin disclosure"
+        def memberPage = teamMatchesPage("closer-1", teamId)
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        !memberPage.contains("Admin — confirm with fill-in")
+        !memberPage.contains(matchId + "/vote")
+        when: "a WRONG total is posted and honestly rejected"
+        mvc.perform(post("/teams/" + teamId + "/matches/" + matchId + "/confirm")
+                .with(JwtSupport.account("admin-1")).with(csrf()).param("back", "team")
+                .param("guests", "1"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error",
+                        "The fill-in roster must reach exactly one active preset."))
+        and: "the all-or-nothing POST fills the missing teammate + guest — exactly 10"
+        mvc.perform(post("/teams/" + teamId + "/matches/" + matchId + "/confirm")
+                .with(JwtSupport.account("admin-1")).with(csrf()).param("back", "team")
+                .param("additionalMembers", bench)
+                .param("guests", "1"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("message", "Match confirmed."))
+        then:
+        jdbc.queryForObject("SELECT status FROM matches WHERE id = ?", String.class,
+                UUID.fromString(matchId)) == "CONFIRMED"
+        jdbc.queryForObject("SELECT confirmed_size FROM matches WHERE id = ?", Integer.class,
+                UUID.fromString(matchId)) == 10
+    }
+
+    def "CONFIRMED: the honest locked note and NO opt-out affordance (copy matrix)"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+        addMember("admin-1", "member-1", teamId)
+        def confirmedId = createdMatchId("admin-1", teamId,
+                '{"startsAt":"2026-09-06T15:00:00Z","durationMinutes":90}')
+        seedBallot(confirmedId, myProfileIdOf("member-1", teamId))
+        seedConfirmation(confirmedId)
+        when:
+        def page = teamMatchesPage("member-1", teamId)
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "the retired reopen hint and the opt-out form are GONE — the server rejects opt-out on a confirmed match (VOTING_CLOSED)"
+        page.contains("You’re in — the squad is locked until kick-off.")
+        !page.contains(confirmedId + "/opt-out")
+        !page.contains("reopens voting")
+    }
+
+    def "CANCELLED and COMPLETED hide every control and state their immutability (copy matrix)"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+        addMember("admin-1", "member-1", teamId)
+        def cancelledId = createdMatchId("admin-1", teamId,
+                '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
+        def playedId = createdMatchId("admin-1", teamId,
+                '{"startsAt":"2026-09-06T15:00:00Z","durationMinutes":90}')
+        def voter = myProfileIdOf("member-1", teamId)
+        seedBallot(playedId, voter)
+        def partner = registerMember("admin-1", teamId, "Side Player")
+        seedBallot(playedId, partner)
+        shiftPlayed(playedId)
+        mvc.perform(post("/api/teams/" + teamId + "/matches/" + playedId + "/result")
+                .with(JwtSupport.account("admin-1"))
+                .contentType("application/json")
+                .content('{"scoreA":2,"scoreB":1,"sideA":["' + voter + '"],'
+                        + '"sideB":["' + partner + '"]}'))
+                .andExpect(status().isCreated())
+        mvc.perform(post("/api/teams/" + teamId + "/matches/" + cancelledId + "/cancel")
+                .with(JwtSupport.account("admin-1")))
+                .andExpect(status().isOk())
+        when:
+        def page = teamMatchesPage("member-1", teamId)
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "the cancelled row keeps NO controls and states its immutability"
+        page.contains('class="status-pill status-cancelled"')
+        page.contains("no votes, no confirmation, no result")
+        !page.contains(cancelledId + "/vote")
+        !page.contains(cancelledId + "/opt-out")
+        and: "the played row shows the result as final"
+        page.contains("Played — the result is final")
+        page.contains("2 : 1")
     }
 }

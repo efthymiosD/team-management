@@ -1,85 +1,61 @@
 package com.decoupledx.teammanagement.matchsides
 
-import com.decoupledx.teammanagement.TeamManagementApplication
-import com.decoupledx.teammanagement.match.adapter.api.MatchApi
-import com.decoupledx.teammanagement.match.adapter.api.MatchBallotFreezeApi
-import com.decoupledx.teammanagement.match.adapter.api.MatchRatingFactsApi
-import com.decoupledx.teammanagement.matchsides.adapter.api.MatchSidesApi
+import com.decoupledx.common.transaction.TransactionRunner
+import com.decoupledx.teammanagement.match.adapter.api.MatchBallotClosed
+import com.decoupledx.teammanagement.match.domain.port.MatchBallotCloseJobs
 import com.decoupledx.teammanagement.matchsides.domain.port.ShadowComparisonService
-import com.decoupledx.teammanagement.testinfra.JwtSupport
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.builder.SpringApplicationBuilder
-import org.springframework.context.ConfigurableApplicationContext
-import org.springframework.scheduling.config.ScheduledTaskHolder
-import org.springframework.test.web.servlet.setup.MockMvcBuilders
-import org.springframework.web.context.WebApplicationContext
 
-import java.time.OffsetDateTime
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.function.Supplier
 
-import static com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition.ATTACKER
-import static com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition.GK
-import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-
 class ReferenceProposalIntegrationSpec extends ProposalFixtures {
 
-    @Autowired MatchRatingFactsApi facts
+    @Autowired MatchBallotCloseJobs closeJobs
+    @Autowired TransactionRunner tx
     @Autowired ShadowComparisonService shadow
 
-    def "committed freeze creates one default proposal and repeat delivery leaves it and its evidence intact"() {
-        given:
-        def squad = roster(5)
+    def "the close-time event creates exactly one automatic draft; the same close redelivered is a no-op"() {
+        given: "ten voters — a SOFT_LOCKED ballot closing at FREEZE"
+        def squad = squadOf(10)
         UUID match = confirmed(squad.keySet())
-        clock.at(FREEZE.minusNanos(1))
-
-        when:
-        freezeDueBallots()
-
-        then:
-        asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
-
-        when:
-        clock.at(FREEZE)
-        freezeDueBallots()
         def draft = asAccount(CAPTAIN) { proposals.proposal(teamId, match) }
         def inputs = capture(match)
-        def evidence = asAccount(CAPTAIN) { shadow.compare(teamId, match) }
+        def evidence = asAccount(CAPTAIN) { shadowEvidence(match) }
         def pool = Executors.newFixedThreadPool(2)
+
+        when: "the SAME close (same closedAt) is redelivered"
         (1..2).collect { pool.submit({ redeliver(match) } as Runnable) }.each { it.get(10, TimeUnit.SECONDS) }
 
-        then:
+        then: "the draft, its inputs and the first shadow evidence are untouched"
         draft.state() == "DRAFT"
         draft.proposedBy() == null
-        draft.revision() == 0
-        [draft.sideA().size(), draft.sideB().size(), draft.bench().size()] == [2, 2, 1]
+        [draft.sideA().size(), draft.sideB().size(), draft.bench().size()] == [5, 5, 0]
         (draft.sideA() + draft.sideB() + draft.bench()).toSet() == squad.values().toSet()
         draft.strengths()*.power().unique() == [50]
         capture(match) == inputs
-        evidence.status() == "CAPTURED"
-        asAccount(CAPTAIN) { shadow.compare(teamId, match) } == evidence
         inputs.origin == "AUTOMATIC"
+        inputs.cutoffAt == FREEZE.toInstant().toString()
         inputs.capturedAt == FREEZE.toInstant().toString()
         asAccount(CAPTAIN) { proposals.proposal(teamId, match) } == draft
+        evidence.status() == "CAPTURED"
+        shadowEvidence(match) == evidence
         historyCount() == 0
 
         cleanup:
         pool?.shutdownNow()
     }
 
-    def "rolling back a freeze cannot publish a draft or make manual generation available"() {
+    def "a rolled-back close publishes nothing and the retry succeeds"() {
         given:
-        UUID match = confirmed(roster(2).keySet())
+        UUID match = schedule(squadOf(10).keySet())
         clock.at(FREEZE)
 
         when:
         tx.run({
-            freezeDueBallots()
+            closeJobs.runDue()
             throw new IllegalStateException("rollback test")
         } as Runnable)
 
@@ -87,365 +63,134 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         thrown(IllegalStateException)
         asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
         asAccount(CAPTAIN) { rejected { proposals.propose(teamId, match) } } == "PROPOSAL_INPUTS_UNAVAILABLE"
-        asAccount(CAPTAIN) { shadow.compare(teamId, match).status() } == "MISSING"
 
         when:
-        freezeDueBallots()
+        closeJobs.runDue()
 
         then:
         asAccount(CAPTAIN) { proposals.proposal(teamId, match).revision() } == 0
     }
 
-    def "earlier ballot close applies and tournament ballots lock independently of proposal processing"() {
-        given:
-        join(MEMBER)
-        UUID early = schedule([CAPTAIN, MEMBER], 10, UPCOMING, "TWO_HOURS")
-        asAccount(CAPTAIN) { matches.confirm(teamId, early) }
-        UUID tournament = confirmed([CAPTAIN, MEMBER], size)
-
-        when:
-        clock.at(FREEZE.minusHours(1))
-
-        then:
-        asAccount(MEMBER) { rejected { matches.optOut(teamId, early) } } == "VOTING_CLOSED"
-
-        when:
+    def "an OPEN ballot closes without confirmation: no proposal, manual recovery unavailable"() {
+        given: "three voters — no preset met"
+        def squad = squadOf(3)
+        UUID match = schedule(squad.keySet())
         clock.at(FREEZE)
+        closeAtFreeze()
 
-        then:
-        asAccount(MEMBER) { rejected { matches.optOut(teamId, tournament) } } == "VOTING_CLOSED"
-        asAccount(CAPTAIN) { rejected { matches.optIn(teamId, tournament) } } == "VOTING_CLOSED"
-        asAccount(CAPTAIN) { rejected { matches.changeTeamSize(teamId, tournament, 10) } } == "VOTING_CLOSED"
-
-        when:
-        freezeDueBallots()
-
-        then:
-        asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, tournament) } } == "PROPOSAL_NOT_FOUND"
-        asAccount(CAPTAIN) { rejected { proposals.propose(teamId, tournament) } } == "PROPOSAL_INPUTS_UNAVAILABLE"
-        asAccount(CAPTAIN) { matches.detail(teamId, tournament).participantCount() } == 2
-        asAccount(CAPTAIN) { proposals.proposal(teamId, early).strengths().size() } == 2
-
-        where:
-        size << [15, 18]
-    }
-
-    def "a one player roster can lock without generating sides"() {
-        given:
-        UUID match = confirmed([CAPTAIN])
-        clock.at(FREEZE)
-
-        when:
-        freezeDueBallots()
-
-        then:
+        expect: "the ballot closed and the match stays DRAFT"
+        asAccount(CAPTAIN) { matches.detail(teamId, match).status() } == "DRAFT"
+        asAccount(CAPTAIN) { matches.detail(teamId, match).ballotState() } == "CLOSED"
+        and: "no proposal and no manual recovery without a confirmed size"
+        asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
         asAccount(CAPTAIN) { rejected { proposals.propose(teamId, match) } } == "PROPOSAL_INPUTS_UNAVAILABLE"
-        asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
+        asAccount(CAPTAIN) { shadowEvidence(match).status() } == "MISSING"
     }
 
-    def "automatic delivery honors the inclusive tolerance and any first attempt after it stays manual only"() {
+    def "proposal authorization holds: admin-only, unknown match, never a cancelled match"() {
         given:
-        def squad = roster(2)
+        def squad = squadOf(10)
         UUID match = confirmed(squad.keySet())
-        delivery.paused = true
+        def voter = squad.keySet().first()
+        clock.at(FREEZE.minusDays(1))
+        def unconfirmed = schedule(squadOf(3).keySet())
+
+        expect:
+        asAccount(voter) { rejected { proposals.propose(teamId, match) } } == "NOT_TEAM_ADMIN"
+        asAccount(FOREIGN) { rejected { proposals.proposal(teamId, match) } } == "NOT_TEAM_MEMBER"
+        asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, UUID.randomUUID()) } } == "PROPOSAL_NOT_FOUND"
+
+        when: "a match is cancelled before its ballot ever closed"
+        asAccount(CAPTAIN) { matches.cancel(teamId, unconfirmed) }
+
+        then: "no proposal is created for a CANCELLED match"
+        asAccount(CAPTAIN) { rejected { proposals.propose(teamId, unconfirmed) } } == "PROPOSAL_WINDOW_CLOSED"
+        asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, unconfirmed) } } == "PROPOSAL_NOT_FOUND"
+    }
+
+    def "a fill-in confirmation republishes the close and generates the proposal from the fill-in roster"() {
+        given: "three voters whose ballot closed unfilled"
+        def squad = squadOf(3)
+        UUID match = schedule(squad.keySet())
         clock.at(FREEZE)
-        freezeDueBallots()
+        closeAtFreeze()
+        def fillers = (1..7).collect { join("filler-fixin-" + it) }
 
-        when:
-        clock.at(FREEZE.plusMinutes(1).plusNanos(delay))
-        delivery.resume()
-
-        then:
-        if (delay == 0) {
-            assert asAccount(CAPTAIN) { proposals.proposal(teamId, match).proposedBy() } == null
-            assert capture(match).capturedAt == FREEZE.plusMinutes(1).toInstant().toString()
-            assert asAccount(CAPTAIN) { shadow.compare(teamId, match).status() } == "CAPTURED"
-        } else {
-            assert asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
-            assert asAccount(CAPTAIN) { shadow.compare(teamId, match).status() } == "LATE"
+        when: "the fill-in confirms AFTER the close time — a NEW closedAt replaces the record"
+        clock.at(FREEZE.plusMinutes(2))
+        asAccount(CAPTAIN) {
+            matches.confirm(teamId, match, fillers, 0)
         }
 
-        where:
-        delay << [0, 1]
-    }
+        then: "confirmed MANUAL with the proposal generated from the fill-in roster"
+        asAccount(CAPTAIN) { matches.detail(teamId, match).status() } == "CONFIRMED"
+        asAccount(CAPTAIN) { matches.detail(teamId, match).confirmedSize() } == 10
+        def proposal = asAccount(CAPTAIN) { proposals.proposal(teamId, match) }
+        proposal.proposedBy() == null
+        [proposal.sideA().size(), proposal.sideB().size(), proposal.bench().size()] == [5, 5, 0]
+        (proposal.sideA() + proposal.sideB() + proposal.bench()).toSet() ==
+                (squad.values() + fillers).toSet()
+        and: "the proposal is the fill-in close's capture (cutoff/captured at the confirm instant)"
+        capture(match).cutoffAt == "2026-09-01T10:02:00Z"
+        capture(match).capturedAt == "2026-09-01T10:02:00Z"
+        and: "the republished close produced its own qualifying shadow evidence"
+        asAccount(CAPTAIN) { shadowEvidence(match).status() } == "CAPTURED"
 
-    def "a delayed event at kickoff cannot publish while authorized manual recovery records real provenance"() {
-        given:
-        def squad = roster(2)
-        UUID match = confirmed(squad.keySet())
-        delivery.paused = true
-        clock.at(FREEZE)
-        freezeDueBallots()
-        clock.at(UPCOMING)
-
-        when:
-        delivery.resume()
-
-        then:
-        asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
-        asAccount(squad.keySet().first()) { rejected { proposals.propose(teamId, match) } } == "NOT_TEAM_ADMIN"
-        asAccount(FOREIGN) { rejected { proposals.propose(teamId, match) } } == "NOT_TEAM_MEMBER"
-
-        when:
-        def draft = asAccount(CAPTAIN) { proposals.propose(teamId, match) }
-        def inputs = capture(match)
+        when: "the FIRST close event is redelivered (a stale closedAt — never reprocessed)"
         redeliver(match)
+        and: "the fill-in close is redelivered (the SAME close — a no-op)"
+        tx.run({
+            events.publish(new MatchBallotClosed(teamId, match,
+                    FREEZE.plusMinutes(2).toInstant()))
+        } as Runnable)
 
-        then:
-        draft.proposedBy() == captain
-        inputs.origin == "MANUAL"
-        inputs.capturedAt == UPCOMING.toInstant().toString()
+        then: "the proposal and its capture are untouched"
+        asAccount(CAPTAIN) { proposals.proposal(teamId, match) } == proposal
+        capture(match).cutoffAt == "2026-09-01T10:02:00Z"
+    }
+
+    def "a fill-in confirmed match with a skipped automatic capture still plays and reports from its captured roster"() {
+        given: "three voters whose ballot closed unfilled and the close event paused mid-flight"
+        def squad = squadOf(3)
+        UUID match = schedule(squad.keySet())
+        clock.at(FREEZE)
+        closeAtFreeze()
+        delivery.paused = true
+
+        when: "the fill-in confirms to the preset while the republished event is never delivered"
+        def fillers = (1..7).collect { join("filler-skip-" + it) }
+        clock.at(FREEZE.plusMinutes(2))
         asAccount(CAPTAIN) {
-            def evidence = shadow.compare(teamId, match)
-            assert evidence.status() == "LATE"
-            assert evidence.manualCapturedAt() == UPCOMING.toInstant()
-            assert evidence.selection() == null && evidence.paired() == null
-            true
+            matches.confirm(teamId, match, fillers, 0)
         }
-        asAccount(CAPTAIN) { proposals.proposal(teamId, match) } == draft
-        asAccount(CAPTAIN) { rejected { proposals.propose(teamId, match) } } == "PROPOSAL_EDIT_CONFLICT"
-    }
 
-    def "an event delayed by the rating guard cannot backdate automatic capture"() {
-        given:
-        UUID match = confirmed(roster(2).keySet())
-        delivery.paused = true
-        clock.at(FREEZE)
-        freezeDueBallots()
-        def pool = Executors.newSingleThreadExecutor()
+        then: "confirmed MANUAL, the close captured — and NO proposal (the capture was skipped)"
+        asAccount(CAPTAIN) { matches.detail(teamId, match).status() } == "CONFIRMED"
+        asAccount(CAPTAIN) { matches.detail(teamId, match).confirmedSize() } == 10
+        asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
 
-        when:
-        def worker = tx.run({
-            facts.lockRevision()
-            def pending = pool.submit({ delivery.resume() } as Runnable)
-            assert awaitReaction(5000) { waitingForLock("match_result_rating_revision") }
-            clock.at(FREEZE.plusSeconds(61))
-            pending
-        } as Supplier)
-        worker.get(10, TimeUnit.SECONDS)
+        when: "the confirmed roster is the reporting fallback"
+        clock.at(UPCOMING.plusHours(2))
+        def ids = (squad.values() + fillers).toList()
+        def saved = asAccount(CAPTAIN) {
+            matches.recordResult(teamId, match, 3, 2, ids.take(5), ids.drop(5))
+        }
 
         then:
-        asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
-        asAccount(CAPTAIN) { proposals.propose(teamId, match).proposedBy() } == captain
-        capture(match).origin == "MANUAL"
-
-        cleanup:
-        pool?.shutdownNow()
-    }
-
-    def "stale ratings skip the event and refreshing them only enables a later manual action"() {
-        given:
-        def squad = roster(2)
-        def ids = squad.values().toList()
-        UUID earlier = schedule(squad.keySet(), 10, FREEZE.minusHours(1))
-        UUID match = confirmed(squad.keySet())
-        delivery.paused = true
-        clock.at(FREEZE)
-        asAccount(CAPTAIN) { matches.recordResult(teamId, earlier, 3, 1, [ids[0]], [ids[1]]) }
-        freezeDueBallots()
-
-        when:
-        delivery.deliverLatest()
-
-        then:
-        asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
-        asAccount(CAPTAIN) { rejected { proposals.propose(teamId, match) } } == "RATINGS_NOT_CURRENT"
-
-        when:
-        clock.at(FREEZE.plusSeconds(10))
+        saved.sideA()*.profileId().toSet() == ids.take(5).toSet()
+        saved.sideB()*.profileId().toSet() == ids.drop(5).toSet()
+        and: "delivering the skipped close later admits NO retroactive proposal"
         delivery.resume()
-        redeliver(match)
-
-        then:
         asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
-
-        when:
-        asAccount(CAPTAIN) { proposals.propose(teamId, match) }
-
-        then:
-        capture(match).origin == "MANUAL"
-        capture(match).capturedAt == FREEZE.plusSeconds(10).toInstant().toString()
-        capture(match).publication.source.resultRevision == 1
-        asAccount(CAPTAIN) {
-            def evidence = shadow.compare(teamId, match)
-            assert evidence.status() == "STALE"
-            assert evidence.manualCapturedAt() == FREEZE.plusSeconds(10).toInstant()
-            assert evidence.selection() == null && evidence.paired() == null
-            true
-        }
     }
 
-    def "manual creation can win a pending event and revisions keep pinned inputs without finalization"() {
+    def "a committed result closes proposal writes; edit or deletion never reopens them"() {
         given:
-        def squad = roster(5)
-        String player = squad.keySet().first()
-        asAccount(player) { profiles.applyMyProfile("Test player", "+48123456789", null, "PL", [GK, ATTACKER]) }
+        def squad = squadOf(10)
         UUID match = confirmed(squad.keySet())
-        delivery.paused = true
-        clock.at(FREEZE)
-        freezeDueBallots()
-        def first = asAccount(CAPTAIN) { proposals.propose(teamId, match) }
-        def inputs = capture(match)
-        delivery.resume()
-        asAccount(player) { profiles.applyMyProfile("Test player", "+48123456789", null, "PL", [ATTACKER]) }
-        clock.at(UPCOMING.plusMinutes(5))
-
-        when:
-        def swapped = asAccount(CAPTAIN) {
-            proposals.swap(teamId, match, first.revision(), first.sideA().first(), first.bench().first())
-        }
-        def regenerated = asAccount(CAPTAIN) { proposals.regenerate(teamId, match, swapped.revision()) }
-
-        then:
-        swapped.seed() == first.seed()
-        swapped.sideA().contains(first.bench().first())
-        swapped.bench() == [first.sideA().first()]
-        [swapped.sideA().size(), swapped.sideB().size(), swapped.bench().size()] == [2, 2, 1]
-        regenerated.revision() == first.revision() + 2
-        regenerated.seed() != first.seed()
-        regenerated.strengths() == first.strengths()
-        regenerated.strengths().find { it.profileId() == squad[player] }.preferredPositions() == [GK, ATTACKER]
-        capture(match) == inputs
-        asAccount(CAPTAIN) { shadow.compare(teamId, match).status() } == "MANUAL_ONLY"
-        asAccount(CAPTAIN) { rejected { proposals.regenerate(teamId, match, first.revision()) } } == "PROPOSAL_EDIT_CONFLICT"
-        asAccount(CAPTAIN) { rejected { proposals.finalizeProposal(teamId, match, regenerated.revision()) } } == "PROPOSAL_FINALIZATION_RETIRED"
-        asAccount(CAPTAIN) { proposals.proposal(teamId, match) } == regenerated
-        historyCount() == 0
-    }
-
-    def "application configuration disables all proposal writes without blocking reads freezes or results and restart does not backfill"() {
-        given:
-        UUID member = join(MEMBER)
-        UUID other = team("Different squad", FOREIGN)
-        UUID existing = confirmed([CAPTAIN, MEMBER])
-        def reportableKickoff = FREEZE.plusHours(2)
-        def reportableEnd = reportableKickoff.plusHours(1)
-        UUID reportable = schedule([CAPTAIN, MEMBER], 10, reportableKickoff)
-        UUID skipped = schedule([CAPTAIN, MEMBER], 10, reportableEnd.plusHours(1))
-        asAccount(CAPTAIN) {
-            matches.confirm(teamId, reportable)
-            matches.confirm(teamId, skipped)
-        }
-        clock.at(FREEZE)
-        freezeDueBallots()
-        def draft = asAccount(CAPTAIN) { proposals.proposal(teamId, existing) }
-        def inputs = capture(existing)
-        def disabled = startWithProposalFlag(false, reportableEnd)
-        def disabledMatches = disabled.getBean(MatchApi)
-        def disabledProposals = disabled.getBean(MatchSidesApi)
-        def disabledShadow = disabled.getBean(ShadowComparisonService)
-
-        when:
-        freezeDueBallots(disabled.getBean(ScheduledTaskHolder))
-
-        then:
-        awaitReaction(5000) { jdbc.queryForObject("SELECT count(*) FROM event_publication", Integer) == 0 }
-        disabled.getBean(MatchBallotFreezeApi).frozenRoster(teamId, skipped).orElseThrow().roster()*.profileId().toSet() ==
-                [captain, member].toSet()
-        asAccount(MEMBER) { rejected { disabledMatches.optOut(teamId, skipped) } } == "VOTING_CLOSED"
-        asAccount(CAPTAIN) { rejected { disabledProposals.proposal(teamId, skipped) } } == "PROPOSAL_NOT_FOUND"
-        asAccount(CAPTAIN) { rejected { disabledProposals.propose(teamId, skipped) } } == "PROPOSALS_DISABLED"
-        asAccount(CAPTAIN) { disabledShadow.compare(teamId, skipped).status() } == "DISABLED"
-        asAccount(MEMBER) { rejected { disabledProposals.propose(teamId, skipped) } } == "NOT_TEAM_ADMIN"
-        asAccount(CAPTAIN) { rejected { disabledProposals.regenerate(teamId, existing, draft.revision()) } } == "PROPOSALS_DISABLED"
-        asAccount(CAPTAIN) {
-            rejected { disabledProposals.swap(teamId, existing, draft.revision(), draft.sideA().first(), draft.sideB().first()) }
-        } == "PROPOSALS_DISABLED"
-        asAccount(CAPTAIN) { disabledProposals.proposal(teamId, existing) } == draft
-        asAccount(MEMBER) { disabledProposals.proposal(teamId, existing).strengths().every { it.power() == null } }
-        asAccount(FOREIGN) { rejected { disabledProposals.proposal(teamId, existing) } } == "NOT_TEAM_MEMBER"
-        asAccount(FOREIGN) { rejected { disabledProposals.proposal(other, existing) } } == "PROPOSAL_NOT_FOUND"
-
-        when:
-        def result = asAccount(CAPTAIN) { disabledMatches.recordResult(teamId, reportable, 3, 1, [captain], [], 0, 1) }
-        def mvc = MockMvcBuilders.webAppContextSetup(disabled as WebApplicationContext).apply(springSecurity()).build()
-        def oldRoute = "/api/teams/${teamId}/proposal-setting"
-
-        then:
-        result.scoreA() == 3
-        result.sideA()*.profileId() == [captain]
-        result.sideB().isEmpty()
-        result.guestsB() == 1
-        asAccount(CAPTAIN) { rejected { disabledProposals.proposal(teamId, reportable) } } == "PROPOSAL_NOT_FOUND"
-        mvc.perform(get(oldRoute).with(JwtSupport.account(CAPTAIN))).andExpect(status().isNotFound())
-        mvc.perform(put(oldRoute).with(JwtSupport.account(CAPTAIN)).contentType("application/json")
-                .content('{"enabled":true}')).andExpect(status().isNotFound())
-        awaitReaction(5000) { jdbc.queryForObject("SELECT count(*) FROM event_publication", Integer) == 0 }
-
-        when:
-        disabled.close()
-        def enabled = startWithProposalFlag(true, reportableEnd.plusSeconds(15))
-        def restarted = enabled.getBean(MatchSidesApi)
-        def restartedShadow = enabled.getBean(ShadowComparisonService)
-        freezeDueBallots(enabled.getBean(ScheduledTaskHolder))
-        clock.at(reportableEnd.plusSeconds(15))
-        redeliver(skipped)
-
-        then:
-        awaitReaction(5000) { jdbc.queryForObject("SELECT count(*) FROM event_publication", Integer) == 0 }
-        asAccount(CAPTAIN) { rejected { restarted.proposal(teamId, skipped) } } == "PROPOSAL_NOT_FOUND"
-        asAccount(CAPTAIN) { restarted.proposal(teamId, existing) } == draft
-        capture(existing) == inputs
-        asAccount(CAPTAIN) { restarted.propose(teamId, skipped).proposedBy() } == captain
-        asAccount(CAPTAIN) {
-            def evidence = restartedShadow.compare(teamId, skipped)
-            assert evidence.status() == "DISABLED"
-            assert evidence.manualCapturedAt() == reportableEnd.plusSeconds(15).toInstant()
-            assert evidence.selection() == null && evidence.paired() == null
-            true
-        }
-        historyCount() == 0
-
-        cleanup:
-        enabled?.close()
-        disabled?.close()
-    }
-
-    private ConfigurableApplicationContext startWithProposalFlag(boolean enabled, OffsetDateTime now) {
-        new SpringApplicationBuilder(TeamManagementApplication).run(
-                "--server.port=0",
-                "--app.security.issuer-uri=",
-                "--app.clock.fixed-instant=${now.toInstant()}".toString(),
-                "--APP_FEATURES_PROPOSALS_ENABLED=${enabled}".toString(),
-                "--app.match.ballot-freeze.worker-initial-delay=PT24H",
-                "--app.uploads.dir=${TEST_UPLOADS_DIR}".toString(),
-                "--spring.datasource.url=${POSTGRES.jdbcUrl}".toString(),
-                "--spring.datasource.username=${POSTGRES.username}".toString(),
-                "--spring.datasource.password=${POSTGRES.password}".toString())
-    }
-
-    def "concurrent edits of one revision yield one replacement and a stale conflict"() {
-        given:
-        UUID match = confirmed(roster(4).keySet())
-        clock.at(FREEZE)
-        freezeDueBallots()
-        def first = asAccount(CAPTAIN) { proposals.proposal(teamId, match) }
-        def pool = Executors.newFixedThreadPool(2)
-
-        when:
-        def outcomes = (1..2).collect {
-            pool.submit({
-                asAccount(CAPTAIN) { rejected { proposals.regenerate(teamId, match, first.revision()) } }
-            } as Callable<String>)
-        }.collect { it.get(10, TimeUnit.SECONDS) }
-
-        then:
-        outcomes.count(null) == 1
-        outcomes.count("PROPOSAL_EDIT_CONFLICT") == 1
-        asAccount(CAPTAIN) { proposals.proposal(teamId, match).revision() } == first.revision() + 1
-        historyCount() == 0
-
-        cleanup:
-        pool?.shutdownNow()
-    }
-
-    def "rolled back results leave edits open but committed results and later deletion never reopen them"() {
-        given:
-        UUID match = confirmed(roster(2).keySet())
-        clock.at(FREEZE)
-        freezeDueBallots()
         def first = asAccount(CAPTAIN) { proposals.proposal(teamId, match) }
         clock.at(UPCOMING.plusHours(2))
+        def ids = squad.values().toList()
 
         when:
         asAccount(CAPTAIN) {
@@ -476,17 +221,17 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         asAccount(CAPTAIN) { rejected { proposals.swap(teamId, match, next.revision(), next.sideA()[0], next.sideB()[0]) } }
                 == "PROPOSAL_WINDOW_CLOSED"
         asAccount(CAPTAIN) { proposals.proposal(teamId, match) } == next
+        and: "a committed result stamps the match COMPLETED"
+        asAccount(CAPTAIN) { matches.detail(teamId, match).status() } == "COMPLETED"
         historyCount() == 0
     }
 
-    def "when the result commits ahead of a competing proposal writer the writer loses even without a proposal"() {
+    def "a result that wins the race against a competing proposal writer blocks the proposal"() {
         given:
-        def squad = roster(2)
+        def squad = squadOf(10)
         def ids = squad.values().toList()
-        UUID match = confirmed(squad.keySet())
         delivery.paused = true
-        clock.at(FREEZE)
-        freezeDueBallots()
+        UUID match = confirmed(squad.keySet())
         clock.at(UPCOMING.plusHours(2))
         def pool = Executors.newSingleThreadExecutor()
 
@@ -494,7 +239,9 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         def writer = asAccount(CAPTAIN) {
             tx.run({
                 assert matches.recordResult(teamId, match, 5, 2, [ids[0]], [ids[1]]).scoreA() == 5
-                def pending = pool.submit({ asAccount(CAPTAIN) { rejected { proposals.propose(teamId, match) } } } as Callable<String>)
+                def pending = pool.submit({
+                    asAccount(CAPTAIN) { rejected { proposals.propose(teamId, match) } }
+                } as Callable<String>)
                 assert awaitReaction(5000) { waitingForLock("match_result_rating_revision") }
                 pending
             } as Supplier)
@@ -510,40 +257,45 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         pool?.shutdownNow()
     }
 
-    def "a proposal that wins the match lock still allows the competing result to commit"() {
-        given:
-        UUID match = confirmed(roster(2).keySet())
-        clock.at(FREEZE)
-        freezeDueBallots()
+    def "a roster replacement on a confirmed match retriggers the proposal with the states unchanged"() {
+        given: "a confirmed 10-voter match with its first proposal"
+        def squad = squadOf(10)
+        UUID match = confirmed(squad.keySet())
         def first = asAccount(CAPTAIN) { proposals.proposal(teamId, match) }
-        clock.at(UPCOMING.plusHours(2))
-        def pool = Executors.newSingleThreadExecutor()
+        def firstObservation = storedObservation(match)
+        def incoming = join("proposal-replacement")
 
-        when:
-        def writes = asAccount(CAPTAIN) {
-            tx.run({
-                def proposal = proposals.regenerate(teamId, match, first.revision())
-                def result = pool.submit({
-                    asAccount(CAPTAIN) { matches.recordResult(teamId, match, 4, 1, proposal.sideA(), proposal.sideB()) }
-                } as Callable)
-                assert awaitReaction(5000) { waitingForLock("update matches") }
-                [proposal, result]
-            } as Supplier)
+        when: "a squad member is replaced by a current teammate"
+        clock.at(FREEZE.plusMinutes(2))
+        def out = asAccount(CAPTAIN) { matches.detail(teamId, match).voters().last().profileId() }
+        asAccount(CAPTAIN) { matches.replaceRosterMember(teamId, match, out, incoming) }
+
+        then: "match and ballot states stay unchanged"
+        asAccount(CAPTAIN) { matches.detail(teamId, match).status() } == "CONFIRMED"
+        asAccount(CAPTAIN) { matches.detail(teamId, match).ballotState() } == "CLOSED"
+        and: "the close was re-captured and the proposal regenerated from the fresh inputs"
+        awaitReaction(5000) {
+            def proposal = asAccount(CAPTAIN) { proposals.proposal(teamId, match) }
+            proposal.generation() == first.generation() + 1
         }
-        def replacement = writes[0]
-        def recorded = writes[1].get(10, TimeUnit.SECONDS)
+        capture(match).cutoffAt == "2026-09-01T10:02:00Z"
+        capture(match).capturedAt == "2026-09-01T10:02:00Z"
+        and: "the first qualifying shadow evidence is never rewritten (the stored row)"
+        storedObservation(match) == firstObservation
+    }
 
-        then:
-        recorded.scoreA() == 4
-        recorded.sideA()*.profileId() == replacement.sideA()
-        recorded.sideB()*.profileId() == replacement.sideB()
-        replacement.state() == "DRAFT"
-        asAccount(CAPTAIN) { proposals.proposal(teamId, match) } == replacement
-        asAccount(CAPTAIN) { rejected { proposals.regenerate(teamId, match, replacement.revision()) } } == "PROPOSAL_WINDOW_CLOSED"
-        historyCount() == 0
+    // --- helpers -----------------------------------------------------------
 
-        cleanup:
-        pool?.shutdownNow()
+    def shadowEvidence(UUID match) {
+        asAccount(CAPTAIN) { shadow.compare(teamId, match) }
+    }
+
+    /** The STORED shadow observation row (the provenance the re-close must
+     *  never rewrite) — unlike the compare view, which derives from the
+     *  CURRENT proposal. */
+    String storedObservation(UUID match) {
+        jdbc.queryForObject("SELECT observation::text FROM proposal_shadow_observations WHERE match_id = ?",
+                String, match)
     }
 
     private boolean waitingForLock(String fragment) {
@@ -551,39 +303,5 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         jdbc.queryForObject("""
                 SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE ?)
                 """, Boolean, "%${fragment}%".toString())
-    }
-
-    def "unconfirmed and late confirmed matches keep result fallback but never get retroactive proposals"() {
-        given:
-        def squad = roster(2)
-        def ids = squad.values().toList()
-        UUID match = schedule(squad.keySet())
-        clock.at(FREEZE)
-        if (lateConfirm) {
-            asAccount(CAPTAIN) { matches.confirm(teamId, match) }
-        }
-        freezeDueBallots()
-
-        expect:
-        asAccount(CAPTAIN) { rejected { proposals.propose(teamId, match) } } == "PROPOSAL_INPUTS_UNAVAILABLE"
-
-        when:
-        clock.at(UPCOMING.plusHours(2))
-        def saved = asAccount(CAPTAIN) { matches.recordResult(teamId, match, 3, 2, [ids[0]], [ids[1]]) }
-
-        then:
-        saved.scoreB() == 2
-        saved.sideA()*.profileId() == [ids[0]]
-        saved.sideB()*.profileId() == [ids[1]]
-        asAccount(CAPTAIN) { rejected { proposals.proposal(teamId, match) } } == "PROPOSAL_NOT_FOUND"
-        asAccount(CAPTAIN) {
-            def evidence = shadow.compare(teamId, match)
-            assert evidence.status() == "MISSING" && evidence.resultAvailable()
-            assert evidence.paired() == null
-            true
-        }
-
-        where:
-        lateConfirm << [true, false]
     }
 }

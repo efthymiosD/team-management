@@ -127,19 +127,23 @@ CREATE TABLE team_memberships
 CREATE INDEX team_memberships_profile_idx ON team_memberships (profile_id);
 
 -- ---------------------------------------------------------------------------
--- Matches: announced games for a team with a participation vote.
+-- Matches: announced games for a team with a participation ballot.
 -- Voting opens immediately at creation and closes at `voting_closes_at` =
--- `starts_at` minus the creator's duration preset (`closes_preset` — the
--- audit of the choice; KICKOFF closes at kick-off itself). Ballots freeze at
--- the close time in ALL cases.
--- `required_team_size` is one of the predefined options {10, 12, 15, 18};
--- the match is confirmed (lazily at quorum, or manually by an admin) once
--- opt-ins ≥ required_team_size — `confirmed_at` + `confirmation_source` are
--- both NULL while unconfirmed and are reset together on de-confirm.
+-- `starts_at` minus the creator's close preset (`closes_preset` — the
+-- audit of the choice; KICKOFF closes at kick-off itself). The ballot closes
+-- at that instant regardless of the vote count.
+-- Match lifecycle: `status` DRAFT / CONFIRMED / CANCELLED / COMPLETED
+-- (CANCELLED and COMPLETED are immutable). Ballot state: OPEN / SOFT_LOCKED
+-- (a preset is met — over-voting stays possible) / CLOSED. `confirmed_size`
+-- (NULL while unconfirmed) always equals one active preset — the largest
+-- met — with `confirmed_at` + `confirmation_source` (AUTO at close time,
+-- MANUAL by an admin); `cancelled_at` stamps the cancel (admin or
+-- automatic at start). Member removals are BLOCKED while a match is
+-- unresolved (DRAFT/CONFIRMED), so a confirmed match never re-opens.
 -- `duration_minutes` is the REQUIRED announced game duration (one of the
--- configured presets); the card's end instant derives as start + duration. `locked_at` is the kick-off finalization marker: the first
--- access at/after start writes the final participant snapshot
--- (confirmation-independent).
+-- configured presets); the card's end instant derives as start + duration.
+-- `locked_at` is the kick-off finalization marker: the first access at/after
+-- start writes the final participant snapshot (confirmed matches only).
 -- ---------------------------------------------------------------------------
 CREATE TABLE matches
 (
@@ -149,12 +153,13 @@ CREATE TABLE matches
     starts_at           TIMESTAMPTZ  NOT NULL,
     voting_closes_at    TIMESTAMPTZ  NOT NULL,
     closes_preset       VARCHAR(24)  NOT NULL DEFAULT 'KICKOFF',
-    required_team_size  INT          NOT NULL,
+    status              VARCHAR(16)  NOT NULL DEFAULT 'DRAFT',
+    ballot_state        VARCHAR(16)  NOT NULL DEFAULT 'OPEN',
+    confirmed_size      INT          NULL,
     duration_minutes    INT          NOT NULL,
     confirmed_at        TIMESTAMPTZ  NULL,
     confirmation_source VARCHAR(16)  NULL,
-    ballot_freeze_at    TIMESTAMPTZ  NULL,
-    ballot_freeze_completed_at TIMESTAMPTZ NULL,
+    cancelled_at        TIMESTAMPTZ  NULL,
     first_result_at     TIMESTAMPTZ NULL,
     created_by          UUID         NOT NULL,
     created_at          TIMESTAMPTZ  NOT NULL DEFAULT now(),
@@ -162,17 +167,28 @@ CREATE TABLE matches
     CONSTRAINT matches_label_length CHECK (label IS NULL OR char_length(label) BETWEEN 1 AND 200),
     CONSTRAINT matches_closes_preset_check
         CHECK (closes_preset IN ('KICKOFF', 'ONE_HOUR', 'TWO_HOURS', 'SIX_HOURS', 'TWENTY_FOUR_HOURS')),
-    CONSTRAINT matches_required_team_size_check CHECK (required_team_size IN (10, 12, 15, 18)),
-    CONSTRAINT matches_confirmation_source_check CHECK (confirmation_source IN ('QUORUM', 'MANUAL'))
+    CONSTRAINT matches_status_check
+        CHECK (status IN ('DRAFT', 'CONFIRMED', 'CANCELLED', 'COMPLETED')),
+    CONSTRAINT matches_ballot_state_check
+        CHECK (ballot_state IN ('OPEN', 'SOFT_LOCKED', 'CLOSED')),
+    CONSTRAINT matches_confirmation_source_check CHECK (confirmation_source IN ('AUTO', 'MANUAL'))
 );
 CREATE INDEX matches_team_idx ON matches (team_id);
-CREATE INDEX matches_ballot_freeze_due ON matches (ballot_freeze_at, id)
-    WHERE confirmed_at < ballot_freeze_at AND ballot_freeze_completed_at IS NULL;
+CREATE INDEX matches_ballot_close_due ON matches (voting_closes_at, id)
+    WHERE ballot_state <> 'CLOSED' AND status IN ('DRAFT', 'CONFIRMED');
+CREATE INDEX matches_auto_cancel_due ON matches (starts_at, id) WHERE status = 'DRAFT';
 
-CREATE TABLE match_ballot_freezes
+-- Ballot close records: the roster captured when a ballot CLOSES — at the
+-- close time or at an early manual confirm (SOFT_LOCKED required). A
+-- re-close (a fill-in confirmation or a roster replacement on a confirmed
+-- match) REPLACES the record with a NEW closedAt and re-publishes the
+-- close event. Roster entries: {profileId, fullName, votedAt, role}
+-- with role SQUAD (the N earliest votes, N = the largest met preset),
+-- QUEUE (the waiting queue, vote-time order) or GUEST (fill-in, no profile).
+CREATE TABLE match_ballot_closes
 (
     match_id             UUID PRIMARY KEY REFERENCES matches (id) ON DELETE CASCADE,
-    frozen_at            TIMESTAMPTZ NOT NULL,
+    closed_at            TIMESTAMPTZ NOT NULL,
     roster               JSONB NOT NULL
 );
 
@@ -180,7 +196,9 @@ CREATE TABLE match_ballot_freezes
 -- Ballots: a member's current opt-in state per match, one row per (match,
 -- member). Opting in inserts, opting out deletes — the PK is the duplicate /
 -- unknown-ballot guard. Rows cascade on match deletion and on profile
--- deletion (a removed member's ballot is retracted with them).
+-- deletion; member removals are blocked while a match is unresolved, so a
+-- closed ballot's rows are retained for the historical record. `voted_at`
+-- is the queue order — votes are ordered by vote time.
 -- ---------------------------------------------------------------------------
 CREATE TABLE match_ballots
 (
@@ -189,6 +207,7 @@ CREATE TABLE match_ballots
     voted_at   TIMESTAMPTZ NOT NULL,
     CONSTRAINT match_ballots_pk PRIMARY KEY (match_id, profile_id)
 );
+CREATE INDEX match_ballots_order ON match_ballots (match_id, voted_at);
 
 -- ---------------------------------------------------------------------------
 -- Final participant snapshots, written lazily at first post-kick-off access

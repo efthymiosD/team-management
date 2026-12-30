@@ -8,8 +8,10 @@ import com.decoupledx.teammanagement.match.adapter.api.MatchParticipantInfo;
 import com.decoupledx.teammanagement.match.adapter.api.ResultDeleted;
 import com.decoupledx.teammanagement.match.adapter.api.ResultEdited;
 import com.decoupledx.teammanagement.match.adapter.api.ResultRecorded;
-import com.decoupledx.teammanagement.match.domain.port.MatchBallotFreezeRepository;
+import com.decoupledx.teammanagement.match.domain.port.MatchBallotCloseRepository;
+import com.decoupledx.teammanagement.match.domain.port.MatchParticipantDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchQueryService;
+import com.decoupledx.teammanagement.match.domain.port.MatchRepository;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultRepository;
 import com.decoupledx.teammanagement.match.domain.port.RatingFactsRepository;
@@ -32,7 +34,9 @@ class ResultRecordingServiceImpl implements ResultRecordingService {
     private final SeasonApi seasons;
     private final MatchResultRepository results;
     private final RatingFactsRepository facts;
-    private final MatchBallotFreezeRepository freezes;
+    private final MatchBallotCloseRepository closes;
+    private final MatchRepository matches;
+    private final MatchBallotSettings settings;
     private final MatchViewsService views;
     private final DomainEventPublisher events;
     private final TransactionRunner tx;
@@ -48,13 +52,16 @@ class ResultRecordingServiceImpl implements ResultRecordingService {
             MatchInfo match = query.detail(teamId, matchId);
             Instant now = clock.instant();
             requireMatchEnded(match, now);
+            requirePlayable(match);
             ResultLineup lineup = ResultLineup.actual(
                     reportingRoster(teamId, matchId, match), team.members(), sideA, sideB, guestsA, guestsB,
-                    match.requiredTeamSize());
+                    guestBound(match));
             SeasonInfo season = lockSeasonForNewResult(teamId, matchId);
+            requireNotCompleted(match);
             MatchResult aggregate = MatchResult.record(matchId, teamId, season.seasonId(),
                     scoreA, scoreB, lineup, admin, now);
             MatchResultDataValue saved = closeProposalsAndSave(aggregate, match.startsAt(), guestsA, guestsB);
+            stampCompleted(matchId, now);
             facts.advanceRevision();
             publishRecorded(saved, admin);
             return saved;
@@ -91,7 +98,7 @@ class ResultRecordingServiceImpl implements ResultRecordingService {
             facts.lockRevision();
             seasons.lockOpenSeasonForTeam(teamId);
             MatchResultDataValue existing = existing(teamId, matchId);
-            freezes.closeProposals(matchId, existing.createdAt());
+            closes.closeProposals(matchId, existing.createdAt());
             results.delete(existing.id());
             facts.advanceRevision();
             events.publish(new ResultDeleted(existing.id(), existing.teamId(), existing.seasonId(),
@@ -119,9 +126,45 @@ class ResultRecordingServiceImpl implements ResultRecordingService {
         }
     }
 
+    /// Only a CONFIRMED match plays: a DRAFT match auto-cancels at start.
+    private static void requirePlayable(MatchInfo match) {
+        if (MatchStatus.CANCELLED.name().equals(match.status())) {
+            throw new BusinessException(ErrorCode.MATCH_IMMUTABLE);
+        }
+        if (MatchStatus.DRAFT.name().equals(match.status())) {
+            throw new BusinessException(ErrorCode.MATCH_NOT_CONFIRMED);
+        }
+        // COMPLETED falls through: the one-per-match duplicate check fires
+        // first (RESULT_ALREADY_RECORDED — the honest conflict).
+    }
+
+    private static void requireNotCompleted(MatchInfo match) {
+        if (MatchStatus.COMPLETED.name().equals(match.status())) {
+            throw new BusinessException(ErrorCode.MATCH_IMMUTABLE);
+        }
+    }
+
+    /// Guests per side are bounded by the confirmed size.
+    private int guestBound(MatchInfo match) {
+        return match.confirmedSize() != null ? match.confirmedSize() : settings.smallestPreset();
+    }
+
+    private void stampCompleted(UUID matchId, Instant now) {
+        var match = matches.lock(matchId);
+        var aggregate = Match.from(match);
+        aggregate.complete();
+        matches.save(aggregate.toData());
+    }
+
     private List<MatchParticipantInfo> reportingRoster(UUID teamId, UUID matchId, MatchInfo match) {
-        return freezes.frozenRoster(teamId, matchId)
-                .map(freeze -> views.participants(freeze.roster()))
+        // The captured close roster is the reporting source; a confirmed
+        // match with a missed capture falls back to its kick-off snapshot.
+        return closes.closeRecord(teamId, matchId)
+                .map(record -> views.participants(record.roster().stream()
+                        .filter(entry -> entry.profileId() != null)
+                        .map(entry -> new MatchParticipantDataValue(entry.profileId(),
+                                entry.fullName(), entry.votedAt()))
+                        .toList()))
                 .orElseGet(() -> match.participants() == null ? List.of() : match.participants());
     }
 
@@ -134,7 +177,7 @@ class ResultRecordingServiceImpl implements ResultRecordingService {
     }
 
     private MatchResultDataValue closeProposalsAndSave(MatchResult result, Instant startsAt, int guestsA, int guestsB) {
-        freezes.closeProposals(result.getMatchId(), result.getCreatedAt());
+        closes.closeProposals(result.getMatchId(), result.getCreatedAt());
         var balanced = GuestSlots.balanceAppResult(result.toData().withGuests(guestsA, guestsB));
         return results.saveAppResult(balanced, startsAt);
     }

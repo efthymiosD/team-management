@@ -2,6 +2,7 @@ package com.decoupledx.teammanagement.match.adapter.api;
 
 import com.decoupledx.teammanagement.match.adapter.config.MatchVenueProperties;
 import com.decoupledx.teammanagement.match.domain.KickOffSlotRules;
+import com.decoupledx.teammanagement.match.domain.MatchBallotSettings;
 import com.decoupledx.teammanagement.match.domain.MatchDurationRules;
 import com.decoupledx.teammanagement.match.domain.ResultSide;
 import com.decoupledx.teammanagement.match.domain.port.MatchAdministrationService;
@@ -32,17 +33,27 @@ class MatchApiImpl implements MatchApi {
     private final MatchDurationRules durationRules;
     private final MatchVenueProperties venue;
     private final ResultRecordingService results;
+    private final MatchBallotSettings ballotSettings;
 
     @Override
     public MatchInfo create(UUID teamId, Instant startsAt, String closesPreset, String label,
-            int requiredTeamSize, Integer durationMinutes) {
-        return matchCreation.create(teamId, startsAt, closesPreset, label, requiredTeamSize,
-                durationMinutes);
+            Integer durationMinutes) {
+        return matchCreation.create(teamId, startsAt, closesPreset, label, durationMinutes);
     }
 
     @Override
     public List<Integer> durationPresets() {
         return durationRules.presets();
+    }
+
+    @Override
+    public List<Integer> ballotPresets() {
+        return ballotSettings.presets();
+    }
+
+    @Override
+    public List<Integer> reservedBallotPresets() {
+        return ballotSettings.reservedPresets();
     }
 
     @Override
@@ -133,13 +144,20 @@ class MatchApiImpl implements MatchApi {
     }
 
     @Override
-    public MatchInfo confirm(UUID teamId, UUID matchId) {
-        return matchAdministration.confirm(teamId, matchId);
+    public MatchInfo confirm(UUID teamId, UUID matchId, List<UUID> additionalMembers,
+            Integer guests) {
+        return matchAdministration.confirm(teamId, matchId, additionalMembers, guests);
     }
 
     @Override
-    public MatchInfo changeTeamSize(UUID teamId, UUID matchId, int requiredTeamSize) {
-        return matchAdministration.changeTeamSize(teamId, matchId, requiredTeamSize);
+    public MatchInfo cancel(UUID teamId, UUID matchId) {
+        return matchAdministration.cancel(teamId, matchId);
+    }
+
+    @Override
+    public MatchInfo replaceRosterMember(UUID teamId, UUID matchId, UUID outProfileId,
+            UUID inProfileId) {
+        return matchAdministration.replaceRosterMember(teamId, matchId, outProfileId, inProfileId);
     }
 
     @Override

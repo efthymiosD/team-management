@@ -17,7 +17,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Black-box HTTP API integration over real PostgreSQL: the membership
  * edges during an open vote — eligibility is the CURRENT roster (a member who
  * joins after creation votes immediately) and a removed member cannot change
- * their ballot, which persists (history survives removal).
+ * their ballot, which persists (history survives removal; the removal itself
+ * is only permitted once no match is unresolved — the safeguard).
  */
 @AutoConfigureMockMvc
 class MatchVotingMembershipEdgeSpec extends PostgresIntegrationSpec {
@@ -90,7 +91,7 @@ class MatchVotingMembershipEdgeSpec extends PostgresIntegrationSpec {
         given: "a match older than the new member's join"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T18:00:00Z","durationMinutes":90}')
         addMember("admin-1", "late-joiner", teamId)
 
         expect:
@@ -106,9 +107,13 @@ class MatchVotingMembershipEdgeSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T18:00:00Z","durationMinutes":90}')
         optIn("member-1", teamId, matchId).andExpect(status().isCreated())
         def removedProfileId = myProfileIdOf("member-1", teamId)
+        and: "the match is resolved first — the safeguard blocks removals during an unresolved match"
+        mvc.perform(post("/api/teams/" + teamId + "/matches/" + matchId + "/cancel")
+                .with(JwtSupport.account("admin-1")))
+                .andExpect(status().isOk())
 
         when: "the admin removes the opted-in member (hard membership delete)"
         mvc.perform(delete("/api/teams/" + teamId + "/members/" + removedProfileId)

@@ -904,6 +904,64 @@ class TeamPagesWebUiIntegrationSpec extends PostgresIntegrationSpec {
 
     // --- post-registration gate -----------------------------------------------
 
+    def "the removal affordance is greyed and disabled while a match is unresolved, with the visible no-hover note (BV-112)"() {
+        given: "a team with a pending member and a DRAFT match (unresolved regardless of start time)"
+        def teamId = teamIdOf("creator-1", "FC Dynamo")
+        def body = registerPlayer("creator-1", teamId, "Jan Nowak")
+        def janId = json.readTree(body).get("profileId").textValue()
+        def matchId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("creator-1"))
+                .contentType("application/json")
+                .content('{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}'))
+                .andExpect(status().isCreated())
+                .andReturn().response.contentAsString).get("id").textValue()
+        when: "the admin views the team page"
+        def page = mvc.perform(get("/teams/" + teamId).with(JwtSupport.account("creator-1")))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "Remove is greyed AND disabled with the honest reason as the title"
+        def removeIdx = page.indexOf('/members/' + janId + '/remove')
+        removeIdx > 0
+        page.substring(removeIdx, removeIdx + 900).contains('disabled="disabled"')
+        page.contains('title="The member cannot be removed while the team still has an unresolved match"')
+        and: "the reason is NEVER tooltip-only — the visible note sits under the grid"
+        page.contains("Members can’t be removed while the team has a draft or confirmed match")
+        when: "a raced submit still hits the backend guard — the honest 409 flash"
+        mvc.perform(post("/teams/" + teamId + "/members/" + janId + "/remove")
+                .with(JwtSupport.account("creator-1")).with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error",
+                        "The member cannot be removed while the team still has an unresolved match"))
+        and: "the match is cancelled — every match resolved, the guard lifts"
+        mvc.perform(post("/api/teams/" + teamId + "/matches/" + matchId + "/cancel")
+                .with(JwtSupport.account("creator-1")))
+                .andExpect(status().isOk())
+        def after = mvc.perform(get("/teams/" + teamId).with(JwtSupport.account("creator-1")))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "Remove returns to the normal filled-red eligible state, the note is gone"
+        def removeIdx2 = after.indexOf('/members/' + janId + '/remove')
+        removeIdx2 > 0
+        !after.substring(removeIdx2, removeIdx2 + 400).contains('disabled="disabled"')
+        !after.contains("Members can’t be removed while")
+    }
+
+    def "the team page and the team-scoped matches header both carry the history entry point (BV-116)"() {
+        given:
+        def teamId = teamIdOf("creator-1", "FC Dynamo")
+        when: "the admin views the team page and the team matches page"
+        def teamPage = mvc.perform(get("/teams/" + teamId).with(JwtSupport.account("creator-1")))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        def matchesPage = mvc.perform(get("/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("creator-1")))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "both entry points link the presentation-only history route"
+        teamPage.contains('href="/teams/' + teamId + '/history"')
+        matchesPage.contains('href="/teams/' + teamId + '/history"')
+    }
+
     def "incomplete profiles are redirected to my profile from gated pages"() {
         given: "a fresh account with no saved phone"
         def teamId = teamIdOf("creator-1", "FC Dynamo")

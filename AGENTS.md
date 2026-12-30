@@ -72,6 +72,9 @@ during refactoring and when writing ANY new code)
    where a non-obvious shortcut or an owner agreement needs recording —
    race semantics, aborted-transaction rules, security reasoning are
    agreements and stay). No narration comments restating the code.
+   Javadoc comments use **Markdown syntax** (JDK markdown documentation
+   comments, `///` lines) — never legacy `/** … */` blocks in new or
+   rewritten code.
 2. **Always imports over qualified names** (inline `java.util.x.Y` in
    bodies is a defect); clean up dead code and unused imports during
    refactoring.

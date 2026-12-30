@@ -1,7 +1,7 @@
 package com.decoupledx.teammanagement.matchsides.domain;
 
 import com.decoupledx.teammanagement.match.adapter.api.MatchApi;
-import com.decoupledx.teammanagement.match.adapter.api.MatchBallotFreezeInfo;
+import com.decoupledx.teammanagement.match.adapter.api.MatchBallotCloseInfo;
 import com.decoupledx.teammanagement.match.adapter.api.MatchParticipantInfo;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalEvaluationDataValue;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalGenerationDataValue;
@@ -35,12 +35,12 @@ class ProposalSnapshotsService {
     private final ReferenceBalancer balancer;
     private final Clock clock;
 
-    Optional<ProposalInputsDataValue> capture(MatchBallotFreezeInfo match, long seed, ProposalOrigin origin) {
+    Optional<ProposalInputsDataValue> capture(MatchBallotCloseInfo match, long seed, ProposalOrigin origin) {
         var ids = match.roster().stream().map(MatchParticipantInfo::profileId).toList();
         return ratings.freshRatings(ids).map(pinned -> snapshot(match, seed, origin, pinned, ids));
     }
 
-    private ProposalInputsDataValue snapshot(MatchBallotFreezeInfo match, long seed, ProposalOrigin origin,
+    private ProposalInputsDataValue snapshot(MatchBallotCloseInfo match, long seed, ProposalOrigin origin,
             CurrentRatingsInfo pinned, List<UUID> ids) {
         Map<UUID, RatingProfileInfo> current = profilesById(pinned.ratings());
         var aliases = profiles.ratingAliases(ids.stream().filter(id -> !current.containsKey(id)).toList());
@@ -51,8 +51,8 @@ class ProposalSnapshotsService {
         var strengths = match.roster().stream().map(p -> strength(p,
                 current.get(aliases.getOrDefault(p.profileId(), p.profileId())))).toList();
         var history = history(match.teamId(), ids);
-        return new ProposalInputsDataValue(match.matchId(), match.teamId(), match.cutoffAt(), clock.instant(),
-                match.kickoffAt(), match.requiredTeamSize(), seed, ReferenceBalancer.VERSION, pinned.publication(), history, strengths,
+        return new ProposalInputsDataValue(match.matchId(), match.teamId(), match.closedAt(), clock.instant(),
+                match.kickoffAt(), match.confirmedSize(), seed, ReferenceBalancer.VERSION, pinned.publication(), history, strengths,
                 origin.name());
     }
 

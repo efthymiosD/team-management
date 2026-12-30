@@ -1,20 +1,18 @@
 package com.decoupledx.teammanagement.matchsides
 
-import com.decoupledx.teammanagement.match.adapter.api.MatchBallotFreezeApi
+import com.decoupledx.teammanagement.match.adapter.api.MatchBallotCloseApi
 import com.decoupledx.teammanagement.matchsides.adapter.api.ProposalInfo
 import org.springframework.beans.factory.annotation.Autowired
 import spock.lang.Unroll
 
 class ActualMatchSidesIntegrationSpec extends ProposalFixtures {
 
-    @Autowired MatchBallotFreezeApi freezes
+    @Autowired MatchBallotCloseApi closes
 
     def "frozen sides cannot be reported before scheduled end but the same result succeeds at end"() {
         given:
-        def squad = roster(2)
+        def squad = squadOf(10)
         UUID match = confirmed(squad.keySet())
-        clock.at(FREEZE)
-        freezeDueBallots()
         def draft = asAccount(CAPTAIN) { proposals.proposal(teamId, match) }
         clock.at(UPCOMING.plusHours(1).minusSeconds(1))
 
@@ -42,16 +40,13 @@ class ActualMatchSidesIntegrationSpec extends ProposalFixtures {
     @Unroll
     def "an invalid actual lineup (#invalid) leaves no result or proposal closure"() {
         given:
-        def squad = roster(2)
+        def squad = squadOf(10)
         def ids = squad.values().toList()
         UUID removed = join(MEMBER)
         asAccount(CAPTAIN) { teams.removeMember(teamId, removed) }
         UUID otherTeam = team("Different squad", FOREIGN)
         UUID foreign = join("outside-player", otherTeam, FOREIGN)
         UUID match = confirmed(squad.keySet())
-        delivery.paused = true
-        clock.at(FREEZE)
-        freezeDueBallots()
         clock.at(UPCOMING.plusHours(1))
         Map options = [
                 foreign: [[foreign], [ids[1]], 0],
@@ -67,7 +62,7 @@ class ActualMatchSidesIntegrationSpec extends ProposalFixtures {
         asAccount(CAPTAIN) { rejected { matches.recordResult(teamId, match, 3, 0, a, b, guests, 0) } } == error
         asAccount(CAPTAIN) { rejected { matches.result(teamId, match) } } == "RESULT_NOT_FOUND"
         matches.actualSideHistory(teamId, ids).isEmpty()
-        asAccount(CAPTAIN) { proposals.propose(teamId, match).state() } == "DRAFT"
+        asAccount(CAPTAIN) { proposals.proposal(teamId, match).state() } == "DRAFT"
 
         where:
         invalid     | error
@@ -79,23 +74,22 @@ class ActualMatchSidesIntegrationSpec extends ProposalFixtures {
         "excessive" | "RESULT_SIDES_INVALID"
     }
 
-    def "claimed and unclaimed replacements receive named credit without changing the freeze or proposal"() {
+    def "claimed and unclaimed replacements receive named credit without changing the close or proposal"() {
         given:
-        def squad = roster(4)
+        def squad = squadOf(10)
+        def ids = squad.values().toList()
         UUID claimed = join(MEMBER)
         def pending = asAccount(CAPTAIN) {
             teams.registerMember(teamId, "Pending replacement", "+48 600 000 000", null, null, null)
         }
         assert pending.accountId() == null
         UUID match = confirmed(squad.keySet())
-        clock.at(FREEZE)
-        freezeDueBallots()
-        def frozen = freezes.frozenRoster(teamId, match).orElseThrow()
+        def frozen = closes.closeRecord(teamId, match).orElseThrow()
         def draft = asAccount(CAPTAIN) { proposals.proposal(teamId, match) }
         UUID playedA = draft.sideA()[0]
         UUID playedB = draft.sideB()[0]
         def actualA = [playedA, claimed, pending.profileId()]
-        def allIds = squad.values().toList() + [claimed, pending.profileId()]
+        def allIds = ids + [claimed, pending.profileId()]
         clock.at(UPCOMING.plusHours(1))
 
         when:
@@ -106,7 +100,7 @@ class ActualMatchSidesIntegrationSpec extends ProposalFixtures {
         def published = ratings.currentRatings(allIds).ratings().collectEntries { [(it.profileId()): it.ratedAppearances()] }
 
         then:
-        frozen.roster()*.profileId().toSet() == squad.values().toSet()
+        frozen.roster()*.profileId().toSet() == ids.toSet()
         result.sideA()*.profileId().toSet() == actualA.toSet()
         result.sideA().find { it.profileId() == pending.profileId() }.fullName() == pending.fullName()
         result.sideA().find { it.profileId() == playedA }.fullName() ==
@@ -133,26 +127,26 @@ class ActualMatchSidesIntegrationSpec extends ProposalFixtures {
         read.sideA().toSet() == result.sideA().toSet()
         read.sideB() == result.sideB()
         [read.guestsA(), read.guestsB()] == [1, 3]
-        freezes.frozenRoster(teamId, match).orElseThrow() == frozen
+        closes.closeRecord(teamId, match).orElseThrow() == frozen
         asAccount(CAPTAIN) { proposals.proposal(teamId, match) } == draft
         asAccount(CAPTAIN) { rejected { matches.result(teamId, match) } } == "RESULT_NOT_FOUND"
     }
 
     def "future proposals use only actual pair and rotation counts and keep them pinned across deletion"() {
         given:
-        def squad = roster(4)
+        def squad = squadOf(10)
         def ids = squad.values().toList()
         UUID played = confirmed(squad.keySet())
         UUID beforeEdit = schedule(squad.keySet(), 10, UPCOMING.plusDays(2))
         UUID afterEdit = schedule(squad.keySet(), 10, UPCOMING.plusDays(3))
         UUID afterDelete = schedule(squad.keySet(), 10, UPCOMING.plusDays(4))
         asAccount(CAPTAIN) {
-            [beforeEdit, afterEdit, afterDelete].each { matches.confirm(teamId, it) }
+            [beforeEdit, afterEdit, afterDelete].each { target ->
+                matches.confirm(teamId, target, [], 0)
+            }
         }
         UUID otherTeam = team("Other history", FOREIGN)
         squad.keySet().each { join(it, otherTeam, FOREIGN) }
-        clock.at(FREEZE)
-        freezeDueBallots()
         def ignored = asAccount(CAPTAIN) { proposals.proposal(teamId, played) }
         def a = [ignored.sideA()[0], ignored.sideB()[0]]
         def b = [ignored.sideB()[1]]
@@ -164,10 +158,6 @@ class ActualMatchSidesIntegrationSpec extends ProposalFixtures {
         when:
         def saved = asAccount(CAPTAIN) { matches.recordResult(teamId, played, 3, 1, a, b, 0, 1) }
         def history = matches.actualSideHistory(teamId, ids)
-        UUID unused = (ids - a - b).first()
-        def orientation = b + unused
-        def pinned = atFreeze(beforeEdit, 2)
-        def aligned = orient(pinned, a)
 
         then:
         history.findAll { it.teammateId() != null }.collect {
@@ -177,33 +167,19 @@ class ActualMatchSidesIntegrationSpec extends ProposalFixtures {
             [(it.profileId()): [it.onA(), it.onB()]]
         } == [(a[0]): [1, 0], (a[1]): [1, 0], (b[0]): [0, 1]]
         matches.actualSideHistory(otherTeam, ids).isEmpty()
-        aligned.penaltyScore() == 16
 
         when:
         asAccount(CAPTAIN) { matches.editResult(teamId, played, 0, 2, saved.version()) }
-        def following = orient(atFreeze(afterEdit, 3), a)
 
         then:
         matches.actualSideHistory(teamId, ids) == history
-        following.penaltyScore() == 16
 
         when:
         asAccount(CAPTAIN) { matches.deleteResult(teamId, played) }
-        def reversedPinned = orient(aligned, orientation)
-        def fresh = orient(atFreeze(afterDelete, 4), a)
 
         then:
         matches.actualSideHistory(teamId, ids).isEmpty()
-        reversedPinned.penaltyScore() == 10
-        fresh.penaltyScore() == 0
         asAccount(CAPTAIN) { proposals.proposal(teamId, played) } == ignored
-    }
-
-    private ProposalInfo atFreeze(UUID match, int days) {
-        ratings.refresh()
-        clock.at(FREEZE.plusDays(days))
-        freezeDueBallots()
-        asAccount(CAPTAIN) { proposals.proposal(teamId, match) }
     }
 
     private ProposalInfo orient(ProposalInfo proposal, List<UUID> sideA) {

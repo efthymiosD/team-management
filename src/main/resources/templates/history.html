@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${locale}" th:data-theme="${theme}">
+<head th:replace="~{fragments/navigation :: head(${teamName != null ? teamName + ' — history' : null})}"></head>
+<body>
+<div th:replace="~{fragments/navigation :: navigation}"></div>
+<main class="container" id="main">
+  <div class="flash" th:if="${message != null}" role="status" th:text="${message}"></div>
+  <div class="flash flash-error" th:if="${error != null}" role="alert" th:text="${error}"></div>
+
+  <section class="card">
+    <div class="team-head">
+      <img class="team-logo team-logo-lg" th:if="${teamLogoPath != null}" th:src="${teamLogoPath}" alt="">
+      <span class="team-logo team-logo-lg" th:if="${teamLogoPath == null}" aria-hidden="true"
+            th:text="${#strings.toUpperCase(#strings.substring(teamName, 0, 1))}">A</span>
+      <div class="team-head-text">
+        <h1 th:text="#{history.title}">Match history</h1>
+        <p class="team-meta muted" th:text="#{history.subtitle}">Recorded results with the final squads — newest first.</p>
+      </div>
+    </div>
+    <a class="btn btn-ghost btn-small" th:href="@{/teams/{teamId}(teamId=${teamId})}"
+       th:text="#{member.backToTeam}">← Back to team</a>
+  </section>
+
+  <!-- The records: newest kick-off first. Score is the visual anchor; the
+       squads are PLAIN-TEXT snapshot names — this view exposes NO links or
+       paths to player profiles (BV-116), even for members still on the
+       team. The MVP/top-players zone is reserved room (presentation-only). -->
+  <section aria-label="Recorded matches" th:if="${!#lists.isEmpty(records)}">
+    <article class="card history-record" th:each="record : ${records}">
+      <div class="hist-head">
+        <span class="datebox" aria-hidden="true">
+          <span class="d" th:text="${record.boxDay}">21</span><span class="m" th:text="${record.boxMonth}">Dec</span>
+        </span>
+        <div class="mh-body">
+          <p class="mh-title" th:text="${record.title}">Sunday friendly</p>
+          <span class="mh-sub muted">
+            <time th:datetime="${record.kickOffIso}" th:text="${record.kickOffDisplay}">Sun, Dec 21, 2026, 12:30</time>
+            <small th:text="|(${record.kickOffOffset})|">(UTC+1)</small>
+          </span>
+        </div>
+        <span class="season-pill" th:text="${record.seasonText}">Season 2</span>
+        <span class="hist-score" th:text="|${record.scoreA} : ${record.scoreB}|">2 : 2</span>
+      </div>
+      <div class="side-grid">
+        <div class="zone">
+          <div class="zone-head">
+            <span th:text="#{history.sideA}">Side A</span>
+            <span class="muted" th:text="${#lists.size(record.sideA)}">5</span>
+          </div>
+          <div class="chips">
+            <span class="pchip" th:each="name : ${record.sideA}" th:text="${name}">Player</span>
+          </div>
+        </div>
+        <div class="zone">
+          <div class="zone-head">
+            <span th:text="#{history.sideB}">Side B</span>
+            <span class="muted" th:text="${#lists.size(record.sideB)}">5</span>
+          </div>
+          <div class="chips">
+            <span class="pchip" th:each="name : ${record.sideB}" th:text="${name}">Player</span>
+          </div>
+        </div>
+      </div>
+      <div class="placeholder-zone" th:text="#{history.mvp.comingSoon}">MVP &amp; top players — coming soon</div>
+      <p class="hint" th:text="#{history.squadsNote}">Final squads as recorded at the match — names are frozen snapshots.</p>
+    </article>
+  </section>
+
+  <div class="card empty-state" style="margin-top:1rem" th:if="${#lists.isEmpty(records)}">
+    <div class="empty-glyph" aria-hidden="true">📋</div>
+    <h3 style="margin:0" th:text="#{history.empty.title}">No matches recorded yet</h3>
+    <p class="ct-sub muted" th:text="#{history.empty.sub}">Once a confirmed match is played and its result is saved, it appears here.</p>
+  </div>
+</main>
+<script src="/js/app.js" defer></script>
+</body>
+</html>

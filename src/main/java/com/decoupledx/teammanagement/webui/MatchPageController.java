@@ -13,9 +13,11 @@ import com.decoupledx.teammanagement.match.adapter.api.ResultParticipantInfo;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamDirectoryInfo;
+import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberPreviewInfo;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -47,8 +49,16 @@ import org.springframework.web.servlet.support.RequestContextUtils;
 @RequiredArgsConstructor
 class MatchPageController {
 
-    private static final Set<Integer> SIZE_OPTIONS = Set.of(10, 12, 15, 18);
     private static final int MAX_LABEL_LENGTH = 60;
+
+    // The lifecycle/ballot wire values (match module api strings) as named
+    // constants — the webui never imports the package-private domain enums.
+    private static final String STATUS_DRAFT = "DRAFT";
+    private static final String STATUS_CANCELLED = "CANCELLED";
+    private static final String STATUS_COMPLETED = "COMPLETED";
+    private static final String BALLOT_OPEN = "OPEN";
+    private static final String BALLOT_SOFT_LOCKED = "SOFT_LOCKED";
+    private static final String BALLOT_CLOSED = "CLOSED";
 
     private final MatchApi matchApi;
     private final TeamApi teamApi;
@@ -128,16 +138,22 @@ class MatchPageController {
         ZoneId venueZone = venueZone(slots);
         Instant now = clock.instant();
         UUID actedOn = flashes != null ? (UUID) flashes.get("expandedMatchId") : null;
+        List<MatchWithTeamInfo> kickedOffRows = info.matches().stream()
+                .filter(MatchWithTeamInfo::kickedOff).toList();
         Map<UUID, ResultInfo> resultsByMatch = matchApi
-                .resultsForMatches(info.matches().stream().filter(MatchWithTeamInfo::kickedOff)
-                        .map(row -> row.match().id()).toList());
-        var previews = memberPreviews(info.matches());
+                .resultsForMatches(kickedOffRows.stream().map(row -> row.match().id()).toList());
+        // The link roster (photos + hover previews) belongs to the PAST rows
+        // only — upcoming rows render the vote-time voters bar instead.
+        var previews = memberPreviews(kickedOffRows);
+        Map<UUID, List<TeamMemberInfo>> fillInMembersByTeam =
+                fillInMembers(info.matches(), now);
         List<MatchCardView> upcoming = new ArrayList<>();
         List<MatchCardView> past = new ArrayList<>();
         for (MatchWithTeamInfo row : info.matches()) {
             (row.kickedOff() ? past : upcoming)
                     .add(card(row, venueZone, now, resultsByMatch.get(row.match().id()),
-                            previews.getOrDefault(row.teamId(), Map.of())));
+                            previews.getOrDefault(row.teamId(), Map.of()),
+                            fillInMembersByTeam.getOrDefault(row.teamId(), List.of())));
         }
         model.addAttribute("expandedMatchId", upcoming.stream()
                 .filter(row -> row.id().equals(actedOn) || row.id().toString().equals(sizeChangeFor))
@@ -152,9 +168,34 @@ class MatchPageController {
     private Map<UUID, Map<UUID, TeamMemberPreviewInfo>> memberPreviews(List<MatchWithTeamInfo> rows) {
         Set<UUID> profiles = rows.stream().flatMap(row -> roster(row).stream())
                 .map(MatchParticipantInfo::profileId).collect(Collectors.toSet());
+        if (profiles.isEmpty()) {
+            return Map.of();
+        }
         return teamApi.memberPreviews(rows.stream().map(MatchWithTeamInfo::teamId).distinct().toList(), profiles)
                 .stream().collect(Collectors.groupingBy(TeamMemberPreviewInfo::teamId,
                         Collectors.toMap(TeamMemberPreviewInfo::profileId, preview -> preview)));
+    }
+
+    /** The current teammates of the teams whose admin sees a CLOSED
+     *  still-DRAFT match (the fill-in candidates) — ONE read per team,
+     *  only when the disclosure will actually render. */
+    private Map<UUID, List<TeamMemberInfo>> fillInMembers(List<MatchWithTeamInfo> rows,
+            Instant now) {
+        Set<UUID> teamIds = rows.stream()
+                .filter(row -> row.isAdmin() && !row.kickedOff()
+                        && STATUS_DRAFT.equals(row.match().status())
+                        && (BALLOT_CLOSED.equals(row.match().ballotState())
+                            || !now.isBefore(row.match().votingClosesAt())))
+                .map(MatchWithTeamInfo::teamId).collect(Collectors.toSet());
+        Map<UUID, List<TeamMemberInfo>> members = new LinkedHashMap<>();
+        for (UUID teamId : teamIds) {
+            try {
+                members.put(teamId, teamApi.team(teamId).members());
+            } catch (BusinessException vanished) {
+                members.put(teamId, List.of());
+            }
+        }
+        return members;
     }
 
     /** The enforced-entry form facts: the day horizon, and the slot list for
@@ -179,6 +220,13 @@ class MatchPageController {
         model.addAttribute("durationPresets", presets);
         model.addAttribute("durationLabels", presets.stream()
                 .collect(Collectors.toMap(minutes -> minutes, this::durationLabel)));
+        // The voters bar's thresholds + the creation one-liner's presets
+        // (the form has NO size field — the ballot resolves the size).
+        List<Integer> ballotPresets = matchApi.ballotPresets();
+        model.addAttribute("ballotPresets", ballotPresets);
+        model.addAttribute("reservedBallotPresets", matchApi.reservedBallotPresets());
+        model.addAttribute("sizeResolvedLine", messages.get("match.form.sizeResolved",
+                presetList(ballotPresets, true)));
     }
 
     /** The slot endpoint's gate needs any of the viewer's teams (the slots
@@ -223,19 +271,15 @@ class MatchPageController {
 
     // --- creation -----------------------------------------------------------
 
-    /**
-     * ONE creation form persisting the full visible state:
-     * EVERYTHING is validated before any call — a failed submit re-renders
-     * the TYPED draft with per-field hints, never stored state. The server
-     * resolves the kick-off instant from the enforced day+slot entry and the
-     * domain re-validates authoritatively (grid + window + strict future).
-     */
+    /// ONE creation form persisting the full visible state:
+    /// EVERYTHING is validated before any call — a failed submit re-renders
+    /// the TYPED draft with per-field hints, never stored state. The ballot
+    /// resolves the size — there is no size input to post.
     @PostMapping("/matches")
     String createAggregate(@RequestParam(required = false) String startDate,
             @RequestParam(required = false) String startTime,
             @RequestParam(required = false) String closesPreset,
             @RequestParam(required = false) String label,
-            @RequestParam(required = false) Integer requiredTeamSize,
             @RequestParam(required = false) Integer durationMinutes,
             @RequestParam(required = false) UUID teamId,
             @RequestParam(required = false) List<UUID> team,
@@ -246,20 +290,19 @@ class MatchPageController {
         }
         Instant start = resolveStart(matchApi.kickOffSlots(), teamId, startDate, startTime,
                 fieldErrors);
-        validateCommon(label, requiredTeamSize, fieldErrors);
+        validateCommon(label, fieldErrors);
         if (!fieldErrors.isEmpty()) {
             redirect.addFlashAttribute("error", messages.get("match.create.failed"));
             redirect.addFlashAttribute("matchDraft", new MatchDraft(startDate, startTime,
-                    closesPreset, label, requiredTeamSize, durationMinutes, teamId, fieldErrors));
+                    closesPreset, label, durationMinutes, teamId, fieldErrors));
             return redirectBack(team);
         }
         try {
-            matchApi.create(teamId, start, closesPreset, trimmed(label), requiredTeamSize,
-                    durationMinutes);
+            matchApi.create(teamId, start, closesPreset, trimmed(label), durationMinutes);
             redirect.addFlashAttribute("message", messages.get("match.created"));
         } catch (BusinessException exception) {
             flashCreationRejection(redirect, exception, new MatchDraft(startDate, startTime,
-                    closesPreset, label, requiredTeamSize, durationMinutes, teamId,
+                    closesPreset, label, durationMinutes, teamId,
                     rejectionHints(exception)));
         }
         return redirectBack(team);
@@ -271,26 +314,24 @@ class MatchPageController {
             @RequestParam(required = false) String startTime,
             @RequestParam(required = false) String closesPreset,
             @RequestParam(required = false) String label,
-            @RequestParam(required = false) Integer requiredTeamSize,
             @RequestParam(required = false) Integer durationMinutes,
             RedirectAttributes redirect) {
         Map<String, String> fieldErrors = new LinkedHashMap<>();
         Instant start = resolveStart(matchApi.kickOffSlots(), teamId, startDate, startTime,
                 fieldErrors);
-        validateCommon(label, requiredTeamSize, fieldErrors);
+        validateCommon(label, fieldErrors);
         if (!fieldErrors.isEmpty()) {
             redirect.addFlashAttribute("error", messages.get("match.create.failed"));
             redirect.addFlashAttribute("matchDraft", new MatchDraft(startDate, startTime,
-                    closesPreset, label, requiredTeamSize, durationMinutes, teamId, fieldErrors));
+                    closesPreset, label, durationMinutes, teamId, fieldErrors));
             return "redirect:/teams/" + teamId + "/matches";
         }
         try {
-            matchApi.create(teamId, start, closesPreset, trimmed(label), requiredTeamSize,
-                    durationMinutes);
+            matchApi.create(teamId, start, closesPreset, trimmed(label), durationMinutes);
             redirect.addFlashAttribute("message", messages.get("match.created"));
         } catch (BusinessException exception) {
             flashCreationRejection(redirect, exception, new MatchDraft(startDate, startTime,
-                    closesPreset, label, requiredTeamSize, durationMinutes, teamId,
+                    closesPreset, label, durationMinutes, teamId,
                     rejectionHints(exception)));
         }
         return "redirect:/teams/" + teamId + "/matches";
@@ -344,16 +385,10 @@ class MatchPageController {
         }
     }
 
-    private void validateCommon(String label, Integer requiredTeamSize,
-            Map<String, String> fieldErrors) {
+    private void validateCommon(String label, Map<String, String> fieldErrors) {
         String trimmedLabel = trimmed(label);
         if (trimmedLabel != null && trimmedLabel.length() > MAX_LABEL_LENGTH) {
             fieldErrors.put(MatchDraft.FIELD_LABEL, messages.get("error.match.labelTooLong"));
-        }
-        if (requiredTeamSize == null) {
-            fieldErrors.put(MatchDraft.FIELD_SIZE, messages.get("error.match.sizeRequired"));
-        } else if (!SIZE_OPTIONS.contains(requiredTeamSize)) {
-            fieldErrors.put(MatchDraft.FIELD_SIZE, messages.get("error.match.sizeNotAllowed"));
         }
     }
 
@@ -366,7 +401,7 @@ class MatchPageController {
         // only webui-reachable kickoffInPast path behind the enforced entry).
         redirect.addFlashAttribute("matchDraft", new MatchDraft(draft.startDate(),
                 draft.startTime(), draft.closesPreset(), draft.label(),
-                draft.requiredTeamSize(), draft.durationMinutes(), draft.teamId(),
+                draft.durationMinutes(), draft.teamId(),
                 rejectionHints(exception)));
     }
 
@@ -419,45 +454,38 @@ class MatchPageController {
         return redirectBack(teamId, back, team);
     }
 
-    @PostMapping("/teams/{teamId}/matches/{matchId}/team-size")
-    String changeTeamSize(@PathVariable UUID teamId, @PathVariable UUID matchId,
-            @RequestParam(required = false) Integer size,
+    @PostMapping("/teams/{teamId}/matches/{matchId}/cancel")
+    String cancel(@PathVariable UUID teamId, @PathVariable UUID matchId,
             @RequestParam(required = false) List<UUID> team,
             @RequestParam(required = false) String back, RedirectAttributes redirect) {
-        String target = redirectBack(teamId, back, team);
-        if (size == null) {
-            redirect.addFlashAttribute("error", messages.get("error.match.sizeRequired"));
-            redirect.addFlashAttribute("sizeChangeFor", matchId.toString());
-            return target;
-        }
         try {
-            MatchInfo changed = matchApi.changeTeamSize(teamId, matchId, size);
-            redirect.addFlashAttribute("message", changed.confirmed()
-                    ? messages.get("match.size.changed.confirmed", size,
-                            changed.participantCount(), size)
-                    : messages.get("match.size.changed.reopened", size,
-                            changed.participantCount(), size));
+            matchApi.cancel(teamId, matchId);
+            redirect.addFlashAttribute("message", messages.get("match.cancelled"));
         } catch (BusinessException exception) {
-            // State untouched — the row re-renders with the disclosure open,
-            // the rejected radio marked and the honest inline error.
             redirect.addFlashAttribute("error", messages.errorMessage(exception));
-            redirect.addFlashAttribute("sizeChangeFor", matchId.toString());
-            redirect.addFlashAttribute("sizeChangeDraft", size);
-            redirect.addFlashAttribute("sizeChangeError", messages.errorMessage(exception));
         }
-        return target;
+        return redirectBack(teamId, back, team);
     }
 
+    /** The admin fill-in confirm (a CLOSED still-DRAFT match): non-voting
+     *  teammates + guests until the roster equals exactly one active preset
+     *  — ONE all-or-nothing POST; the domain rejects any other total
+     *  honestly. */
     @PostMapping("/teams/{teamId}/matches/{matchId}/confirm")
     String confirm(@PathVariable UUID teamId, @PathVariable UUID matchId,
+            @RequestParam(required = false) List<UUID> additionalMembers,
+            @RequestParam(required = false) Integer guests,
             @RequestParam(required = false) List<UUID> team,
             @RequestParam(required = false) String back, RedirectAttributes redirect) {
         try {
-            matchApi.confirm(teamId, matchId);
+            matchApi.confirm(teamId, matchId,
+                    additionalMembers == null ? List.of() : additionalMembers,
+                    guests == null ? 0 : guests);
             redirect.addFlashAttribute("message", messages.get("match.confirmed"));
         } catch (BusinessException exception) {
             redirect.addFlashAttribute("error", messages.errorMessage(exception));
         }
+        redirect.addFlashAttribute("expandedMatchId", matchId);
         return redirectBack(teamId, back, team);
     }
 
@@ -480,29 +508,52 @@ class MatchPageController {
     // --- card assembly ------------------------------------------------------
 
     private MatchCardView card(MatchWithTeamInfo row, ZoneId venueZone, Instant now,
-            ResultInfo result, Map<UUID, TeamMemberPreviewInfo> previews) {
+            ResultInfo result, Map<UUID, TeamMemberPreviewInfo> previews,
+            List<TeamMemberInfo> fillInCandidates) {
         MatchInfo match = row.match();
         boolean kickedOff = row.kickedOff();
         boolean confirmed = match.confirmed();
+        boolean cancelled = STATUS_CANCELLED.equals(match.status());
+        boolean played = STATUS_COMPLETED.equals(match.status());
         boolean pastClose = !now.isBefore(match.votingClosesAt());
+        boolean softLocked = BALLOT_SOFT_LOCKED.equals(match.ballotState());
+        // The DISPLAY-closed state: the DB column flips when the close
+        // worker ticks, so a passed close instant is closed for rendering
+        // too (the honest pill never waits for the scheduler beat).
+        boolean ballotClosed = BALLOT_CLOSED.equals(match.ballotState())
+                || (!kickedOff && pastClose);
+        String status = match.status();
+        List<MatchParticipantInfo> voters = match.voters();
         List<MatchParticipantInfo> players = roster(row);
+        List<Integer> presets = matchApi.ballotPresets();
+        int largestActive = presets.isEmpty() ? 0 : presets.getLast();
+        int smallest = presets.isEmpty() ? 0 : presets.getFirst();
+        int largestMet = largestMet(presets, match.participantCount());
+        String countdown = countdownText(match, kickedOff, cancelled, ballotClosed, now);
+        List<VoterView> voterViews = kickedOff || cancelled ? List.of()
+                : voterViews(voters, largestMet, venueZone, now);
+        MeterView meter = kickedOff || cancelled || ballotClosed ? null
+                : meterView(match, presets, largestActive);
         return new MatchCardView(
                 match.id(),
                 match.label() == null || match.label().isBlank()
                         ? messages.get("match.label.default") : match.label(),
-                statusClass(kickedOff, confirmed, pastClose),
-                statusText(kickedOff, confirmed, pastClose),
-                countText(match, kickedOff),
-                sideText(match.requiredTeamSize()),
+                statusClass(kickedOff, confirmed, cancelled, played, ballotClosed, softLocked),
+                statusText(kickedOff, confirmed, cancelled, played, ballotClosed, softLocked),
+                countText(match, kickedOff, cancelled, confirmed, ballotClosed, smallest),
+                sideText(match.confirmedSize()),
                 row.teamId(),
                 row.teamName(),
                 row.isAdmin(),
                 presetText(row.closesPreset()),
-                meterPercent(match.participantCount(), match.requiredTeamSize()),
+                meter,
                 match.myBallot(),
                 confirmed,
-                !pastClose && !kickedOff,
+                windowOpen(status, match.ballotState(), kickedOff, pastClose),
                 kickedOff,
+                cancelled,
+                played,
+                ballotClosed,
                 scheduleView(match, venueZone),
                 result == null ? null : result.scoreA(),
                 result == null ? null : result.scoreB(),
@@ -512,8 +563,292 @@ class MatchPageController {
                 dateBoxMonth(match.startsAt(), venueZone),
                 datedTimeView(match.votingClosesAt(), venueZone),
                 offsetLabel(match.votingClosesAt(), venueZone),
-                players.stream().map(player -> chip(player, previews.get(player.profileId()))).toList(),
-                messages.get(kickedOff ? "matches.hero.roster" : "matches.roster.who", players.size()));
+                countdown,
+                bannerText(match.ballotState(), kickedOff, cancelled, ballotClosed),
+                hint(match, kickedOff, confirmed, cancelled, played, smallest,
+                        venueZone, ballotClosed),
+                meterRowText(match, kickedOff, cancelled, confirmed, ballotClosed,
+                        presets, smallest, largestActive, largestMet),
+                meterSideText(confirmed, sideText(match.confirmedSize()), countdown, presets),
+                voterViews,
+                votersCaption(kickedOff, ballotClosed, voterViews.size()),
+                queueStripText(match, kickedOff, cancelled, ballotClosed, largestMet),
+                kickedOff
+                        ? players.stream().map(player -> chip(player, previews.get(player.profileId()))).toList()
+                        : null,
+                messages.get(kickedOff ? "matches.hero.roster" : "matches.roster.who", players.size()),
+                fillInView(row, match, kickedOff, cancelled, ballotClosed, fillInCandidates));
+    }
+
+    /// The bar renders while the ballot can still move (OPEN/SOFT_LOCKED) —
+    /// CLOSED panels restate the close and CONFIRMED panels the resolved size.
+    private MeterView meterView(MatchInfo match, List<Integer> presets, int largestActive) {
+        if (largestActive <= 0) {
+            return null;
+        }
+        int count = match.participantCount();
+        List<MeterTickView> ticks = new ArrayList<>();
+        for (Integer preset : presets) {
+            ticks.add(new MeterTickView(preset, preset * 100 / largestActive,
+                    count >= preset, preset.equals(largestActive)));
+        }
+        String metSegments = ticks.stream()
+                .map(tick -> messages.get(tick.met() ? "match.meter.srMet" : "match.meter.srNotMet",
+                        tick.players()))
+                .collect(Collectors.joining("; "));
+        return new MeterView(meterPercent(count, largestActive), ticks,
+                messages.get("match.meter.srLabel", count, largestActive),
+                messages.get("match.meter.srThresholds", metSegments));
+    }
+
+    /// The largest ACTIVE preset met by the vote count (0 when none is) —
+    /// the same squad/queue split rule the close capture records.
+    private static int largestMet(List<Integer> presets, int count) {
+        int met = 0;
+        for (Integer preset : presets) {
+            if (count >= preset) {
+                met = preset;
+            }
+        }
+        return met;
+    }
+
+    private List<VoterView> voterViews(List<MatchParticipantInfo> voters, int largestMet,
+            ZoneId venueZone, Instant now) {
+        LocalDate today = LocalDate.ofInstant(now, venueZone);
+        return voters.stream().map(voter -> {
+            String name = voter.fullName() == null
+                    ? messages.get("matches.roster.unavailable") : voter.fullName();
+            return new VoterView(name, voter.votedAt().toString(),
+                    votedAtText(voter.votedAt(), venueZone, today),
+                    voter.votedAt() != null && largestMet > 0
+                            && voters.indexOf(voter) >= largestMet);
+        }).toList();
+    }
+
+    /// Clock time for today's votes, short weekday + time otherwise —
+    /// locale-formatted server-side, venue zone.
+    private String votedAtText(Instant votedAt, ZoneId venueZone, LocalDate today) {
+        boolean sameDay = LocalDate.ofInstant(votedAt, venueZone).equals(today);
+        DateTimeFormatter formatter = DateTimeFormatter
+                .ofPattern(sameDay ? "HH:mm" : "EEE HH:mm")
+                .withLocale(locale());
+        return formatter.withZone(venueZone).format(votedAt);
+    }
+
+    /// The "closes in …" chip — server-rendered at request time, only while
+    /// the close sits within the next 24 h (a JS ticker is NOT required;
+    /// the value refreshes on reload).
+    private String countdownText(MatchInfo match, boolean kickedOff, boolean cancelled,
+            boolean ballotClosed, Instant now) {
+        if (kickedOff || cancelled || ballotClosed) {
+            return null;
+        }
+        long minutes = Duration.between(now, match.votingClosesAt()).toMinutes();
+        if (minutes <= 0 || minutes > Duration.ofHours(24).toMinutes()) {
+            return null;
+        }
+        long hours = minutes / 60;
+        long rest = minutes % 60;
+        StringBuilder span = new StringBuilder();
+        if (hours > 0) {
+            span.append(messages.get("match.close.countdown.h", hours));
+        }
+        if (rest > 0) {
+            if (hours > 0) {
+                span.append(' ');
+            }
+            span.append(messages.get("match.close.countdown.m", rest));
+        }
+        return messages.get("match.close.countdown", span.toString());
+    }
+
+    private String bannerText(String ballotState, boolean kickedOff, boolean cancelled,
+            boolean ballotClosed) {
+        return !kickedOff && !cancelled && !ballotClosed
+                && BALLOT_SOFT_LOCKED.equals(ballotState)
+                ? messages.get("match.ballot.locked.banner") : null;
+    }
+
+    /// The per-state copy line (the matrix): voter hints while the window is
+    /// open, the honest confirmed/closed notes, the immutability lines.
+    private String hint(MatchInfo match, boolean kickedOff, boolean confirmed,
+            boolean cancelled, boolean played, int smallest, ZoneId venueZone,
+            boolean ballotClosed) {
+        if (cancelled) {
+            return match.cancelledAt() == null ? null
+                    : messages.get("match.cancelled.immutable",
+                            datedTimeView(match.cancelledAt(), venueZone).display());
+        }
+        if (played) {
+            return messages.get("match.completed.immutable");
+        }
+        if (kickedOff) {
+            return null;
+        }
+        if (confirmed) {
+            return match.myBallot() ? messages.get("match.confirmed.lockedNote") : null;
+        }
+        if (ballotClosed) {
+            return messages.get("match.ballot.closed.note",
+                    datedTimeView(match.votingClosesAt(), venueZone).display());
+        }
+        if (match.myBallot()) {
+            if (BALLOT_SOFT_LOCKED.equals(match.ballotState())) {
+                return messages.get("match.ballot.locked.note", smallest);
+            }
+            return messages.get("match.ballot.youHint",
+                    datedTimeView(match.votingClosesAt(), venueZone).display());
+        }
+        return null;
+    }
+
+    private String meterRowText(MatchInfo match, boolean kickedOff, boolean cancelled,
+            boolean confirmed, boolean ballotClosed, List<Integer> presets, int smallest,
+            int largestActive, int largestMet) {
+        if (kickedOff || cancelled || ballotClosed) {
+            return null;
+        }
+        int count = match.participantCount();
+        if (confirmed) {
+            return messages.get("match.count.quorum", count, match.confirmedSize());
+        }
+        if (largestActive > 0 && count >= largestActive) {
+            return messages.get("match.count.full", count);
+        }
+        if (largestMet > 0) {
+            return messages.get("match.count.squad", count, largestMet, count - largestMet);
+        }
+        return messages.get("match.count.below", count, Math.max(0, smallest - count));
+    }
+
+    /// The meter row's right span: the resolved side once confirmed, the
+    /// countdown while it is fresh, otherwise the quiet "size resolves at
+    /// close" caption.
+    private String meterSideText(boolean confirmed, String sideText, String countdown,
+            List<Integer> presets) {
+        if (confirmed) {
+            return sideText;
+        }
+        return countdown != null ? countdown : messages.get("match.meter.caption",
+                presetList(presets, false));
+    }
+
+    /// "10 (5 v 5) or 12 (6 v 6)" (with side labels) / "10 or 12" (numbers).
+    private String presetList(List<Integer> presets, boolean withSideLabels) {
+        String or = messages.get("match.form.sizeOr");
+        return presets.stream()
+                .map(preset -> withSideLabels
+                        ? preset + " (" + presetSideLabel(preset) + ")" : String.valueOf(preset))
+                .collect(Collectors.joining(" " + or + " "));
+    }
+
+    private String presetSideLabel(int preset) {
+        return switch (preset) {
+            case 10 -> messages.get("match.side.5v5");
+            case 12 -> messages.get("match.side.6v6");
+            default -> messages.get("match.size.opt.players", preset);
+        };
+    }
+
+    private String votersCaption(boolean kickedOff, boolean ballotClosed, int voterCount) {
+        if (kickedOff) {
+            return messages.get("matches.hero.roster", voterCount);
+        }
+        return messages.get(ballotClosed ? "match.voters.closedCaption"
+                : "match.voters.caption", voterCount);
+    }
+
+    /// The waiting-queue strip: voters beyond the largest met preset —
+    /// identical to the close capture's squad/queue split.
+    private String queueStripText(MatchInfo match, boolean kickedOff, boolean cancelled,
+            boolean ballotClosed, int largestMet) {
+        if (kickedOff || cancelled || ballotClosed || largestMet <= 0
+                || match.participantCount() <= largestMet) {
+            return null;
+        }
+        List<String> waiting = match.voters().stream()
+                .skip(largestMet)
+                .map(voter -> voter.fullName() == null
+                        ? messages.get("matches.roster.unavailable") : voter.fullName())
+                .toList();
+        if (waiting.isEmpty()) {
+            return null;
+        }
+        return messages.get("match.waitingQueue.label", waiting.size(),
+                String.join(", ", waiting)) + " — " + messages.get("match.waitingQueue.note");
+    }
+
+    /// The admin fill-in disclosure: only for a CLOSED still-DRAFT match,
+    /// and only when the viewer admins the team.
+    private FillInView fillInView(MatchWithTeamInfo row, MatchInfo match, boolean kickedOff,
+            boolean cancelled, boolean ballotClosed, List<TeamMemberInfo> candidates) {
+        if (kickedOff || cancelled || !row.isAdmin() || !ballotClosed
+                || !STATUS_DRAFT.equals(match.status())) {
+            return null;
+        }
+        Set<UUID> voted = match.voters().stream()
+                .map(MatchParticipantInfo::profileId).collect(Collectors.toSet());
+        List<FillInOptionView> options = candidates.stream()
+                .filter(member -> !voted.contains(member.profileId()))
+                .map(member -> new FillInOptionView(member.profileId(), member.fullName()))
+                .toList();
+        return new FillInView(options);
+    }
+
+    private String statusClass(boolean kickedOff, boolean confirmed, boolean cancelled,
+            boolean played, boolean ballotClosed, boolean softLocked) {
+        if (kickedOff) {
+            return cancelled ? "status-cancelled" : played ? "status-closed" : "status-started";
+        }
+        if (cancelled) {
+            return "status-cancelled";
+        }
+        if (confirmed) {
+            return "status-confirmed";
+        }
+        if (ballotClosed) {
+            return "status-closed";
+        }
+        return softLocked ? "status-soft" : "status-open";
+    }
+
+    private String statusText(boolean kickedOff, boolean confirmed, boolean cancelled,
+            boolean played, boolean ballotClosed, boolean softLocked) {
+        if (kickedOff) {
+            return cancelled ? messages.get("match.status.cancelled")
+                    : played ? messages.get("match.status.played")
+                    : messages.get("match.status.started");
+        }
+        if (cancelled) {
+            return messages.get("match.status.cancelled");
+        }
+        if (confirmed) {
+            return messages.get("match.status.confirmed");
+        }
+        if (ballotClosed) {
+            return messages.get("match.status.closed");
+        }
+        return softLocked ? messages.get("match.status.softLocked")
+                : messages.get("match.status.open");
+    }
+
+    private String countText(MatchInfo match, boolean kickedOff, boolean cancelled,
+            boolean confirmed, boolean ballotClosed, int smallest) {
+        if (kickedOff || cancelled) {
+            return messages.get("match.count.frozen", match.participantCount());
+        }
+        if (confirmed) {
+            return messages.get("match.count.quorum", match.participantCount(),
+                    match.confirmedSize());
+        }
+        if (ballotClosed) {
+            return messages.get("match.count.quorum", match.participantCount(), smallest);
+        }
+        if (BALLOT_SOFT_LOCKED.equals(match.ballotState())) {
+            return messages.get("match.count.locked", match.participantCount());
+        }
+        return messages.get("match.count.quorum", match.participantCount(), smallest);
     }
 
     private String sideNames(List<ResultParticipantInfo> side) {
@@ -557,45 +892,24 @@ class MatchPageController {
         return messages.get("match.duration.halfHours", minutes / 60.0);
     }
 
-    private static String statusClass(boolean kickedOff, boolean confirmed, boolean pastClose) {
-        if (kickedOff) {
-            return "status-started";
+    /// The display side structure of the RESOLVED preset (null while open).
+    private String sideText(Integer confirmedSize) {
+        if (confirmedSize == null) {
+            return null;
         }
-        if (confirmed) {
-            return "status-confirmed";
-        }
-        if (pastClose) {
-            return "status-closed";
-        }
-        return "status-open";
-    }
-
-    private String statusText(boolean kickedOff, boolean confirmed, boolean pastClose) {
-        if (kickedOff) {
-            return messages.get("match.status.started");
-        }
-        if (confirmed) {
-            return messages.get("match.status.confirmed");
-        }
-        if (pastClose) {
-            return messages.get("match.status.closed");
-        }
-        return messages.get("match.status.open");
-    }
-
-    private String countText(MatchInfo match, boolean kickedOff) {
-        return kickedOff
-                ? messages.get("match.count.frozen", match.participantCount())
-                : messages.get("match.count.quorum", match.participantCount(),
-                        match.requiredTeamSize());
-    }
-
-    private String sideText(int requiredTeamSize) {
-        return switch (requiredTeamSize) {
+        return switch (confirmedSize) {
             case 10 -> messages.get("match.side.5v5");
             case 12 -> messages.get("match.side.6v6");
             default -> messages.get("match.side.tournament");
         };
+    }
+
+    /// Votes while the window is open: a DRAFT match whose ballot accepts
+    /// votes (OPEN/SOFT_LOCKED) and whose close instant has not passed.
+    private static boolean windowOpen(String status, String ballotState, boolean kickedOff,
+            boolean pastClose) {
+        return !kickedOff && !pastClose && STATUS_DRAFT.equals(status)
+                && (BALLOT_OPEN.equals(ballotState) || BALLOT_SOFT_LOCKED.equals(ballotState));
     }
 
     /** The preset's display text, resolved from the stored enum value. */
@@ -613,11 +927,11 @@ class MatchPageController {
         }
     }
 
-    private static int meterPercent(int participantCount, int requiredTeamSize) {
-        if (requiredTeamSize <= 0) {
+    private static int meterPercent(int participantCount, int scaleMax) {
+        if (scaleMax <= 0) {
             return 0;
         }
-        return Math.min(100, participantCount * 100 / requiredTeamSize);
+        return Math.min(100, participantCount * 100 / scaleMax);
     }
 
     private static List<MatchParticipantInfo> roster(MatchWithTeamInfo row) {

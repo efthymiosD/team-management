@@ -1,9 +1,11 @@
 package com.decoupledx.teammanagement.team.domain;
+
 import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.common.transaction.TransactionRunner;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
+import com.decoupledx.teammanagement.team.adapter.api.UnresolvedMatchGuard;
 import com.decoupledx.teammanagement.team.domain.port.TeamAdministrationService;
 import com.decoupledx.teammanagement.team.domain.port.TeamMembershipDataValue;
 import com.decoupledx.teammanagement.team.domain.port.TeamMembershipRepository;
@@ -16,6 +18,7 @@ class TeamAdministrationServiceImpl implements TeamAdministrationService {
     private final TeamPermissionsService permissions;
     private final PlayerProfileApi players;
     private final TeamMembershipRepository memberships;
+    private final UnresolvedMatchGuard unresolvedMatches;
     private final TeamViewsService views;
     private final TransactionRunner tx;
 
@@ -59,13 +62,19 @@ class TeamAdministrationServiceImpl implements TeamAdministrationService {
     @Override
     public void removeMember(UUID teamId, UUID profileId) {
         tx.run(() -> {
-            permissions.requireAdmin(teamId);
-            // Claims lock identity before touching profiles and memberships; removal follows the same order.
-            players.lockClaimIdentityChanges();
+            UUID actor = permissions.viewerProfileIdOrNull();
+            permissions.requireAdmin(teamId, actor);
             TeamMembershipDataValue membership = membership(teamId, profileId);
             if (TeamMembershipRole.ADMIN.name().equals(membership.role()) && memberships.lockAdmins(teamId).size() <= 1) {
                 throw new BusinessException(ErrorCode.LAST_ADMIN);
             }
+            // REQ-23: a member leaves no dangling match state — removals are
+            // blocked while the team still owns an unresolved match.
+            if (unresolvedMatches.hasUnresolved(teamId)) {
+                throw new BusinessException(ErrorCode.MEMBER_REMOVAL_BLOCKED);
+            }
+            // Claims lock identity before touching profiles and memberships; removal follows the same order.
+            players.lockClaimIdentityChanges();
             memberships.delete(membership);
             // A removed member with no memberships left and a still-unclaimed
             // profile is hard-deleted.

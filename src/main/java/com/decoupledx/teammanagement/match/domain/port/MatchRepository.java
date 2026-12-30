@@ -28,23 +28,27 @@ public interface MatchRepository {
     /** The team's matches, closest kick-off first. */
     List<MatchDataValue> findByTeam(UUID teamId);
 
+    /**
+     * True while the team still owns an UNRESOLVED match — status DRAFT or
+     * CONFIRMED (not COMPLETED/CANCELLED), regardless of its start time.
+     * The removal-safeguard question the team module asks through its
+     * outbound guard port (REQ-23).
+     */
+    boolean hasUnresolved(UUID teamId);
+
     /** The given teams' matches, closest kick-off first (batched — no N+1). */
     List<MatchDataValue> findByTeams(Collection<UUID> teamIds);
-
-    /**
-     * Guarded de-confirm: nulls the confirmation columns iff they
-     * are set — runs in the SAME tx as the retraction that de-confirms.
-     */
-    void deConfirm(UUID matchId);
 
     /**
      * The kick-off finalization unit: the guarded locked_at UPDATE is
      * the race decider — rowcount 1 = THIS caller finalizes and writes the
      * snapshot rows in the same tx; rowcount 0 = a parallel finalizer won and
      * its commit already happened (this UPDATE unblocked only after it), so
-     * the persisted snapshot is readable — idempotent, never a 409. A 40P01
-     * aborts the tx; the adapter's recovery re-runs the whole idempotent
-     * finalize as its OWN unit (AGENTS.md aborted-transaction rule).
+     * the persisted snapshot is readable — idempotent, never a 409. Only a
+     * CONFIRMED match finalizes (an unconfirmed match is cancelled at
+     * start and never plays). A 40P01 aborts the tx; the adapter's recovery
+     * re-runs the whole idempotent finalize as its OWN unit (AGENTS.md
+     * aborted-transaction rule).
      */
     void finalizeKickOff(UUID matchId, Instant lockedAt);
 

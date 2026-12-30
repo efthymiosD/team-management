@@ -18,6 +18,10 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class MatchPersistenceAdapter implements MatchRepository {
 
+    /// The unresolved statuses (MatchStatus.DRAFT/CONFIRMED — the enum stays
+    /// package-private in the domain).
+    private static final List<String> UNRESOLVED_STATUSES = List.of("DRAFT", "CONFIRMED");
+
     private final MatchJpaRepository matches;
     private final MatchParticipantSnapshotJpaRepository snapshots;
     private final TransactionRunner tx;
@@ -47,17 +51,17 @@ class MatchPersistenceAdapter implements MatchRepository {
     }
 
     @Override
+    public boolean hasUnresolved(UUID teamId) {
+        return matches.existsByTeamIdAndStatusIn(teamId, UNRESOLVED_STATUSES);
+    }
+
+    @Override
     public List<MatchDataValue> findByTeams(Collection<UUID> teamIds) {
         if (teamIds.isEmpty()) {
             return List.of();
         }
         return matches.findByTeamIdInOrderByStartsAtAscIdAsc(teamIds).stream()
                 .map(MatchEntity::toData).toList();
-    }
-
-    @Override
-    public void deConfirm(UUID matchId) {
-        matches.deConfirm(matchId);
     }
 
     @Override

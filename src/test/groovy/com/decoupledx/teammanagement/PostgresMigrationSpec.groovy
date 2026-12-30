@@ -59,6 +59,17 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
                 Integer.class) == 1
     }
 
+    def "the retired removal-reopen residue is gone from the schema"() {
+        expect: "no reopen_until column"
+        jdbc.queryForObject(
+                "SELECT count(*) FROM information_schema.columns WHERE table_name = 'matches' "
+                        + "AND column_name = 'reopen_until'", Integer.class) == 0
+        and: "no matches_reopen_due index"
+        jdbc.queryForObject(
+                "SELECT count(*) FROM pg_indexes WHERE indexname = 'matches_reopen_due'",
+                Integer.class) == 0
+    }
+
     def "the preferred positions live in the ordered child table with the role CHECK"() {
         given: "a profile"
         def teamId = insertTeam()
@@ -188,25 +199,33 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
                 Integer.class, table) == 1
 
         where:
-        table << ["matches", "match_ballots", "match_participant_snapshots", "match_ballot_freezes"]
+        table << ["matches", "match_ballots", "match_participant_snapshots", "match_ballot_closes"]
     }
 
-    def "matches enforces the team-size and confirmation-source checks at the database level"() {
+    def "matches enforces the status, ballot-state and confirmation-source checks at the database level"() {
         given:
         UUID teamId = insertTeam()
         UUID authorId = insertProfile()
 
-        when: "the required team size is outside the predefined options {10, 12, 15, 18}"
-        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, duration_minutes, created_by, created_at) "
-                + "VALUES (?, ?, now(), now(), 11, 90, ?, now())",
+        when: "the lifecycle status is outside the state machine"
+        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, status, duration_minutes, created_by, created_at) "
+                + "VALUES (?, ?, now(), now(), 'PAUSED', 90, ?, now())",
                 UUID.randomUUID(), teamId, authorId)
 
         then:
         thrown(DataIntegrityViolationException)
 
-        when: "the confirmation source is outside QUORUM/MANUAL"
-        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, duration_minutes, confirmed_at, confirmation_source, created_by, created_at) "
-                + "VALUES (?, ?, now(), now(), 10, 90, now(), 'AUTO', ?, now())",
+        when: "the ballot state is outside the state machine"
+        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, ballot_state, duration_minutes, created_by, created_at) "
+                + "VALUES (?, ?, now(), now(), 'FROZEN', 90, ?, now())",
+                UUID.randomUUID(), teamId, authorId)
+
+        then:
+        thrown(DataIntegrityViolationException)
+
+        when: "the confirmation source is outside AUTO/MANUAL"
+        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, confirmed_size, duration_minutes, confirmed_at, confirmation_source, created_by, created_at) "
+                + "VALUES (?, ?, now(), now(), 10, 90, now(), 'QUORUM', ?, now())",
                 UUID.randomUUID(), teamId, authorId)
 
         then:
@@ -252,8 +271,8 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
 
     private UUID insertMatch() {
         UUID id = UUID.randomUUID()
-        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size, duration_minutes, created_by, created_at) "
-                + "VALUES (?, ?, now(), now(), 10, 90, ?, now())",
+        jdbc.update("INSERT INTO matches (id, team_id, starts_at, voting_closes_at, duration_minutes, created_by, created_at) "
+                + "VALUES (?, ?, now(), now(), 90, ?, now())",
                 id, insertTeam(), insertProfile())
         id
     }

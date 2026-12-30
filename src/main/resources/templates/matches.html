@@ -11,6 +11,11 @@
     <h1 th:text="#{matches.main.title}">Matches</h1>
     <span class="count-pill" th:if="${upcomingCount > 0}"
           th:text="#{match.upcomingCount(${upcomingCount})}">3 upcoming</span>
+    <!-- The team-scoped page's second entry point to the match history
+         (the first lives beside the team page's Matches button). -->
+    <a class="btn btn-ghost btn-small" style="margin-left:auto" th:if="${teamLocked}"
+       th:href="@{/teams/{teamId}/history(teamId=${teamId})}"
+       th:text="#{history.entryPoint}">Match history</a>
   </div>
 
   <!-- Filter chips (aggregate only): plain links, multi-select,
@@ -59,18 +64,41 @@
         <span class="match-chevron" aria-hidden="true"></span>
       </summary>
       <div class="upcoming-panel">
-        <p class="match-deadline muted">
-          <span th:text="#{match.votingCloses}">Voting closes</span>
+        <p class="lock-banner" th:if="${row.bannerText != null}">
+          <span aria-hidden="true">✓</span><span th:text="${row.bannerText}">Quorum reached — the match is on.</span>
+        </p>
+        <p class="match-deadline muted" th:unless="${row.cancelled or row.played}">
+          <span th:text="${row.ballotClosed} ? #{match.votingClosed} : #{match.votingCloses}">Voting closes</span>
           <span th:replace="~{fragments/match-schedule :: deadline(${row.votingCloses}, ${row.votingOffset})}"></span>
           <span th:if="${row.presetText != null}" th:text="' · ' + ${row.presetText}"> · at kick-off</span>
+          <span class="countdown" th:if="${row.countdownText != null}"
+                th:text="' · ' + ${row.countdownText}"> · closes in 3 h 12 m</span>
         </p>
-        <div class="meter" aria-hidden="true"><i th:style="'width:' + ${row.meterPercent} + '%'"></i></div>
-        <div class="meter-row">
-          <span th:text="${row.countText}">7 / 10 in</span>
-          <span th:text="${row.sideText}">5 v 5</span>
+        <!-- The voters bar: scale max = the LARGEST active preset; a tick +
+             caption for EVERY active threshold (met ticks carry ✓ — never
+             color-alone). The sr line restates the thresholds. -->
+        <div class="vmeter-wrap" th:if="${row.meter != null}" role="img"
+             th:aria-label="${row.meter.srLabel}">
+          <div class="meter" aria-hidden="true">
+            <i th:style="'width:' + ${row.meter.percent} + '%'"></i>
+            <span class="vmark" th:each="tick : ${row.meter.ticks}"
+                  th:classappend="${tick.met} ? 'met'" aria-hidden="true"
+                  th:style="'left:' + (${tick.last} ? 'calc(100% - 1px)' : ${tick.percent} + '%')"></span>
+          </div>
+          <div class="vmeter-caps" aria-hidden="true">
+            <span th:each="tick : ${row.meter.ticks}"
+                  th:classappend="${tick.met} ? (${tick.last} ? 'met cap-end' : 'met') : (${tick.last} ? 'cap-end' : null)"
+                  th:style="'left:' + (${tick.last} ? 'calc(100% - 1px)' : ${tick.percent} + '%')"
+                  th:text="${tick.met} ? '✓ ' + ${tick.players} : ${tick.players}">10</span>
+          </div>
+          <p class="visually-hidden" th:text="${row.meter.srThresholds}">Thresholds: 10 players met.</p>
+        </div>
+        <div class="meter-row" th:if="${row.meter != null}">
+          <span th:text="${row.meterRowText}">9 voted · 1 more locks the match</span>
+          <span th:text="${row.meterSideText}">size resolves at close: 10 or 12</span>
         </div>
         <div class="match-actions" th:if="${row.windowOpen}">
-          <form th:if="${!row.confirmed and !row.myBallot}"
+          <form th:if="${!row.myBallot}"
                 th:action="@{/teams/{teamId}/matches/{matchId}/vote(teamId=${row.teamId}, matchId=${row.id})}" method="post">
             <input type="hidden" name="back" value="team" th:if="${teamLocked}">
             <input type="hidden" name="team" th:each="f : ${activeFilter}" th:value="${f}" th:if="${!teamLocked}">
@@ -82,13 +110,56 @@
             <input type="hidden" name="team" th:each="f : ${activeFilter}" th:value="${f}" th:if="${!teamLocked}">
             <button type="submit" class="btn btn-ghost" th:text="#{match.vote.out}">Opt out</button>
           </form>
-          <p class="action-hint" th:if="${row.myBallot and row.confirmed}"
-             th:text="#{match.confirmed.youHint}">Opting out reopens voting for this match.</p>
         </div>
-        <p class="match-roster muted" th:if="${#lists.isEmpty(row.participants)}" th:text="#{matches.roster.empty}">No one has opted in yet.</p>
-        <th:block th:unless="${#lists.isEmpty(row.participants)}">
-          <details th:replace="~{fragments/match-roster :: roster(${row})}"></details>
-        </th:block>
+        <p class="action-hint" th:if="${row.hint != null}" th:text="${row.hint}"></p>
+        <div class="queue-strip" th:if="${row.queueStripText != null}" th:text="${row.queueStripText}"></div>
+        <p class="match-roster muted"
+           th:if="${#lists.isEmpty(row.voters) and !row.cancelled}"
+           th:text="#{matches.roster.empty}">No one has opted in yet.</p>
+        <!-- The vote-time roster: timestamps visible for EVERYONE (BV-108);
+             the order IS the queue order (earliest voters make the squad). -->
+        <details class="match-roster" th:unless="${#lists.isEmpty(row.voters) or row.cancelled}">
+          <summary th:text="${row.votersCaption}">Who's in (9) — ordered by vote time</summary>
+          <ul class="voter-list">
+            <li class="voter" th:each="voter : ${row.voters}">
+              <span class="match-player-avatar" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8.2" r="4.2"/><path d="M12 13.6c-4.6 0-8 2.6-8 6v.9h16v-.9c0-3.4-3.4-6-8-6z"/></svg>
+              </span>
+              <span class="who" th:text="${voter.fullName}">Player</span>
+              <span class="wt-pill" th:if="${voter.waiting}"
+                    th:text="#{match.waitingQueue.badge}">waiting</span>
+              <span class="when">
+                <time th:datetime="${voter.votedIso}"
+                      th:text="#{match.votedAt(${voter.votedText})}">voted Fri 18:05</time>
+              </span>
+            </li>
+          </ul>
+          <p class="hint" th:text="#{match.voters.note}">Every voter's timestamp is visible to everyone — the order is the queue order.</p>
+        </details>
+        <!-- Admin fill-in confirm (CLOSED still-DRAFT only): members +
+             guests all-or-nothing until the roster equals one active preset. -->
+        <details class="adminctl" th:if="${row.fillIn != null}">
+          <summary th:text="#{match.fillin.title}">Admin — confirm with fill-in</summary>
+          <form th:action="@{/teams/{teamId}/matches/{matchId}/confirm(teamId=${row.teamId}, matchId=${row.id})}"
+                method="post" class="ct-formgrid">
+            <input type="hidden" name="back" value="team" th:if="${teamLocked}">
+            <input type="hidden" name="team" th:each="f : ${activeFilter}" th:value="${f}" th:if="${!teamLocked}">
+            <div class="field">
+              <label th:for="'fillMembers-' + ${row.id}" th:text="#{match.fillin.members}">Add teammates (not voted)</label>
+              <select class="input" th:id="'fillMembers-' + ${row.id}" name="additionalMembers" multiple size="3">
+                <option th:each="option : ${row.fillIn.members}" th:value="${option.profileId}"
+                        th:text="${option.fullName}">Player</option>
+              </select>
+            </div>
+            <div class="field">
+              <label th:for="'fillGuests-' + ${row.id}" th:text="#{match.fillin.guests}">Guests</label>
+              <input class="input" th:id="'fillGuests-' + ${row.id}" type="number" name="guests" min="0" max="6" value="0">
+              <p class="hint" th:text="#{match.fillin.guestsHint}">Guests have no account — they fill the roster only.</p>
+            </div>
+            <button type="submit" class="btn btn-primary" th:text="#{match.fillin.submit}">Confirm match</button>
+            <p class="hint" th:text="#{match.fillin.hint}">One submit — members + guests all-or-nothing until the roster reaches exactly one active preset.</p>
+          </form>
+        </details>
       </div>
     </details>
   </section>
@@ -109,6 +180,7 @@
           <span th:replace="~{fragments/match-schedule :: range(${row.schedule})}"></span></p>
         <p class="cr-sub" th:if="${row.resultScoreA != null}"
            th:text="|${row.resultScoreA} : ${row.resultScoreB} — A: ${row.resultSideAText} · B: ${row.resultSideBText}|">3 : 1 — A: … · B: …</p>
+        <p class="cr-sub" th:if="${row.hint != null}" th:text="${row.hint}"></p>
       </div>
       <div class="cr-side">
         <span class="status-pill" th:classappend="${row.statusClass}" th:text="${row.statusText}">Started</span>
@@ -176,37 +248,15 @@
           </select>
           <p class="hint" th:text="#{match.form.team.hint}">Only teams where you're an admin are listed.</p>
         </div>
-        <fieldset class="size-radios">
-          <legend th:text="#{match.size.legend}">Required team size</legend>
-          <label class="size-opt">
-            <input type="radio" name="requiredTeamSize" value="10"
-                   th:checked="${matchDraft == null or matchDraft?.requiredTeamSize == 10}">
-            <span class="size-text"><span class="size-name" th:text="#{match.size.opt.10}">5 v 5</span><span
-              class="size-num" th:text="#{match.size.opt.players(10)}">10 players</span></span>
-          </label>
-          <label class="size-opt">
-            <input type="radio" name="requiredTeamSize" value="12"
-                   th:checked="${matchDraft?.requiredTeamSize == 12}">
-            <span class="size-text"><span class="size-name" th:text="#{match.size.opt.12}">6 v 6</span><span
-              class="size-num" th:text="#{match.size.opt.players(12)}">12 players</span></span>
-          </label>
-          <label class="size-opt is-disabled" aria-disabled="true" tabindex="-1">
-            <input type="radio" name="requiredTeamSize" value="15" disabled>
-            <span class="size-text"><span class="size-name" th:text="#{match.size.opt.tournament}">Tournament format</span><span
-              class="format-badge" th:text="#{match.size.badge.comingLater}">Coming later</span><span
-              class="size-num" th:text="#{match.size.opt.players(15)}">15 players</span></span>
-            <span class="tip" role="tooltip" th:text="#{match.size.tip.comingSoon}">Tournament formats are coming soon.</span>
-            <span class="visually-hidden" th:text="#{match.size.tip.sr}">Coming soon — not selectable yet.</span>
-          </label>
-          <label class="size-opt is-disabled" aria-disabled="true" tabindex="-1">
-            <input type="radio" name="requiredTeamSize" value="18" disabled>
-            <span class="size-text"><span class="size-name" th:text="#{match.size.opt.tournament}">Tournament format</span><span
-              class="format-badge" th:text="#{match.size.badge.comingLater}">Coming later</span><span
-              class="size-num" th:text="#{match.size.opt.players(18)}">18 players</span></span>
-            <span class="tip" role="tooltip" th:text="#{match.size.tip.comingSoon}">Tournament formats are coming soon.</span>
-            <span class="visually-hidden" th:text="#{match.size.tip.sr}">Coming soon — not selectable yet.</span>
-          </label>
-        </fieldset>
+        <!-- NO size input: the ballot resolves the size (one quiet line +
+             the reserved presets as NON-interactive "coming later" chips). -->
+        <p class="muted form-oneliner" th:text="${sizeResolvedLine}">Match size — the vote decides it.</p>
+        <div class="coming-chips" th:unless="${#lists.isEmpty(reservedBallotPresets)}">
+          <span class="muted" aria-disabled="true"
+                th:text="#{match.form.comingLabel}">Tournament formats:</span>
+          <span class="coming-chip" th:each="preset : ${reservedBallotPresets}"
+                th:text="#{match.size.opt.players(${preset})} + ' · ' + #{match.size.badge.comingLater}">15 players · coming later</span>
+        </div>
         <div class="ct-formgrid">
           <div class="field">
             <label for="matchStartDate" th:text="#{match.form.date}">Match date</label>

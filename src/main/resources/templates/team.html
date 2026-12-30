@@ -41,10 +41,13 @@
     <div class="section-head">
       <h2 th:text="#{team.players}">Players</h2>
       <span class="count-pill" th:text="${#lists.size(team.members)}">3</span>
-      <!-- ONE ghost entry point to the dedicated matches page. -->
+      <!-- Entry points: the dedicated matches page AND the match history. -->
       <a class="btn btn-ghost" style="margin-left:auto"
          th:href="@{/teams/{teamId}/matches(teamId=${team.teamId})}"
          th:text="#{team.matches.button}">Matches</a>
+      <a class="btn btn-ghost"
+         th:href="@{/teams/{teamId}/history(teamId=${team.teamId})}"
+         th:text="#{history.entryPoint}">Match history</a>
     </div>
     <ul class="player-grid">
       <li class="member-tile" th:each="member : ${team.members}"
@@ -86,11 +89,15 @@
           </form>
           <form th:action="@{/teams/{teamId}/members/{profileId}/remove(teamId=${team.teamId}, profileId=${member.profileId})}"
                 method="post" class="inline-form">
-            <!-- Eligible = colored; the last-admin edge case renders grayed AND
-                 disabled (not clickable) with the rule as the tooltip. -->
+            <!-- Eligible = colored; impossible renders grayed AND disabled
+                 (not clickable) with the rule as the tooltip. While the team
+                 has an unresolved match the removal is blocked (BV-112) —
+                 presentation only, the backend guard stays the source of
+                 truth, and the reason is NEVER tooltip-only (the visible
+                 note under the grid carries it too). -->
             <button type="submit" class="btn btn-small btn-danger"
-                    th:disabled="${member.admin && adminCount == 1}"
-                    th:title="${member.admin && adminCount == 1} ? #{team.lastAdminNote} : null"
+                    th:disabled="${(member.admin and adminCount == 1) or removalBlocked}"
+                    th:title="${removalBlocked} ? #{error.member_removal_blocked} : ((${member.admin and adminCount == 1}) ? #{team.lastAdminNote} : null)"
                     th:text="#{team.remove}">Remove</button>
           </form>
           <form th:if="${!member.claimed}" th:action="@{/teams/{teamId}/members/{profileId}/claim-link(teamId=${team.teamId}, profileId=${member.profileId})}"
@@ -117,6 +124,11 @@
     <p class="muted admin-note" th:if="${team.viewerIsAdmin}" th:text="#{team.lastAdminNote}">
       The last administrator cannot be removed or demoted.
     </p>
+    <!-- No-hover fallback (touch / keyboard): the removal-block reason is
+         guaranteed visible while the guard is active — the per-button
+         tooltip is the desktop refinement, never the sole carrier. -->
+    <p class="muted admin-note removal-blocked-note" th:if="${team.viewerIsAdmin and removalBlocked}"
+       th:text="#{team.removalBlockedNote}">Members can't be removed while the team has a draft or confirmed match.</p>
   </section>
 
   <!-- ONE-TIME invite links — mint shows the fresh link

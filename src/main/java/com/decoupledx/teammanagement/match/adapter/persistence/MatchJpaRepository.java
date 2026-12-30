@@ -18,20 +18,17 @@ interface MatchJpaRepository extends JpaRepository<MatchEntity, UUID> {
 
     List<MatchEntity> findByTeamIdInOrderByStartsAtAscIdAsc(Collection<UUID> teamIds);
 
+    boolean existsByTeamIdAndStatusIn(UUID teamId, Collection<String> statuses);
+
     /** The mutations' serialization point: row lock taken FIRST. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select m from MatchEntity m where m.id = :matchId")
     Optional<MatchEntity> lockById(@Param("matchId") UUID matchId);
 
-    /** Guarded de-confirm: only a confirmed row loses its columns. */
-    @Modifying
-    @Query("update MatchEntity m set m.confirmedAt = null, m.confirmationSource = null "
-            + "where m.id = :matchId and m.confirmedAt is not null")
-    int deConfirm(@Param("matchId") UUID matchId);
-
-    /** The finalization race decider: the FIRST caller locks kick-off. */
+    /** The finalization race decider: the FIRST caller locks kick-off —
+     *  confirmed matches only (an unconfirmed match cancels at start). */
     @Modifying
     @Query("update MatchEntity m set m.lockedAt = :lockedAt "
-            + "where m.id = :matchId and m.lockedAt is null")
+            + "where m.id = :matchId and m.lockedAt is null and m.status = 'CONFIRMED'")
     int lockKickOff(@Param("matchId") UUID matchId, @Param("lockedAt") Instant lockedAt);
 }

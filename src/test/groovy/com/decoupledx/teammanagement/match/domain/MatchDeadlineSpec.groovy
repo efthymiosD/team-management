@@ -21,7 +21,7 @@ class MatchDeadlineSpec extends Specification {
 
     def "voting closes at kick-off minus the preset's duration"() {
         when:
-        def match = Match.create(UUID.randomUUID(), START, preset, null, 10, 90,
+        def match = Match.create(UUID.randomUUID(), START, preset, null, 90,
                 UUID.randomUUID(), NOW)
 
         then:
@@ -54,14 +54,14 @@ class MatchDeadlineSpec extends Specification {
     def "a kick-off at or before the server clock is MATCH_KICKOFF_IN_PAST"() {
         when: "strictly in the past"
         Match.create(UUID.randomUUID(), Instant.parse("2026-09-01T09:00:00Z"),
-                MatchClosePreset.KICKOFF, null, 10, 90, UUID.randomUUID(), NOW)
+                MatchClosePreset.KICKOFF, null, 90, UUID.randomUUID(), NOW)
 
         then:
         def past = thrown(BusinessException)
         past.errorCode() == ErrorCode.MATCH_KICKOFF_IN_PAST
 
         when: "exactly now — equality rejects too (de facto unselectable)"
-        Match.create(UUID.randomUUID(), NOW, MatchClosePreset.KICKOFF, null, 10, 90,
+        Match.create(UUID.randomUUID(), NOW, MatchClosePreset.KICKOFF, null, 90,
                 UUID.randomUUID(), NOW)
 
         then:
@@ -69,27 +69,29 @@ class MatchDeadlineSpec extends Specification {
 
         when: "strictly future is accepted (one second past the clock)"
         def match = Match.create(UUID.randomUUID(), NOW.plusSeconds(1),
-                MatchClosePreset.KICKOFF, null, 10, 90, UUID.randomUUID(), NOW)
+                MatchClosePreset.KICKOFF, null, 90, UUID.randomUUID(), NOW)
 
         then:
         match.getVotingClosesAt() == NOW.plusSeconds(1)
     }
 
-    def "a created match is unconfirmed, unlocked and sized from the option set"() {
+    def "a created match is DRAFT with an OPEN ballot, unconfirmed and unlocked"() {
         when:
         def match = Match.create(UUID.randomUUID(), START, MatchClosePreset.KICKOFF,
-                "Friday game", 12, 90, UUID.randomUUID(), NOW)
+                "Friday game", 90, UUID.randomUUID(), NOW)
 
         then:
         match.getConfirmedAt() == null
         match.getConfirmationSource() == null
         match.getLockedAt() == null
-        match.getRequiredTeamSize() == MatchTeamSize.TWELVE
+        match.getStatus() == MatchStatus.DRAFT
+        match.getBallotState() == BallotState.OPEN
+        match.getConfirmedSize() == null
     }
 
     def "a blank label is stored as none and an oversized label is rejected"() {
         expect:
-        Match.create(UUID.randomUUID(), START, MatchClosePreset.KICKOFF, label, 10, 90,
+        Match.create(UUID.randomUUID(), START, MatchClosePreset.KICKOFF, label, 90,
                 UUID.randomUUID(), NOW).getLabel() == stored
 
         where:

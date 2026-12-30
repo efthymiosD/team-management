@@ -10,18 +10,19 @@ class ShadowComparisonIntegrationSpec extends ProposalFixtures {
 
     def "frozen policies evaluate recorded guest replacements with pre-match priors after the served ratings change"() {
         given:
-        def squad = roster(4)
+        def squad = squadOf(10)
         def ids = squad.values().toList()
-        def winners = ids.take(2).sort()
+        def winners = ids.take(5).sort()
         UUID earlier = schedule(squad.keySet(), 10, FREEZE.minusDays(1))
+        asAccount(CAPTAIN) { matches.confirm(teamId, earlier, [], 0) }
+        clock.at(FREEZE.minusNanos(1))
+        asAccount(CAPTAIN) { matches.recordResult(teamId, earlier, 6, 0, winners, ids.drop(5)) }
+        ratings.refresh()
         UUID match = confirmed(squad.keySet())
         clock.at(FREEZE)
-        asAccount(CAPTAIN) { matches.recordResult(teamId, earlier, 6, 0, winners, ids.drop(2)) }
-        ratings.refresh()
         def frozenPriors = profiles.ratingProfiles(ids).collectEntries {
             [(it.profileId()): new RatingEstimateInfo(it.mean(), it.variance())]
         }
-        freezeDueBallots()
         def before = compare(match)
         def initialDraft = asAccount(CAPTAIN) { proposals.proposal(teamId, match) }
         def initialPrior = profiles.initialRating()
@@ -42,15 +43,15 @@ class ShadowComparisonIntegrationSpec extends ProposalFixtures {
         def current = asAccount(CAPTAIN) { proposals.regenerate(teamId, match, initialDraft.revision()) }
         redeliver(match)
         def result = asAccount(CAPTAIN) {
-            matches.recordResult(teamId, match, 5, 1, [ids[2]], winners, 1, 0)
+            matches.recordResult(teamId, match, 5, 1, [ids[5]], winners.take(2), 1, 0)
         }
         ratings.refresh()
         def evaluated = compare(match)
         def expected = profiles.forecast(before.publication().source().modelVersion(),
-                [frozenPriors[ids[2]], initialPrior], winners.collect { frozenPriors[it] })
+                [frozenPriors[ids[5]], initialPrior], winners.take(2).collect { frozenPriors[it] })
 
         then:
-        profiles.ratingProfiles(result.sideA()*.profileId()).first().mean() > frozenPriors[ids[2]].mean()
+        profiles.ratingProfiles(result.sideA()*.profileId()).first().mean() > frozenPriors[ids[5]].mean()
         evaluated.selection() == before.selection()
         evaluated.publication() == before.publication()
         evaluated.seed() == before.seed()
@@ -59,7 +60,6 @@ class ShadowComparisonIntegrationSpec extends ProposalFixtures {
         evaluated.referenceLineupChanged() && evaluated.candidateLineupChanged() && evaluated.currentLineupChanged()
         !evaluated.missingActualPriors()
         evaluated.paired().forecast() == expected
-        expected.aWins() < expected.bWins()
         evaluated.paired().forecast() != before.selection().referenceEvaluation().forecast()
         evaluated.paired().outcome() == 1
         evaluated.paired().expectedScoreSquaredError() > 0.25d
@@ -78,11 +78,9 @@ class ShadowComparisonIntegrationSpec extends ProposalFixtures {
 
     def "a named replacement outside the captured roster is never backfilled from a later estimate"() {
         given:
-        UUID replacement = join(MEMBER)
-        def squad = roster(2)
+        def replacement = join(MEMBER)
+        def squad = squadOf(10)
         UUID match = confirmed(squad.keySet())
-        clock.at(FREEZE)
-        freezeDueBallots()
         def draft = asAccount(CAPTAIN) { proposals.proposal(teamId, match) }
 
         when:

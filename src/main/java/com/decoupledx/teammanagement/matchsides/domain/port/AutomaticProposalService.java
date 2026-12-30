@@ -1,8 +1,8 @@
 package com.decoupledx.teammanagement.matchsides.domain.port;
 
-import com.decoupledx.teammanagement.match.adapter.api.MatchBallotFrozen;
+import com.decoupledx.teammanagement.match.adapter.api.MatchBallotClosed;
 
 public interface AutomaticProposalService {
 
-    void ballotFrozen(MatchBallotFrozen event);
+    void ballotClosed(MatchBallotClosed event);
 }

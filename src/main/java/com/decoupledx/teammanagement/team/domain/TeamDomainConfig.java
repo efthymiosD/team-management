@@ -3,6 +3,7 @@ package com.decoupledx.teammanagement.team.domain;
 import com.decoupledx.common.transaction.TransactionRunner;
 import com.decoupledx.teammanagement.identity.adapter.api.CurrentAccountApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
+import com.decoupledx.teammanagement.team.adapter.api.UnresolvedMatchGuard;
 import com.decoupledx.teammanagement.team.domain.port.CreateTeamService;
 import com.decoupledx.teammanagement.team.domain.port.ProfileClaimService;
 import com.decoupledx.teammanagement.team.domain.port.TeamAdministrationService;
@@ -56,8 +57,10 @@ class TeamDomainConfig {
     @Bean
     TeamAdministrationService teamAdministrationService(TeamPermissionsService permissions,
                                                         PlayerProfileApi players, TeamMembershipRepository memberships,
-                                                        TeamViewsService views, TransactionRunner tx) {
-        return new TeamAdministrationServiceImpl(permissions, players, memberships, views, tx);
+                                                        UnresolvedMatchGuard unresolvedMatches, TeamViewsService views,
+                                                        TransactionRunner tx) {
+        return new TeamAdministrationServiceImpl(permissions, players, memberships,
+                unresolvedMatches, views, tx);
     }
 
     @Bean

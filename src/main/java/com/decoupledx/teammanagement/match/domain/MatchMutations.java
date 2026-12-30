@@ -11,11 +11,9 @@ import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 
-/**
- * The state machine's shared mutation plumbing (evaluated in one place):
- * the locking read (the serialization point), the kick-off precedence
- * gate, the live opt-in count and the post-mutation view facts.
- */
+/// The state machine's shared mutation plumbing (evaluated in one place):
+/// the locking read (the serialization point), the kick-off precedence
+/// gate, the live vote count and the post-mutation view facts.
 @RequiredArgsConstructor
 class MatchMutations {
 
@@ -23,7 +21,7 @@ class MatchMutations {
     private final MatchBallotRepository ballots;
     private final MatchViewsService views;
 
-    /** The locking read — re-evaluate the state machine only AFTER it. */
+    /// The locking read — re-evaluate the state machine only AFTER it.
     MatchDataValue lockedMatch(UUID teamId, UUID matchId) {
         MatchDataValue match = matches.lock(matchId);
         if (match == null || !match.teamId().equals(teamId)) {
@@ -32,29 +30,23 @@ class MatchMutations {
         return match;
     }
 
-    /** Every ballot/confirm/size mutation reports kick-off first. */
+    /// Every ballot/confirm/cancel mutation reports kick-off first.
     static void requireBeforeKickOff(MatchDataValue match, Instant now) {
         if (!now.isBefore(match.startsAt())) {
             throw new BusinessException(ErrorCode.MATCH_KICKED_OFF);
         }
     }
 
-    static void requireBeforeBallotFreeze(MatchDataValue match, Instant now) {
-        if (match.confirmedAt() != null && match.ballotFreezeAt() != null
-                && !now.isBefore(match.ballotFreezeAt())) {
-            throw new BusinessException(ErrorCode.VOTING_CLOSED);
-        }
-    }
-
-    /** The live opt-in count, read inside the mutation's tx. */
+    /// The live vote count, read inside the mutation's tx.
     int optIns(UUID matchId) {
         return ballots.ballotCounts(List.of(matchId)).getOrDefault(matchId, 0);
     }
 
-    /** The post-mutation member-facing view (mutations are pre-kick-off). */
+    /// The post-mutation member-facing view (mutations are pre-kick-off).
     MatchInfo view(MatchDataValue post, UUID viewerProfileId, Instant now) {
         return views.detail(post,
                 ballots.ballotMatchIdsOf(List.of(post.id()), viewerProfileId).contains(post.id()),
-                optIns(post.id()), null, now);
+                optIns(post.id()), ballots.liveRosters(List.of(post.id()))
+                        .getOrDefault(post.id(), List.of()), null, now);
     }
 }

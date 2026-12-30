@@ -9,7 +9,6 @@ import com.decoupledx.teammanagement.match.domain.port.MatchDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchRepository;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -17,9 +16,11 @@ import lombok.RequiredArgsConstructor;
 
 /// The participation-voting use case. One tx per mutation: take the match
 /// row's locking read (the serialization point), re-evaluate the state machine
-/// post-lock, then act. Constraint races NEVER recover mid-transaction (the
-/// 23P01 flow ends with the translated 409 — AGENTS.md aborted-transaction
-/// rule).
+/// post-lock, then act. Voting is possible in OPEN and SOFT_LOCKED (the
+/// smallest active preset met — over-voting allowed); a CLOSED ballot rejects
+/// and stays closed — member removals are blocked while a match is unresolved.
+/// Constraint races NEVER recover mid-transaction (the 23P01 flow ends with
+/// the translated 409 — AGENTS.md aborted-transaction rule).
 @RequiredArgsConstructor
 class MatchBallotServiceImpl implements MatchBallotService {
 
@@ -27,10 +28,9 @@ class MatchBallotServiceImpl implements MatchBallotService {
     private final MatchMutations mutations;
     private final MatchRepository matches;
     private final MatchBallotRepository ballots;
-    private final MatchViewsService views;
+    private final MatchBallotSettings settings;
     private final Clock clock;
     private final TransactionRunner tx;
-    private final Duration freezeLead;
 
     @Override
     public MatchInfo optIn(UUID teamId, UUID matchId) {
@@ -39,23 +39,19 @@ class MatchBallotServiceImpl implements MatchBallotService {
             MatchDataValue match = mutations.lockedMatch(teamId, matchId);
             Instant now = clock.instant();
             MatchMutations.requireBeforeKickOff(match, now);
-            MatchMutations.requireBeforeBallotFreeze(match, now);
+            requireMutable(match);
             requireOpenWindow(match, now);
-            if (match.confirmedAt() != null) {
-                throw new BusinessException(ErrorCode.MATCH_ALREADY_CONFIRMED);
-            }
             ballots.record(matchId, viewer, now.truncatedTo(ChronoUnit.MICROS));
-            int optIns = mutations.optIns(matchId);
-            MatchDataValue post = match;
-            if (optIns >= match.requiredTeamSize()) {
-                // Inclusive: the size-th opt-in confirms lazily (source
-                // QUORUM) in the SAME tx — further opt-ins see the
-                // confirmation (rule 5).
-                Match aggregate = Match.from(match);
-                aggregate.confirm(MatchConfirmationSource.QUORUM, now, freezeLead);
-                post = matches.save(aggregate.toData());
+            int votes = mutations.optIns(matchId);
+            var aggregate = Match.from(match);
+            // Inclusive: the vote reaching the smallest active preset marks
+            // the ballot SOFT_LOCKED (a UI signal — over-voting continues).
+            if (BallotState.OPEN.name().equals(match.ballotState())
+                    && votes >= settings.smallestPreset()) {
+                aggregate.ballotToSoftLocked();
+                matches.save(aggregate.toData());
             }
-            return views.detail(post, true, optIns, null, now);
+            return mutations.view(aggregate.toData(), viewer, now);
         });
     }
 
@@ -66,16 +62,19 @@ class MatchBallotServiceImpl implements MatchBallotService {
             MatchDataValue match = mutations.lockedMatch(teamId, matchId);
             Instant now = clock.instant();
             MatchMutations.requireBeforeKickOff(match, now);
-            MatchMutations.requireBeforeBallotFreeze(match, now);
+            requireMutable(match);
             requireOpenWindow(match, now);
             if (!ballots.remove(matchId, viewer)) {
                 throw new BusinessException(ErrorCode.NO_BALLOT_RECORDED);
             }
-            if (match.confirmedAt() != null) {
-                // The retraction de-confirms — the guarded UPDATE runs in
-                // the SAME tx as the delete; the match row lock makes
-                // the ordering race structurally impossible.
-                matches.deConfirm(matchId);
+            int votes = mutations.optIns(matchId);
+            // Uneven rule: the withdrawal dropped the count below the met
+            // preset level — the ballot returns to OPEN.
+            if (BallotState.SOFT_LOCKED.name().equals(match.ballotState())
+                    && votes < settings.smallestPreset()) {
+                var aggregate = Match.from(match);
+                aggregate.ballotToOpen();
+                matches.save(aggregate.toData());
             }
             return null;
         });
@@ -84,6 +83,12 @@ class MatchBallotServiceImpl implements MatchBallotService {
     /// The window (inclusive close) — the kick-off gate ran first.
     private static void requireOpenWindow(MatchDataValue match, Instant now) {
         if (!now.isBefore(match.votingClosesAt())) {
+            throw new BusinessException(ErrorCode.VOTING_CLOSED);
+        }
+    }
+
+    private static void requireMutable(MatchDataValue match) {
+        if (!MatchStatus.DRAFT.name().equals(match.status())) {
             throw new BusinessException(ErrorCode.VOTING_CLOSED);
         }
     }

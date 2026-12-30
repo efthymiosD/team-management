@@ -2,7 +2,7 @@ package com.decoupledx.teammanagement.matchsides.domain;
 
 import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.common.transaction.TransactionRunner;
-import com.decoupledx.teammanagement.match.adapter.api.MatchBallotFreezeApi;
+import com.decoupledx.teammanagement.match.adapter.api.MatchBallotCloseApi;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalRepository;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalService;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalStateDataValue;
@@ -17,7 +17,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 class ProposalServiceImpl implements ProposalService {
 
-    private final MatchBallotFreezeApi matches;
+    private final MatchBallotCloseApi matches;
     private final ProposalRepository proposals;
     private final ProposalViewsService views;
     private final ProposalSnapshotsService snapshots;
@@ -118,7 +118,7 @@ class ProposalServiceImpl implements ProposalService {
             throw new BusinessException(ErrorCode.PROPOSAL_ALREADY_FINALIZED);
         }
         requireRevision(state, revision);
-        if (matches.frozenRoster(teamId, matchId).filter(ProposalEligibility::eligible).isEmpty()) {
+        if (matches.closeRecord(teamId, matchId).filter(ProposalEligibility::eligible).isEmpty()) {
             throw new BusinessException(ErrorCode.PROPOSAL_INPUTS_UNAVAILABLE);
         }
         return state;

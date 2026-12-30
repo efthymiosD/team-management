@@ -120,9 +120,9 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.update("UPDATE teams SET logo_path = '/uploads/logo-a.png' WHERE id = ?",
                 UUID.fromString(teamA))
         def matchA = createdMatchId("admin-1", teamA,
-                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
         def matchB = createdMatchId("admin-2", teamB,
-                '{"startsAt":"2026-09-06T15:00:00Z","requiredTeamSize":12,"durationMinutes":90}')
+                '{"startsAt":"2026-09-06T15:00:00Z","durationMinutes":90}')
         optIn("member-1", teamA, matchA)
 
         when: "the viewer reads the aggregate"
@@ -143,7 +143,9 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
         and: "kick-off ascending across teams"
         info.matches()[0].match().id().toString() == matchA
 
-        when: "the viewer is REMOVED from team A (hard membership delete)"
+        when: "the viewer is REMOVED from team A (hard membership delete; the match is cancelled first — the safeguard)"
+        mvc.perform(post("/api/teams/" + teamA + "/matches/" + matchA + "/cancel")
+                .with(JwtSupport.account("admin-1"))).andExpect(status().isOk())
         def viewerProfileId = myProfileIdOf("member-1", teamA)
         mvc.perform(delete("/api/teams/" + teamA + "/members/" + viewerProfileId)
                 .with(JwtSupport.account("admin-1"))).andExpect(status().isNoContent())
@@ -160,9 +162,9 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
         addMember("admin-1", "member-1", teamA)
         addMember("admin-2", "member-1", teamB)
         createdMatchId("admin-1", teamA,
-                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
         createdMatchId("admin-2", teamB,
-                '{"startsAt":"2026-09-06T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-06T15:00:00Z","durationMinutes":90}')
         def foreignTeam = teamIdOf("admin-3", "Outsiders FC")
 
         when: "the filter names one of the viewer's teams"
@@ -190,16 +192,16 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
         def teamA = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamA)
         def openUnvoted = createdMatchId("admin-1", teamA,
-                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
         def openVoted = createdMatchId("admin-1", teamA,
-                '{"startsAt":"2026-09-06T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-06T15:00:00Z","durationMinutes":90}')
         optIn("member-1", teamA, openVoted)
         def confirmedVoted = createdMatchId("admin-1", teamA,
-                '{"startsAt":"2026-09-07T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-07T15:00:00Z","durationMinutes":90}')
         optIn("member-1", teamA, confirmedVoted)
         seedConfirmation(confirmedVoted)
         def started = createdMatchId("admin-1", teamA,
-                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-08T15:00:00Z","durationMinutes":90}')
         seedBallot(started, myProfileIdOf("member-1", teamA))
         shiftToPast(started)
 
@@ -225,8 +227,9 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
         def teamA = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamA)
         def matchId = createdMatchId("admin-1", teamA,
-                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-08T15:00:00Z","durationMinutes":90}')
         seedBallot(matchId, myProfileIdOf("member-1", teamA))
+        seedConfirmation(matchId)
         shiftToPast(matchId)
 
         when:
@@ -288,18 +291,18 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
         addMember("admin-1", "member-1", first)
         addMember("admin-2", "member-1", second)
         createdMatchId("admin-1", first,
-                '{"startsAt":"2026-09-05T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
         createdMatchId("admin-2", second,
-                '{"startsAt":"2026-09-06T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-06T15:00:00Z","durationMinutes":90}')
         def queriesWithTwo = aggregateQueryCount()
         def third = teamIdOf("admin-3", "Outsiders FC")
         def fourth = teamIdOf("admin-4", "Veterans FC")
         addMember("admin-3", "member-1", third)
         addMember("admin-4", "member-1", fourth)
         createdMatchId("admin-3", third,
-                '{"startsAt":"2026-09-07T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-07T15:00:00Z","durationMinutes":90}')
         createdMatchId("admin-4", fourth,
-                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-08T15:00:00Z","durationMinutes":90}')
         def queriesWithFour = aggregateQueryCount()
 
         expect: "double the teams AND the matches — zero additional queries (no N+1)"
@@ -351,8 +354,10 @@ class MyMatchesIntegrationSpec extends PostgresIntegrationSpec {
                 UUID.fromString(matchId))
     }
 
+    /** The kick-off finalization fixture: only a CONFIRMED match finalizes. */
     void seedConfirmation(String matchId) {
-        jdbc.update("UPDATE matches SET confirmed_at = now(), confirmation_source = 'QUORUM' "
+        jdbc.update("UPDATE matches SET status = 'CONFIRMED', ballot_state = 'CLOSED', "
+                + "confirmed_at = now(), confirmation_source = 'AUTO', confirmed_size = 10 "
                 + "WHERE id = ?", UUID.fromString(matchId))
     }
 }

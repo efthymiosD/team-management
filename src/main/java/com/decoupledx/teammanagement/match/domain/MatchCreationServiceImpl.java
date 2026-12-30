@@ -23,7 +23,7 @@ class MatchCreationServiceImpl implements MatchCreationService {
 
     @Override
     public MatchInfo create(UUID teamId, Instant startsAt, String closesPreset, String label,
-            int requiredTeamSize, Integer durationMinutes) {
+            Integer durationMinutes) {
         // The team gate is cheap reads (the team module's own view); the write
         // is ONE tx, clock reads stay outside the tx boundary.
         UUID createdBy = permissions.requireMatchAdmin(teamId);
@@ -36,8 +36,7 @@ class MatchCreationServiceImpl implements MatchCreationService {
         kickOffSlots.validateInstant(startsAt);
         Integer duration = durationRules.validate(durationMinutes);
         return tx.run(() -> {
-            Match match = Match.create(teamId, startsAt, preset, label, requiredTeamSize,
-                    duration, createdBy, now);
+            Match match = Match.create(teamId, startsAt, preset, label, duration, createdBy, now);
             MatchDataValue saved = matches.save(match.toData());
             return views.created(saved, now);
         });

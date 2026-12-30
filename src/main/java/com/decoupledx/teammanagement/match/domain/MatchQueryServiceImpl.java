@@ -54,6 +54,7 @@ class MatchQueryServiceImpl implements MatchQueryService {
         return views.list(teamMatches,
                 ballots.ballotCounts(matchIds),
                 ballots.ballotMatchIdsOf(matchIds, viewer),
+                ballots.liveRosters(matchIds),
                 matches.snapshotsByMatches(kickedOff),
                 now);
     }
@@ -97,6 +98,7 @@ class MatchQueryServiceImpl implements MatchQueryService {
         return views.detail(match,
                 ballots.ballotMatchIdsOf(List.of(matchId), viewer).contains(matchId),
                 ballots.ballotCounts(List.of(matchId)).getOrDefault(matchId, 0),
+                ballots.liveRosters(List.of(matchId)).getOrDefault(matchId, List.of()),
                 kickedOff ? matches.snapshotsByMatches(List.of(matchId)).get(matchId) : null,
                 now);
     }
@@ -159,7 +161,7 @@ class MatchQueryServiceImpl implements MatchQueryService {
     private MatchWithTeamInfo withTeam(MatchDataValue match, TeamDirectoryInfo team,
             boolean myBallot, int ballotCount, List<MatchParticipantDataValue> snapshot,
             List<MatchParticipantDataValue> liveRoster, Instant now) {
-        MatchInfo info = views.detail(match, myBallot, ballotCount, snapshot, now);
+        MatchInfo info = views.detail(match, myBallot, ballotCount, liveRoster, snapshot, now);
         return new MatchWithTeamInfo(info, team.teamId(), team.name(), team.logoPath(),
                 team.admin(), match.closesPreset(), !now.isBefore(match.startsAt()), views.participants(liveRoster));
     }
