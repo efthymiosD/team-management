@@ -92,20 +92,23 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
         }
     }
 
-    String createdMatchId(String adminAccount, String teamId, int requiredTeamSize) {
+    String createdMatchId(String adminAccount, String teamId) {
         json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"startsAt":"2026-09-05T18:30:00Z","requiredTeamSize":' + requiredTeamSize + ',"durationMinutes":90}'))
+                .content('{"startsAt":"2026-09-05T18:30:00Z","durationMinutes":90}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString).get("id").textValue()
     }
 
     /** Simulates the clock advancing past kick-off, then freezes the roster. */
     void kickOff(String matchId) {
-        jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
+jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ?, "
+                + "status = 'CONFIRMED', ballot_state = 'CLOSED', confirmed_at = ?, "
+                + "confirmation_source = 'AUTO', confirmed_size = 10 WHERE id = ?",
                 OffsetDateTime.ofInstant(Instant.parse("2026-08-30T18:00:00Z"), ZoneOffset.UTC),
                 OffsetDateTime.ofInstant(Instant.parse("2026-08-30T17:00:00Z"), ZoneOffset.UTC),
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-29T18:00:00Z"), ZoneOffset.UTC),
                 UUID.fromString(matchId))
         mvc.perform(get("/api/teams/{teamId}/matches/{matchId}",
                 jdbc.queryForObject("SELECT team_id::text FROM matches WHERE id = ?", String,
@@ -137,7 +140,7 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
     def "a team admin records the final score post-kick-off; stats derive via the reaction (BV-001)"() {
         given: "a kicked-off size-10 match whose snapshot holds ten opted-in players"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
-        def matchId = createdMatchId("admin-1", teamId, 10)
+        def matchId = createdMatchId("admin-1", teamId)
         def optIns = seedOptIns("admin-1", teamId, matchId, 10)
         kickOff(matchId)
         def sideA = optIns[0..4]
@@ -208,9 +211,9 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
         given:
         def team = teamIdOf("admin-1", "Career team")
         def otherTeam = teamIdOf("admin-1", "Other team")
-        def firstMatch = createdMatchId("admin-1", team, 10)
+        def firstMatch = createdMatchId("admin-1", team)
         def roster = seedOptIns("admin-1", team, firstMatch, 2)
-        def otherMatch = createdMatchId("admin-1", otherTeam, 10)
+        def otherMatch = createdMatchId("admin-1", otherTeam)
         def otherRoster = seedOptIns("admin-1", otherTeam, otherMatch, 2)
         kickOff(firstMatch)
         kickOff(otherMatch)
@@ -227,7 +230,7 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
         when:
         mvc.perform(post("/api/teams/{teamId}/seasons/end", team).with(JwtSupport.account("admin-1")))
                 .andExpect(status().is2xxSuccessful())
-        def secondMatch = createdMatchId("admin-1", team, 10)
+        def secondMatch = createdMatchId("admin-1", team)
         jdbc.update("""
                 INSERT INTO match_ballots (match_id, profile_id, voted_at)
                 SELECT ?, profile_id, voted_at FROM match_ballots WHERE match_id = ?
@@ -299,7 +302,7 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
         given: "a kicked-off match and a claimed member of the team"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
-        def matchId = createdMatchId("admin-1", teamId, 10)
+        def matchId = createdMatchId("admin-1", teamId)
         def optIns = seedOptIns("admin-1", teamId, matchId, 2)
         kickOff(matchId)
         def body = '{"scoreA":3,"scoreB":1,"sideA":["' + optIns[0] + '"],"sideB":["' + optIns[1] + '"]}'
@@ -319,7 +322,7 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
     def "a result cannot be recorded before kick-off (BV-003)"() {
         given: "a future match with opt-ins but no frozen snapshot yet"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
-        def matchId = createdMatchId("admin-1", teamId, 10)
+        def matchId = createdMatchId("admin-1", teamId)
         def optIns = seedOptIns("admin-1", teamId, matchId, 2)
         when:
         record("admin-1", teamId, matchId,
@@ -334,7 +337,7 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
     def "a duplicate participant across the two sides is rejected (BV-004)"() {
         given: "a kicked-off match with two snapshot players"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
-        def matchId = createdMatchId("admin-1", teamId, 10)
+        def matchId = createdMatchId("admin-1", teamId)
         def optIns = seedOptIns("admin-1", teamId, matchId, 2)
         kickOff(matchId)
         when:
@@ -351,7 +354,7 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
         given: "a kicked-off match with two snapshot players and a pending member of another team"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         def otherTeam = teamIdOf("admin-2", "Other team")
-        def matchId = createdMatchId("admin-1", teamId, 10)
+        def matchId = createdMatchId("admin-1", teamId)
         def optIns = seedOptIns("admin-1", teamId, matchId, 2)
         def outsider = mvc.perform(post("/api/teams/" + otherTeam + "/members")
                 .with(JwtSupport.account("admin-2"))
@@ -379,7 +382,7 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
     def "scores must be nonnegative integers; bean validation fails the rest (BV-006)"() {
         given: "a kicked-off match with two snapshot players"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
-        def matchId = createdMatchId("admin-1", teamId, 10)
+        def matchId = createdMatchId("admin-1", teamId)
         def optIns = seedOptIns("admin-1", teamId, matchId, 2)
         kickOff(matchId)
         def sides = '"sideA":["' + optIns[0] + '"],"sideB":["' + optIns[1] + '"]'
@@ -398,7 +401,7 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
     def "the result read is honest about an unrecorded match"() {
         given: "a kicked-off match without a recorded result"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
-        def matchId = createdMatchId("admin-1", teamId, 10)
+        def matchId = createdMatchId("admin-1", teamId)
         seedOptIns("admin-1", teamId, matchId, 2)
         kickOff(matchId)
         expect:

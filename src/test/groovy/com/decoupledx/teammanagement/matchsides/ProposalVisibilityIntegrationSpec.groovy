@@ -9,8 +9,6 @@ class ProposalVisibilityIntegrationSpec extends ProposalFixtures {
         given:
         join(MEMBER)
         UUID match = confirmed([CAPTAIN, MEMBER])
-        clock.at(FREEZE)
-        freezeDueBallots()
 
         when:
         def local = asAccount(CAPTAIN) { proposals.proposal(teamId, match) }

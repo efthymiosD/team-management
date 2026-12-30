@@ -3,19 +3,17 @@ package com.decoupledx.teammanagement.webui;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * The flash-carried creation draft (input-preservation rule): the RAW posted
- * values re-render into the enforced selects (day re-selected, slot
- * re-marked, preset radio re-marked, team re-marked on the aggregate), and
- * the per-field translated errors render as inline hints — a failed submit
- * never shows stored state instead of the typed draft.
- */
+/// ONE creation form persisting the full visible state:
+/// EVERYTHING is validated before any call — a failed submit re-renders
+/// the TYPED draft with per-field hints, never stored state. There is NO
+/// size input: a confirmed match's size always resolves from the ballot
+/// presets (the retired {@code requiredTeamSize} radios are gone from the
+/// form and this draft with them).
 record MatchDraft(
         String startDate,
         String startTime,
         String closesPreset,
         String label,
-        Integer requiredTeamSize,
         Integer durationMinutes,
         UUID teamId,
         Map<String, String> fieldErrors) {
@@ -25,6 +23,5 @@ record MatchDraft(
     static final String FIELD_START_DATE = "startDate";
     static final String FIELD_START_TIME = "startTime";
     static final String FIELD_LABEL = "label";
-    static final String FIELD_SIZE = "size";
     static final String FIELD_TEAM = "team";
 }

@@ -1,29 +1,30 @@
 package com.decoupledx.teammanagement.match.domain.port;
 
 import com.decoupledx.teammanagement.match.adapter.api.MatchInfo;
+import java.util.List;
 import java.util.UUID;
 
-/**
- * The team-admin match lifecycle use cases (rules 4/7/8). "me"-scoped,
- * admin-gated INSIDE the domain (ADR-0002); every mutation serializes on the
- * match row's locking read and re-evaluates the state machine post-lock
- *, so the returned view is always the post-change state.
- */
+/// The team-admin match lifecycle use cases. "me"-scoped, admin-gated INSIDE
+/// the domain (ADR-0002); every mutation serializes on the match row's
+/// locking read and re-evaluates the state machine post-lock, so the
+/// returned view is always the post-change state.
 public interface MatchAdministrationService {
 
-    /**
-     * Manual confirm: until kick-off, below the required size, also on a
-     * past-close unconfirmed match; IDEMPOTENT on an already-confirmed
-     * match (never a 409, never a re-stamp).
-     */
-    MatchInfo confirm(UUID teamId, UUID matchId);
+    /// Manual confirmation. BEFORE the close time the ballot must be
+    /// SOFT\_LOCKED — confirming closes it early (capture + close event).
+    /// AFTER the close time the fill-in flow applies: the payload's
+    /// additional members (non-voting teammates) and guests extend the
+    /// captured roster until it equals exactly one active preset (no close
+    /// event — the confirmed roster is the reporting fallback). An already
+    /// confirmed match rejects with 409.
+    MatchInfo confirm(UUID teamId, UUID matchId, List<UUID> additionalMembers, Integer guests);
 
-    /**
-     * The admin size change: allowed iff optIns ≤ newSize (lower bound →
-     * 409 MATCH_TEAM_SIZE_BELOW_OPTINS, state untouched); the unified
-     * outcome — confirmed iff optIns ≥ newSize (any window state), otherwise
-     * voting reopens, window OPEN only (a past-close frozen state is never
-     * undone).
-     */
-    MatchInfo changeTeamSize(UUID teamId, UUID matchId, int requiredTeamSize);
+    /// Admin cancel before start; the ballot closes immediately.
+    MatchInfo cancel(UUID teamId, UUID matchId);
+
+    /// Replaces a rostered member of a CONFIRMED match (a resignation):
+    /// match and ballot states stay unchanged; the close record is
+    /// re-captured and the close event re-published (the proposal retrigger).
+    /// `inProfileId` NULL replaces the member with one guest.
+    MatchInfo replaceRosterMember(UUID teamId, UUID matchId, UUID outProfileId, UUID inProfileId);
 }

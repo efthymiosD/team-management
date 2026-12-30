@@ -670,9 +670,9 @@ class GlobalRatingReplayIntegrationSpec extends PostgresIntegrationSpec {
     private UUID kickoff(UUID teamId, OffsetDateTime at, List<UUID> ids) {
         UUID match = UUID.randomUUID()
         jdbc.update("""
-                INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size,
-                    duration_minutes, created_by, locked_at)
-                VALUES (?, ?, ?, ?, 10, 90, ?, ?)
+                INSERT INTO matches (id, team_id, starts_at, voting_closes_at, status, ballot_state,
+                    confirmed_size, confirmation_source, duration_minutes, created_by, locked_at)
+                VALUES (?, ?, ?, ?, 'CONFIRMED', 'CLOSED', 10, 'AUTO', 90, ?, ?)
                 """, match, teamId, at, at, actorId(), at)
         ids.each { id ->
             jdbc.update("""

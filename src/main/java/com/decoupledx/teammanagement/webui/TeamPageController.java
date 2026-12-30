@@ -9,6 +9,7 @@ import com.decoupledx.teammanagement.ranking.adapter.api.RankingApi;
 import com.decoupledx.teammanagement.season.adapter.api.SeasonApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
+import com.decoupledx.teammanagement.team.adapter.api.UnresolvedMatchGuard;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.Period;
@@ -51,6 +52,7 @@ class TeamPageController {
     private final TeamApi teamApi;
     private final SeasonApi seasonApi;
     private final RankingApi rankingApi;
+    private final UnresolvedMatchGuard unresolvedMatches;
     private final WebMessages messages;
     private final Uploads uploads;
     private final Countries countries;
@@ -77,6 +79,11 @@ class TeamPageController {
                     .map(m -> m.profileId().toString())
                     .collect(Collectors.toSet());
             model.addAttribute("birthdayIds", birthdayIds);
+            // The removal guard is PRESENTATION ONLY (BV-112): while the team
+            // has an unresolved match the Remove affordance renders greyed +
+            // disabled; the backend guard stays the source of truth.
+            model.addAttribute("removalBlocked",
+                    team.viewerIsAdmin() && unresolvedMatches.hasUnresolved(teamId));
             // The invite card lists the ACTIVE one-time invites (no
             // raw tokens — hash-only storage); the mint flash carries the
             // freshly minted link exactly once.

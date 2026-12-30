@@ -77,15 +77,18 @@ class ResultConcurrencySpec extends PostgresIntegrationSpec {
         json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"startsAt":"2026-09-05T18:30:00Z","requiredTeamSize":10,"durationMinutes":90}'))
+                .content('{"startsAt":"2026-09-05T18:30:00Z","durationMinutes":90}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString).get("id").textValue()
     }
 
     void kickOff(String matchId) {
-        jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
+jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ?, "
+                + "status = 'CONFIRMED', ballot_state = 'CLOSED', confirmed_at = ?, "
+                + "confirmation_source = 'AUTO', confirmed_size = 10 WHERE id = ?",
                 OffsetDateTime.ofInstant(Instant.parse("2026-08-30T18:00:00Z"), ZoneOffset.UTC),
                 OffsetDateTime.ofInstant(Instant.parse("2026-08-30T17:00:00Z"), ZoneOffset.UTC),
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-29T18:00:00Z"), ZoneOffset.UTC),
                 UUID.fromString(matchId))
         def teamId = jdbc.queryForObject(
                 "SELECT team_id::text FROM matches WHERE id = ?", String, UUID.fromString(matchId))

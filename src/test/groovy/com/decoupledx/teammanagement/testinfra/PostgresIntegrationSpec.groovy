@@ -22,7 +22,7 @@ import spock.lang.Specification
 @SpringBootTest(properties = [
         "app.clock.fixed-instant=2026-09-01T10:00:00Z",
         "app.security.issuer-uri=",
-        "app.match.ballot-freeze.worker-initial-delay=PT24H"
+        "app.match.ballot.worker-initial-delay=PT24H"
 ])
 abstract class PostgresIntegrationSpec extends Specification {
 
@@ -89,7 +89,7 @@ abstract class PostgresIntegrationSpec extends Specification {
             jdbc.queryForObject("SELECT count(*) FROM event_publication", Integer) == 0
         }
         List<String> all = new ArrayList<>(Arrays.asList(tables));
-        for (String autoTable : ["matches", "match_ballots", "match_participant_snapshots", "match_ballot_freezes",
+        for (String autoTable : ["matches", "match_ballots", "match_participant_snapshots", "match_ballot_closes",
                                   "proposal_input_snapshots", "proposal_shadow_observations",
                                  "assignment_proposals", "assignment_sides", "proposal_strengths", "proposal_generations",
                                  "assignment_history", "match_results", "result_sides",

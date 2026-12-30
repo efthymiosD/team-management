@@ -396,13 +396,15 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
 
     private String kickedOffMatch(Map team, List<String> roster) {
         String id = body(send(post("/api/teams/{teamId}/matches", team.id), team.admin,
-                [startsAt: "2026-09-05T18:30:00Z", requiredTeamSize: 10, durationMinutes: 90]), 201).id
+                [startsAt: "2026-09-05T18:30:00Z", durationMinutes: 90]), 201).id
         roster.each { profileId ->
             jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) VALUES (?, ?, '2026-08-28T10:00:00Z')",
                     uuid(id), uuid(profileId))
         }
         jdbc.update("""
-                UPDATE matches SET starts_at = '2026-08-30T18:00:00Z', voting_closes_at = '2026-08-30T17:00:00Z'
+                UPDATE matches SET starts_at = '2026-08-30T18:00:00Z', voting_closes_at = '2026-08-30T17:00:00Z',
+                status = 'CONFIRMED', ballot_state = 'CLOSED', confirmed_at = '2026-08-29T18:00:00Z',
+                confirmation_source = 'AUTO', confirmed_size = 10
                 WHERE id = ?
                 """, uuid(id))
         send(get("/api/teams/{teamId}/matches/{matchId}", team.id, id), team.admin).andExpect(status().isOk())
@@ -422,9 +424,11 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
                            '2026-08-15T00:00:00Z'::timestamptz + (? * 10000 + n) * interval '1 second' AS stamp
                     FROM generate_series(1, ?) n
                 ), inserted_matches AS (
-                    INSERT INTO matches (id, team_id, starts_at, voting_closes_at, required_team_size,
+                    INSERT INTO matches (id, team_id, starts_at, voting_closes_at, status,
+                                         ballot_state, confirmed_size, confirmation_source,
                                          duration_minutes, created_by)
-                    SELECT id, ?, stamp, stamp - interval '1 hour', 10, 90, ? FROM fixtures
+                    SELECT id, ?, stamp, stamp - interval '1 hour', 'CONFIRMED', 'CLOSED', 10,
+                           'AUTO', 90, ? FROM fixtures
                     RETURNING id
                 ), inserted_results AS (
                     INSERT INTO match_results (id, match_id, team_id, season_id, score_a, score_b,

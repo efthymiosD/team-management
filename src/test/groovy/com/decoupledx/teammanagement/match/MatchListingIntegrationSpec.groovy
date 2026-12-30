@@ -130,10 +130,10 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","label":"Sunday game","requiredTeamSize":12,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T18:00:00Z","label":"Sunday game","durationMinutes":90}')
                 .andExpect(status().isCreated())
         performCreate("admin-1", teamId,
-                '{"startsAt":"2026-09-02T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-02T18:00:00Z","durationMinutes":90}')
                 .andExpect(status().isCreated())
 
         when:
@@ -150,9 +150,8 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         list.get(1).get("label").textValue() == "Sunday game"
         list.get(0).get("votingClosesAt").textValue() == "2026-09-02T18:00:00Z"
         list.get(1).get("votingClosesAt").textValue() == "2026-09-05T18:00:00Z"
-        list.get(0).get("requiredTeamSize").intValue() == 10
-        list.get(0).get("sideStructure").textValue() == "5 v 5"
-        list.get(1).get("sideStructure").textValue() == "6 v 6"
+        list.get(0).get("confirmedSize").isNull()
+        list.get(0).get("sideStructure").isNull()
         list.get(0).get("votingOpen").booleanValue()
         !list.get(0).get("confirmed").booleanValue()
         list.get(0).get("confirmationSource").isNull()
@@ -168,7 +167,7 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         addMember("admin-1", "member-1", teamId)
         def viewerProfileId = myMemberOf("member-1", teamId).get("profileId").textValue()
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T18:00:00Z","durationMinutes":90}')
         jdbc.update("INSERT INTO match_ballots (match_id, profile_id, voted_at) VALUES (?, ?, ?)",
                 UUID.fromString(matchId), UUID.fromString(viewerProfileId),
                 OffsetDateTime.ofInstant(Instant.parse("2026-09-01T09:00:00Z"), ZoneOffset.UTC))
@@ -189,10 +188,10 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "member-1", teamId)
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T18:00:00Z","durationMinutes":90}')
         def otherTeamId = teamIdOf("admin-2", "FC Athena")
         def foreignMatchId = createdMatchId("admin-2", otherTeamId,
-                '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-05T18:00:00Z","durationMinutes":90}')
 
         expect: "a non-member is rejected on the list and the detail"
         performList("outsider-1", teamId)
@@ -219,7 +218,7 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         def viewerProfileId = viewer.get("profileId").textValue()
         def petrProfileId = registerMember("admin-1", teamId, "Petr Novak")
         def matchId = createdMatchId("admin-1", teamId,
-                '{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                '{"startsAt":"2026-09-08T15:00:00Z","durationMinutes":90}')
         jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
                 OffsetDateTime.ofInstant(Instant.parse("2026-08-30T18:00:00Z"), ZoneOffset.UTC),
                 OffsetDateTime.ofInstant(Instant.parse("2026-08-30T17:00:00Z"), ZoneOffset.UTC),
@@ -273,13 +272,13 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         addMember("admin-1", "member-1", teamId)
         2.times {
             performCreate("admin-1", teamId,
-                    '{"startsAt":"2026-09-05T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                    '{"startsAt":"2026-09-05T18:00:00Z","durationMinutes":90}')
                     .andExpect(status().isCreated())
         }
         def queriesWithTwo = listQueryCount("member-1", teamId)
         2.times {
             performCreate("admin-1", teamId,
-                    '{"startsAt":"2026-09-06T18:00:00Z","requiredTeamSize":10,"durationMinutes":90}')
+                    '{"startsAt":"2026-09-06T18:00:00Z","durationMinutes":90}')
                     .andExpect(status().isCreated())
         }
         def queriesWithFour = listQueryCount("member-1", teamId)

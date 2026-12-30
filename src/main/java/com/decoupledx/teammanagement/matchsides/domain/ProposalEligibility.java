@@ -1,6 +1,6 @@
 package com.decoupledx.teammanagement.matchsides.domain;
 
-import com.decoupledx.teammanagement.match.adapter.api.MatchBallotFreezeInfo;
+import com.decoupledx.teammanagement.match.adapter.api.MatchBallotCloseInfo;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -14,12 +14,15 @@ final class ProposalEligibility {
 
     private ProposalEligibility() {}
 
-    static boolean eligible(MatchBallotFreezeInfo match) {
-        return eligible(match.requiredTeamSize(), match.roster().size());
+    static boolean eligible(MatchBallotCloseInfo match) {
+        return eligible(match.confirmedSize(), match.roster().size());
     }
 
-    static boolean eligible(int requiredTeamSize, int rosterSize) {
-        return (requiredTeamSize == FIVE_A_SIDE || requiredTeamSize == SIX_A_SIDE)
+    static boolean eligible(Integer confirmedSize, int rosterSize) {
+        // The default active presets (5 v 5 / 6 v 6) — the reserved formats
+        // (15/18) never generate proposals; the roster stays within the
+        // balancing bounds.
+        return (confirmedSize != null && (confirmedSize == FIVE_A_SIDE || confirmedSize == SIX_A_SIDE))
                 && rosterSize >= MIN_ROSTER && rosterSize <= MAX_ROSTER;
     }
 

@@ -99,8 +99,14 @@ app:
     # Player photos / team logos (decision: photo upload is in the MVP scope).
     dir: ${UPLOADS_DIR:uploads}
   match:
-    ballot-freeze:
-      lead: 1h
+    ballot:
+      # The ACTIVE confirm presets (ascending; a confirmed match's size is
+      # always the largest met one) and the RESERVED ones (subs/tournament —
+      # a coming-soon affordance only).
+      presets: ${APP_MATCH_BALLOT_PRESETS:10,12}
+      reserved-presets: ${APP_MATCH_BALLOT_RESERVED_PRESETS:15,18}
+      # The scheduler tick's initial delay (tests pin it away).
+      worker-initial-delay: ${APP_MATCH_BALLOT_WORKER_INITIAL_DELAY:PT1S}
     venue:
       # Kick-off slot rules: ONE daily opening window —
       # no overnight (opens-at < closes-at, both validated at startup) —

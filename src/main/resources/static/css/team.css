@@ -1331,132 +1331,6 @@ a:hover { text-underline-offset: 2px; }
 
 .adminctl form { margin-top: 0.7rem; }
 
-/* The size radio group (creation + size-change disclosure): a real
-   fieldset/legend, one option box each, the player count right-aligned but
-   always INSIDE the box (wraps to its own line when narrow). */
-.size-radios {
-  display: grid;
-  gap: 0.4rem;
-  border: 0;
-  padding: 0;
-  margin: 0 0 0.75rem;
-}
-
-@media (min-width: 40em) {
-  .size-radios { grid-template-columns: 1fr 1fr; }
-}
-
-.size-radios legend {
-  font-size: 0.9rem;
-  font-weight: 500;
-  padding: 0;
-  margin-bottom: 0.45rem;
-}
-
-.size-opt {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 0.55rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  padding: 0.55rem 0.75rem;
-  cursor: pointer;
-  min-width: 0;
-}
-
-.size-opt input {
-  accent-color: var(--accent);
-  margin: 0;
-  flex: none;
-  transform: translateY(0.22rem);
-}
-
-.size-opt:has(input:checked) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.size-opt:has(input:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-
-.size-opt.err { border-color: var(--danger-solid); }
-
-.size-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.1rem 0.45rem;
-}
-
-.size-name {
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-
-.size-num {
-  color: var(--muted);
-  font-size: 0.8rem;
-  margin-left: auto;
-  white-space: nowrap;
-}
-
-.format-badge {
-  padding: 0.05rem 0.4rem;
-  border-radius: 0.3rem;
-  background: var(--nav-hover-bg);
-  border: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 0.62rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  white-space: nowrap;
-}
-
-/* The tournament sizes are UNAVAILABLE: house disabled style
-   with a pointer-only tooltip; the badge + aria-disabled + the
-   visually-hidden line are the no-hover fallback. */
-.size-opt.is-disabled {
-  background: var(--nav-hover-bg);
-  cursor: not-allowed;
-}
-
-.size-opt.is-disabled .size-name,
-.size-opt.is-disabled .size-num {
-  color: var(--muted);
-}
-
-.size-opt.is-disabled .format-badge { opacity: 0.75; }
-
-.size-opt .tip {
-  position: absolute;
-  bottom: calc(100% + 0.35rem);
-  left: 0.5rem;
-  z-index: 5;
-  display: none;
-  background: var(--heading);
-  color: var(--bg);
-  padding: 0.45rem 0.65rem;
-  border-radius: 0.45rem;
-  font-size: 0.78rem;
-  font-weight: 500;
-  line-height: 1.35;
-  max-width: 17rem;
-  width: max-content;
-  box-shadow: var(--shadow);
-  pointer-events: none;
-}
-
-.size-opt:hover .tip,
-.size-opt:focus-within .tip {
-  display: block;
-}
-
 /* --------------------------------------------------------------------------
    Matches aggregate: top-bar nav links,
    filter chips, hero card, compact rows, summary strip, segmented preset
@@ -1830,3 +1704,238 @@ a:hover { text-underline-offset: 2px; }
 .player-stat-list > div { background: var(--bg); border-radius: 0.5rem; padding: 0.55rem; }
 .player-stat-list dt { color: var(--muted); font-size: 0.8rem; }
 .player-stat-list dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ---------- ST-14 block D/E: voters bar + copy + history -------------------
+   Token-based only — they adapt to the [data-theme] overrides above. */
+
+/* SOFT_LOCKED: filled accent pill + the card keeps the open-disclosure wash
+   (the accent border + gradient come from .upcoming-match[open]). */
+.status-soft {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.status-cancelled {
+  background: var(--danger-bg);
+  color: var(--danger-border);
+}
+
+.lock-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  margin: 0.8rem 0 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  background: var(--accent-soft);
+  color: var(--crest-text);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.lock-banner[hidden] { display: none; }
+
+/* The voters meter: fill + one marker per ACTIVE preset; scale max = the
+   largest active preset. */
+.meter { position: relative; }
+
+.vmark {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--muted);
+  border-radius: 2px;
+  transform: translateX(-50%);
+}
+
+.vmark.met {
+  width: 3px;
+  background: var(--accent);
+}
+
+.vmeter-wrap { margin-top: 0.9rem; }
+
+.vmeter-caps {
+  position: relative;
+  height: 1rem;
+  margin-top: 0.35rem;
+  font-size: 0.68rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.vmeter-caps span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.vmeter-caps span.cap-end { transform: translateX(-100%); }
+.vmeter-caps span.met { color: var(--crest-text); font-weight: 700; }
+
+.countdown {
+  color: var(--crest-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.queue-strip {
+  margin-top: 0.6rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+/* The vote-time roster: plain names + a visible timestamp for EVERYONE. */
+.voter-list {
+  list-style: none;
+  margin: 0.55rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.25rem 0.9rem;
+}
+
+.voter {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.voter .who { overflow-wrap: anywhere; }
+
+.voter .when {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.7rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.wt-pill {
+  padding: 0 0.4rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.3rem;
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+/* Creation form: the "the vote decides it" one-liner + the reserved presets
+   as non-interactive dashed chips. */
+.form-oneliner { font-size: 0.88rem; margin-bottom: 0.4rem; }
+
+.coming-chips {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0 0 1rem;
+}
+
+.coming-chip {
+  padding: 0.12rem 0.55rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.35rem;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--card);
+  white-space: nowrap;
+}
+
+/* ---------- match history page -------------------------------------------- */
+
+.hist-head {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+
+.hist-score {
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--heading);
+  margin-left: auto;
+}
+
+.season-pill {
+  padding: 0.1rem 0.55rem;
+  border-radius: 0.35rem;
+  background: var(--accent-soft);
+  color: var(--crest-text);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.side-grid {
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: 1fr;
+  margin-top: 0.8rem;
+}
+
+@media (min-width: 40em) {
+  .side-grid { grid-template-columns: 1fr 1fr; }
+}
+
+.zone {
+  border: 1px solid var(--accent);
+  border-radius: 0.55rem;
+  padding: 0.55rem 0.6rem;
+  background: var(--card);
+  min-height: 2.5rem;
+}
+
+.zone-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--heading);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+.pchip {
+  display: inline-flex;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--nav-hover-bg);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.placeholder-zone {
+  border: 1px dashed var(--border);
+  border-radius: 0.55rem;
+  padding: 0.55rem 0.6rem;
+  margin-top: 0.6rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  background: var(--card);
+}

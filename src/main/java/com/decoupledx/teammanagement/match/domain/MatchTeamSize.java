@@ -1,13 +1,7 @@
 package com.decoupledx.teammanagement.match.domain;
 
-import com.decoupledx.common.error.BusinessException;
-import com.decoupledx.teammanagement.shared.ErrorCode;
-
-/**
- * The predefined side options: a required team size is one of
- * {10, 12, 15, 18} — never a magic int. The side structure is display-only
- * — derived here, never stored.
- */
+/// The named sizes with their display-only side structure, derived from the
+/// resolved preset (never stored). Unknown sizes have no side structure.
 enum MatchTeamSize {
 
     TEN(10),
@@ -35,12 +29,13 @@ enum MatchTeamSize {
         };
     }
 
-    static MatchTeamSize of(int players) {
+    /// Null for a size outside the named presets (configurable presets).
+    static MatchTeamSize from(int players) {
         for (MatchTeamSize size : values()) {
             if (size.players == players) {
                 return size;
             }
         }
-        throw new BusinessException(ErrorCode.MATCH_TEAM_SIZE_INVALID);
+        return null;
     }
 }

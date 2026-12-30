@@ -3,7 +3,7 @@ package com.decoupledx.teammanagement.matchsides.domain;
 import com.decoupledx.common.transaction.TransactionRunner;
 import com.decoupledx.teammanagement.identity.adapter.api.CurrentAccountApi;
 import com.decoupledx.teammanagement.match.adapter.api.MatchApi;
-import com.decoupledx.teammanagement.match.adapter.api.MatchBallotFreezeApi;
+import com.decoupledx.teammanagement.match.adapter.api.MatchBallotCloseApi;
 import com.decoupledx.teammanagement.match.adapter.api.MatchRatingFactsApi;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalRepository;
 import com.decoupledx.teammanagement.matchsides.domain.port.ProposalService;
@@ -31,7 +31,7 @@ class MatchSidesDomainConfig {
     }
 
     @Bean
-    InitialProposalService initialProposalService(MatchBallotFreezeApi matches, MatchRatingFactsApi facts, ProposalRepository proposals,
+    InitialProposalService initialProposalService(MatchBallotCloseApi matches, MatchRatingFactsApi facts, ProposalRepository proposals,
             ProposalSnapshotsService snapshots, TransactionRunner tx, Clock clock,
             @Value("${app.features.proposals-enabled}") boolean proposalsEnabled) {
         return new InitialProposalService(matches, facts, proposals, snapshots, tx, clock, proposalsEnabled);
@@ -44,7 +44,7 @@ class MatchSidesDomainConfig {
     }
 
     @Bean
-    ProposalService proposalService(MatchBallotFreezeApi matches, TeamApi teams, CurrentAccountApi accounts,
+    ProposalService proposalService(MatchBallotCloseApi matches, TeamApi teams, CurrentAccountApi accounts,
             ProposalRepository proposals, TransactionRunner tx, ReferenceBalancer balancer, ProposalSnapshotsService snapshots,
             InitialProposalService initial, Clock clock, @Value("${app.features.power-score-visible}") boolean powerVisible,
             @Value("${app.features.proposals-enabled}") boolean proposalsEnabled) {

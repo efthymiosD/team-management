@@ -51,12 +51,18 @@ class MatchKickoffConcurrencySpec extends PostgresIntegrationSpec {
         def matchId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
                 .with(JwtSupport.account("admin-1"))
                 .contentType("application/json")
-                .content('{"startsAt":"2026-09-08T15:00:00Z","requiredTeamSize":10,"durationMinutes":90}'))
+                .content('{"startsAt":"2026-09-08T15:00:00Z","durationMinutes":90}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString).get("id").textValue()
-        jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
+        // Test-time clock shift ONLY (never business state is forged here):
+        // the confirm columns ride along because only a CONFIRMED match
+        // finalizes its kick-off snapshot.
+        jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ?, "
+                + "status = 'CONFIRMED', ballot_state = 'CLOSED', confirmed_at = ?, "
+                + "confirmation_source = 'AUTO', confirmed_size = 10 WHERE id = ?",
                 OffsetDateTime.ofInstant(Instant.parse("2026-08-30T18:00:00Z"), ZoneOffset.UTC),
                 OffsetDateTime.ofInstant(Instant.parse("2026-08-30T17:00:00Z"), ZoneOffset.UTC),
+                OffsetDateTime.ofInstant(Instant.parse("2026-08-29T18:00:00Z"), ZoneOffset.UTC),
                 UUID.fromString(matchId))
         for (int i in 1..3) {
             def profileId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/members")

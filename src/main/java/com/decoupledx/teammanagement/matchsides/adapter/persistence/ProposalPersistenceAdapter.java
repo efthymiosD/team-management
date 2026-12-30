@@ -66,7 +66,9 @@ class ProposalPersistenceAdapter implements ProposalRepository {
         jdbc.update("""
                 INSERT INTO proposal_input_snapshots (match_id, team_id, cutoff_at, captured_at, inputs, origin)
                 VALUES (:match, :team, :cutoff, :captured, CAST(:inputs AS jsonb), :origin)
-                ON CONFLICT (match_id) DO NOTHING
+                ON CONFLICT (match_id) DO UPDATE
+                    SET cutoff_at = EXCLUDED.cutoff_at, captured_at = EXCLUDED.captured_at,
+                        inputs = EXCLUDED.inputs, origin = EXCLUDED.origin
                 """, Map.of("match", inputs.matchId(), "team", inputs.teamId(), "cutoff", timestamp(inputs.cutoffAt()),
                 "captured", timestamp(inputs.capturedAt().truncatedTo(ChronoUnit.MICROS)),
                 "inputs", json.writeValueAsString(inputs), "origin", inputs.origin()));
