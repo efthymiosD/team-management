@@ -2390,6 +2390,25 @@ details.adminctl.danger summary {
   background: var(--card);
 }
 
+/* --- match history: per-side guest indicator -----------------------------
+   A distinct dashed chip under the squad's name chips, carrying the person
+   glyph + the localized "+N guest(s)" text. Rendered only for a side with
+   guests — zero guests leave the zone untouched. */
+.guest-chip {
+  margin-top: 0.45rem;
+  border-style: dashed;
+  color: var(--muted);
+}
+.guest-chip .guest-glyph {
+  display: inline-flex;
+  width: 0.85rem;
+  height: 0.85rem;
+}
+.guest-chip .guest-glyph svg {
+  width: 100%;
+  height: 100%;
+}
+
 /* --- admin import pages (FEAT-003, plan v2 amendment) ------------------ */
 /* The onboarding-order stepper line; also the matches-page reminder. */
 .import-order {

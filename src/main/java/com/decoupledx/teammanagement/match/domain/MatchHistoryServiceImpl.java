@@ -93,11 +93,13 @@ class MatchHistoryServiceImpl implements MatchHistoryService {
         Integer sequence = seasonsById.get(result.seasonId());
         // The season directory carries every team season; 0 is only the
         // anomaly fallback — the seasonId stays in the payload either way.
+        List<ResultParticipantInfo> sideA = side(result, ResultSide.A);
+        List<ResultParticipantInfo> sideB = side(result, ResultSide.B);
         return new MatchHistoryInfo(result.matchId(), imported, label, startsAt,
                 result.seasonId(), sequence == null ? 0 : sequence, result.scoreA(),
-                result.scoreB(), side(result, ResultSide.A), side(result, ResultSide.B),
-                showPower ? powerResolver.sideTotal(side(result, ResultSide.A), powers) : null,
-                showPower ? powerResolver.sideTotal(side(result, ResultSide.B), powers) : null);
+                result.scoreB(), sideA, sideB, result.guestsA(), result.guestsB(),
+                showPower ? powerResolver.sideTotal(sideA, powers) : null,
+                showPower ? powerResolver.sideTotal(sideB, powers) : null);
     }
 
     private static List<ResultParticipantInfo> side(MatchResultDataValue result, ResultSide side) {

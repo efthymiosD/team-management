@@ -12,10 +12,10 @@ import java.util.UUID;
 /// detail navigation for them); app rows carry the match id with
 /// `imported` false. NO links or paths to player profiles (the view layer
 /// must not add any). The MVP/top-3 fields are reserved room, added later.
+/// `guestsA`/`guestsB` are the per-side guest-slot counts as STORED (balanced
+/// at record/import time); zero guests render nothing in the view.
 /// `powerA`/`powerB` are the member-visible per-side CURRENT power totals
-/// (FEAT-004): server-computed, guests excluded, and NON_NULL so they vanish
-/// from the payload when hidden — every other field keeps its exact
-/// shipped shape (an imported row still serializes its null matchId/label).
+/// (FEAT-004): server-computed, guests excluded, and omitted when hidden.
 public record MatchHistoryInfo(
         UUID matchId,
         boolean imported,
@@ -27,6 +27,8 @@ public record MatchHistoryInfo(
         int scoreB,
         List<ResultParticipantInfo> sideA,
         List<ResultParticipantInfo> sideB,
+        long guestsA,
+        long guestsB,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer powerA,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer powerB) {
 

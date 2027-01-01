@@ -32,6 +32,9 @@ class MatchHistoryIntegrationSpec extends MatchHistoryFixtures {
         body[0].get("scoreB").intValue() == 1
         body[0].get("seasonId").textValue() == seasonId
         body[0].get("seasonSequence").intValue() == 1
+        and: "the guestless game renders zero guest slots on both sides"
+        body[0].get("guestsA").longValue() == 0
+        body[0].get("guestsB").longValue() == 0
         and: "the exact final squads — side entries carry only the snapshotted identity"
         body[0].get("sideA").collect { it.get("profileId").textValue() }.toSet() ==
                 voters.take(5).toSet()
@@ -124,5 +127,39 @@ class MatchHistoryIntegrationSpec extends MatchHistoryFixtures {
         def row = json.readTree(historyBody(teamId, "admin-1"))[0]
         row.get("label").isNull()
         row.get("imported").booleanValue() == true
+    }
+
+    // --- per-side guest slots in the history payload -------------------------
+
+    def "the history payload carries the stored per-side guest counts for app and imported rows"() {
+        given: "a guestful app game plus an UNEVEN imported game and a guestless one"
+        def teamId = teamIdOf("admin-1", "FC Guests")
+        (1..10).each { addMember("admin-1", "member-" + it, teamId) }
+        importMembers("admin-1", teamId, ["Import Nick", "Import Aris", "Import Vasilis"])
+        // Recorded 2 guests on A and 1 on B over equal 5v5 named squads —
+        // the STORED slots are post-balancing (the shorter side is padded).
+        playedMatch(teamId, "admin-1", 2, 1, 2, 1)
+        importMatch("admin-1", teamId, [games: [
+                [label: "Uneven day", kickOff: "2026-02-20T18:00:00+01:00", scoreA: 2, scoreB: 0,
+                 sideA: ["Import Nick"], sideB: ["Import Aris", "Import Vasilis"],
+                 guestsA: 0, guestsB: 0],
+                [label: "Even day", kickOff: "2026-02-21T18:00:00+01:00", scoreA: 1, scoreB: 1,
+                 sideA: ["Import Nick"], sideB: ["Import Aris"], guestsA: 0, guestsB: 0]]])
+
+        when: "a member reads the history"
+        def body = json.readTree(historyBody(teamId, "member-2"))
+
+        then: "the app row carries the STORED guest slots — 2 on A, the B side padded to 2"
+        def appRow = body.find { it.get("label").textValue() == "Sunday game" }
+        appRow.get("guestsA").longValue() == 2
+        appRow.get("guestsB").longValue() == 2
+        and: "the uneven imported row carries the padded guest on side A only (totals 2:2)"
+        def uneven = body.find { it.get("label").textValue() == "Uneven day" }
+        uneven.get("guestsA").longValue() == 1
+        uneven.get("guestsB").longValue() == 0
+        and: "the guestless imported row renders zero on both sides"
+        def even = body.find { it.get("label").textValue() == "Even day" }
+        even.get("guestsA").longValue() == 0
+        even.get("guestsB").longValue() == 0
     }
 }
