@@ -74,7 +74,8 @@ class MatchHistoryServiceImpl implements MatchHistoryService {
         // anomaly fallback — the seasonId stays in the payload either way.
         return new MatchHistoryInfo(result.matchId(), imported, label, startsAt,
                 result.seasonId(), sequence == null ? 0 : sequence, result.scoreA(),
-                result.scoreB(), side(result, ResultSide.A), side(result, ResultSide.B));
+                result.scoreB(), side(result, ResultSide.A), side(result, ResultSide.B),
+                result.guestsA(), result.guestsB());
     }
 
     private static List<ResultParticipantInfo> side(MatchResultDataValue result, ResultSide side) {
