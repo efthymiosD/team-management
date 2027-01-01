@@ -111,6 +111,15 @@ source ~/tools/env.sh          # JDK 26 + Maven 3.9.16
 
 ## Testing (Spock is the sole test-authoring framework)
 
+- **WebUI test policy (owner-directed, 2027-01-01):** webui MockMvc specs stay **thin —
+  invariant-level only**: role × feature-flag visibility matrix, redaction/leak scans
+  (e.g. no per-player power to members, no profile links in history, finalize never
+  rendered), routing/status codes, and i18n completeness. NO exact-markup pins (chip
+  counts, substrings, glyph counts, byte comparisons). Rendered-UX coverage moves to an
+  automated E2E layer (Playwright, reservation-system precedent). Do NOT seed business
+  state via JDBC where a supported entry point exists (clock/data-time plumbing is the
+  exception).
+
 - All specs live in `src/test/groovy/` (Groovy 5.1.3 + Spock 2.5-groovy-5.0
   via gmavenplus; surefire includes `**/*Spec.java`).
 - Java helpers (not specs) live in `src/test/java/.../testinfra/`:

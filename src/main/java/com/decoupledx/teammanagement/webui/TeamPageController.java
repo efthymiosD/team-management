@@ -6,7 +6,6 @@ import com.decoupledx.common.i18n.WebMessages;
 import com.decoupledx.common.web.Uploads;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
 import com.decoupledx.teammanagement.ranking.adapter.api.RankingApi;
-import com.decoupledx.teammanagement.season.adapter.api.SeasonApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import com.decoupledx.teammanagement.team.adapter.api.UnresolvedMatchGuard;
@@ -50,7 +49,6 @@ class TeamPageController {
     private static final String LOGO_PREFIX = "logo-";
 
     private final TeamApi teamApi;
-    private final SeasonApi seasonApi;
     private final RankingApi rankingApi;
     private final UnresolvedMatchGuard unresolvedMatches;
     private final WebMessages messages;
@@ -96,13 +94,6 @@ class TeamPageController {
                                                 java.time.LocalDate.ofInstant(invite.createdAt(),
                                                         java.time.ZoneOffset.UTC).toString())))
                                 .toList());
-            }
-            if (team.viewerIsAdmin()) {
-                var open = seasonApi.seasons(teamId).stream()
-                        .filter(season -> season.seasonId() != null)
-                        .toList();
-                model.addAttribute("openSeasonSequence", open.isEmpty() ? null
-                        : open.get(open.size() - 1).sequence());
             }
             model.addAttribute("createdAt", DateTimeFormatter
                     .ofLocalizedDate(FormatStyle.MEDIUM)
@@ -343,22 +334,9 @@ class TeamPageController {
     }
 
     /**
-     * The admin season end — TEMPORARY placement on the team page; it
-     * relocates to the season leaderboard page when that page is built.
-     * The flash restates the hand-off; the domain gates admins and honest
-     * conflicts.
+     * The admin season-end control moved to the leaderboard page (OQ-4):
+     * the POST route lives there now; this controller keeps no season state.
      */
-    @PostMapping("/teams/{teamId}/seasons/end")
-    String endSeason(@PathVariable UUID teamId, RedirectAttributes redirect) {
-        try {
-            var ended = seasonApi.endSeason(teamId);
-            redirect.addFlashAttribute("message", messages.get("season.end.flash",
-                    ended.archivedSequence(), ended.newSequence()));
-        } catch (BusinessException exception) {
-            redirect.addFlashAttribute("error", messages.errorMessage(exception));
-        }
-        return "redirect:/teams/" + teamId;
-    }
 
     private String joinedLabels(List<PreferredPosition> roles) {
         Map<String, String> labels = positionLabels();

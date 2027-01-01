@@ -71,7 +71,9 @@ class MatchHistoryPageController {
                 record.scoreA(),
                 record.scoreB(),
                 names(record.sideA()),
-                names(record.sideB()));
+                names(record.sideB()),
+                record.powerA(),
+                record.powerB());
     }
 
     private static List<String> names(List<ResultParticipantInfo> side) {

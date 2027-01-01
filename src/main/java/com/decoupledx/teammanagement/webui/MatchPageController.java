@@ -10,12 +10,16 @@ import com.decoupledx.teammanagement.match.adapter.api.MatchWithTeamInfo;
 import com.decoupledx.teammanagement.match.adapter.api.MyMatchesInfo;
 import com.decoupledx.teammanagement.match.adapter.api.ResultInfo;
 import com.decoupledx.teammanagement.match.adapter.api.ResultParticipantInfo;
+import com.decoupledx.teammanagement.matchsides.adapter.api.MatchSidesApi;
+import com.decoupledx.teammanagement.matchsides.adapter.api.ProposalInfo;
+import com.decoupledx.teammanagement.season.adapter.api.SeasonApi;
 import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamDirectoryInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberPreviewInfo;
 import jakarta.servlet.http.HttpServletRequest;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -25,14 +29,18 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -50,6 +58,7 @@ import org.springframework.web.servlet.support.RequestContextUtils;
 class MatchPageController {
 
     private static final int MAX_LABEL_LENGTH = 60;
+    private static final String PROPOSAL_SWAP_DRAFT = "proposalSwapDraft";
 
     // The lifecycle/ballot wire values (match module api strings) as named
     // constants — the webui never imports the package-private domain enums.
@@ -61,9 +70,16 @@ class MatchPageController {
     private static final String BALLOT_CLOSED = "CLOSED";
 
     private final MatchApi matchApi;
+    private final MatchSidesApi matchSides;
     private final TeamApi teamApi;
+    private final SeasonApi seasons;
+    private final ProposalPanelAssembler proposalPanels;
     private final WebMessages messages;
     private final Clock clock;
+
+    /** The app-level proposal flag (the rev10-approved webui mechanism). */
+    @Value("${app.features.proposals-enabled}")
+    private boolean proposalsEnabled;
 
     // --- pages --------------------------------------------------------------
 
@@ -135,6 +151,7 @@ class MatchPageController {
             HttpServletRequest request) {
         var flashes = RequestContextUtils.getInputFlashMap(request);
         String sizeChangeFor = flashes != null ? (String) flashes.get("sizeChangeFor") : null;
+        ResultDraft resultDraft = flashes != null ? (ResultDraft) flashes.get("resultDraft") : null;
         ZoneId venueZone = venueZone(slots);
         Instant now = clock.instant();
         UUID actedOn = flashes != null ? (UUID) flashes.get("expandedMatchId") : null;
@@ -142,18 +159,24 @@ class MatchPageController {
                 .filter(MatchWithTeamInfo::kickedOff).toList();
         Map<UUID, ResultInfo> resultsByMatch = matchApi
                 .resultsForMatches(kickedOffRows.stream().map(row -> row.match().id()).toList());
-        // The link roster (photos + hover previews) belongs to the PAST rows
-        // only — upcoming rows render the vote-time voters bar instead.
-        var previews = memberPreviews(kickedOffRows);
-        Map<UUID, List<TeamMemberInfo>> fillInMembersByTeam =
-                fillInMembers(info.matches(), now);
+        var previews = memberPreviews(info.matches());
+        Map<UUID, List<TeamMemberInfo>> membersByTeam =
+                adminMembers(info.matches(), kickedOffRows, resultsByMatch, now);
+        Map<UUID, ProposalInfo> proposalsByMatch = readProposals(info.matches(), now);
+        Map<UUID, Integer> seasonSequences =
+                seasonSequences(kickedOffRows, resultsByMatch, membersByTeam);
         List<MatchCardView> upcoming = new ArrayList<>();
         List<MatchCardView> past = new ArrayList<>();
         for (MatchWithTeamInfo row : info.matches()) {
+            UUID matchId = row.match().id();
+            ResultDraft draft = resultDraft != null && matchId.equals(resultDraft.matchId())
+                    ? resultDraft : null;
             (row.kickedOff() ? past : upcoming)
-                    .add(card(row, venueZone, now, resultsByMatch.get(row.match().id()),
+                    .add(card(row, venueZone, now, resultsByMatch.get(matchId),
                             previews.getOrDefault(row.teamId(), Map.of()),
-                            fillInMembersByTeam.getOrDefault(row.teamId(), List.of())));
+                            membersByTeam.getOrDefault(row.teamId(), List.of()),
+                            proposalsByMatch.get(matchId), draft,
+                            seasonSequenceFor(seasonSequences, resultsByMatch.get(matchId))));
         }
         model.addAttribute("expandedMatchId", upcoming.stream()
                 .filter(row -> row.id().equals(actedOn) || row.id().toString().equals(sizeChangeFor))
@@ -162,31 +185,72 @@ class MatchPageController {
         model.addAttribute("pastRows", past);
         model.addAttribute("needsMyVoteCount", info.needsMyVoteCount());
         model.addAttribute("upcomingCount", upcoming.size());
+        model.addAttribute("scoreMax", Integer.MAX_VALUE);
         populateForm(model, slots, venueZone, request);
     }
 
-    private Map<UUID, Map<UUID, TeamMemberPreviewInfo>> memberPreviews(List<MatchWithTeamInfo> rows) {
-        Set<UUID> profiles = rows.stream().flatMap(row -> roster(row).stream())
-                .map(MatchParticipantInfo::profileId).collect(Collectors.toSet());
-        if (profiles.isEmpty()) {
-            return Map.of();
+    /**
+     * ONE proposal read per upcoming closed row (the committed-freeze window
+     * where proposals live) plus one per kicked-off row (the window-closed /
+     * legacy rendering and the result-entry prefill) — bounded by the page's
+     * row count (plan OQ-3; the kicked-off extension serves REQ-11 prefill).
+     */
+    private Map<UUID, ProposalInfo> readProposals(List<MatchWithTeamInfo> rows, Instant now) {
+        Map<UUID, ProposalInfo> proposals = new LinkedHashMap<>();
+        for (MatchWithTeamInfo row : rows) {
+            if (STATUS_CANCELLED.equals(row.match().status())) {
+                continue;
+            }
+            boolean wanted = row.kickedOff()
+                    || (ballotClosedFor(row.match(), row.kickedOff(), now));
+            if (!wanted) {
+                continue;
+            }
+            try {
+                proposals.put(row.match().id(),
+                        matchSides.proposal(row.teamId(), row.match().id()));
+            } catch (BusinessException missing) {
+                // Missing proposal (or an honest membership conflict) — the
+                // panel renders its missing/quiet state without one.
+                            }
         }
-        return teamApi.memberPreviews(rows.stream().map(MatchWithTeamInfo::teamId).distinct().toList(), profiles)
-                .stream().collect(Collectors.groupingBy(TeamMemberPreviewInfo::teamId,
-                        Collectors.toMap(TeamMemberPreviewInfo::profileId, preview -> preview)));
+        return proposals;
     }
 
-    /** The current teammates of the teams whose admin sees a CLOSED
-     *  still-DRAFT match (the fill-in candidates) — ONE read per team,
-     *  only when the disclosure will actually render. */
-    private Map<UUID, List<TeamMemberInfo>> fillInMembers(List<MatchWithTeamInfo> rows,
+    /** The result's season stamp sequence (looked up by SEASON id, not the
+     *  match id). */
+    private static Integer seasonSequenceFor(Map<UUID, Integer> seasonSequences,
+            ResultInfo result) {
+        return result == null ? null : seasonSequences.get(result.seasonId());
+    }
+
+    /** The display-closed ballot state (the DB column or a passed close). */
+    private boolean ballotClosedFor(MatchInfo match, boolean kickedOff, Instant now) {
+        boolean pastClose = !now.isBefore(match.votingClosesAt());
+        return BALLOT_CLOSED.equals(match.ballotState()) || (!kickedOff && pastClose);
+    }
+
+    /**
+     * The team members behind the two admin disclosures: the fill-in
+     * candidates (CLOSED still-DRAFT matches) and the result-entry
+     * replacement candidates (kicked-off rows) — ONE read per team, only
+     * when the disclosure will actually render.
+     */
+    private Map<UUID, List<TeamMemberInfo>> adminMembers(List<MatchWithTeamInfo> rows,
+            List<MatchWithTeamInfo> kickedOffRows, Map<UUID, ResultInfo> resultsByMatch,
             Instant now) {
-        Set<UUID> teamIds = rows.stream()
-                .filter(row -> row.isAdmin() && !row.kickedOff()
+        Set<UUID> teamIds = new HashSet<>();
+        for (MatchWithTeamInfo row : rows) {
+            if (!row.isAdmin()) {
+                continue;
+            }
+            if (row.kickedOff()
+                    || (!STATUS_CANCELLED.equals(row.match().status())
                         && STATUS_DRAFT.equals(row.match().status())
-                        && (BALLOT_CLOSED.equals(row.match().ballotState())
-                            || !now.isBefore(row.match().votingClosesAt())))
-                .map(MatchWithTeamInfo::teamId).collect(Collectors.toSet());
+                        && ballotClosedFor(row.match(), false, now))) {
+                teamIds.add(row.teamId());
+            }
+        }
         Map<UUID, List<TeamMemberInfo>> members = new LinkedHashMap<>();
         for (UUID teamId : teamIds) {
             try {
@@ -198,9 +262,42 @@ class MatchPageController {
         return members;
     }
 
-    /** The enforced-entry form facts: the day horizon, and the slot list for
-     *  the draft's day (or today — the same remainingSlots computation the
-     *  REST endpoint serves). */
+    /** seasonId → sequence for the recorded rows' season stamps (one read
+     *  per team whose admin sees a recorded result). */
+    private Map<UUID, Integer> seasonSequences(List<MatchWithTeamInfo> kickedOffRows,
+            Map<UUID, ResultInfo> resultsByMatch, Map<UUID, List<TeamMemberInfo>> membersByTeam) {
+        Set<UUID> teamIds = kickedOffRows.stream()
+                .filter(row -> resultsByMatch.containsKey(row.match().id()))
+                .filter(row -> !membersByTeam.getOrDefault(row.teamId(), List.of()).isEmpty()
+                        || row.isAdmin())
+                .map(MatchWithTeamInfo::teamId).collect(Collectors.toSet());
+        Map<UUID, Integer> sequences = new LinkedHashMap<>();
+        for (UUID teamId : teamIds) {
+            try {
+                seasons.seasons(teamId).forEach(season ->
+                        sequences.put(season.seasonId(), season.sequence()));
+            } catch (BusinessException gated) {
+                // A non-member (or vanished team) simply renders no stamp.
+                            }
+        }
+        return sequences;
+    }
+
+    private Map<UUID, Map<UUID, TeamMemberPreviewInfo>> memberPreviews(List<MatchWithTeamInfo> rows) {
+        Set<UUID> profiles = rows.stream()
+                .flatMap(row -> (row.kickedOff() ? roster(row) : row.match().voters()).stream())
+                .map(MatchParticipantInfo::profileId).collect(Collectors.toSet());
+        if (profiles.isEmpty()) {
+            return Map.of();
+        }
+        return teamApi.memberPreviews(rows.stream().map(MatchWithTeamInfo::teamId).distinct().toList(), profiles)
+                .stream().collect(Collectors.groupingBy(TeamMemberPreviewInfo::teamId,
+                        Collectors.toMap(TeamMemberPreviewInfo::profileId, preview -> preview)));
+    }
+
+    // --- enforced-entry form facts: the day horizon, and the slot list for
+    //     the draft's day (or today — the same remainingSlots computation
+    //     the REST endpoint serves).
     private void populateForm(Model model, KickOffSlotInfo slots, ZoneId venueZone,
             HttpServletRequest request) {
         var flashes = RequestContextUtils.getInputFlashMap(request);
@@ -509,7 +606,8 @@ class MatchPageController {
 
     private MatchCardView card(MatchWithTeamInfo row, ZoneId venueZone, Instant now,
             ResultInfo result, Map<UUID, TeamMemberPreviewInfo> previews,
-            List<TeamMemberInfo> fillInCandidates) {
+            List<TeamMemberInfo> adminCandidates, ProposalInfo proposal, ResultDraft draft,
+            Integer seasonSequence) {
         MatchInfo match = row.match();
         boolean kickedOff = row.kickedOff();
         boolean confirmed = match.confirmed();
@@ -531,7 +629,7 @@ class MatchPageController {
         int largestMet = largestMet(presets, match.participantCount());
         String countdown = countdownText(match, kickedOff, cancelled, ballotClosed, now);
         List<VoterView> voterViews = kickedOff || cancelled ? List.of()
-                : voterViews(voters, largestMet, venueZone, now);
+                : voterViews(voters, previews, largestMet, venueZone, now);
         MeterView meter = kickedOff || cancelled || ballotClosed ? null
                 : meterView(match, presets, largestActive);
         return new MatchCardView(
@@ -577,7 +675,43 @@ class MatchPageController {
                         ? players.stream().map(player -> chip(player, previews.get(player.profileId()))).toList()
                         : null,
                 messages.get(kickedOff ? "matches.hero.roster" : "matches.roster.who", players.size()),
-                fillInView(row, match, kickedOff, cancelled, ballotClosed, fillInCandidates));
+                fillInView(row, match, kickedOff, cancelled, ballotClosed, adminCandidates),
+                proposalPanel(row, match, kickedOff, cancelled, played, ballotClosed,
+                        proposal, venueZone),
+                resultEntry(row, match, kickedOff, cancelled, result, proposal, draft,
+                        adminCandidates, venueZone, now,
+                        result == null ? null : seasonSequence));
+    }
+
+    /**
+     * The proposal panel (approved §1.1–1.3/§1.7/§1.8): inside the
+     * UPCOMING-match disclosure whenever the roster freeze is committed (the
+     * only window where a proposal can exist), and on kicked-off rows when a
+     * proposal was actually read (window-closed / legacy read-only states).
+     * Controls eligibility: team admin + proposals enabled + committed
+     * freeze + no recorded result, and never on kicked-off rows (the
+     * approved design keeps those rows' admin area for the result flow).
+     */
+    private ProposalPanelView proposalPanel(MatchWithTeamInfo row, MatchInfo match,
+            boolean kickedOff, boolean cancelled, boolean played, boolean ballotClosed,
+            ProposalInfo proposal, ZoneId venueZone) {
+        if (cancelled) {
+            return null;
+        }
+        if (kickedOff) {
+            if (proposal == null) {
+                return null;
+            }
+            return proposalPanels.assemble(row.teamId(), match.id(), proposalsEnabled,
+                    row.isAdmin(), false, played, proposal, venueZone);
+        }
+        if (!ballotClosed) {
+            return null;
+        }
+        boolean eligible = row.isAdmin() && proposalsEnabled && !played
+                && BALLOT_CLOSED.equals(match.ballotState());
+        return proposalPanels.assemble(row.teamId(), match.id(), proposalsEnabled,
+                row.isAdmin(), eligible, played, proposal, venueZone);
     }
 
     /// The bar renders while the ballot can still move (OPEN/SOFT_LOCKED) —
@@ -613,17 +747,18 @@ class MatchPageController {
         return met;
     }
 
-    private List<VoterView> voterViews(List<MatchParticipantInfo> voters, int largestMet,
-            ZoneId venueZone, Instant now) {
+    private List<VoterView> voterViews(List<MatchParticipantInfo> voters,
+            Map<UUID, TeamMemberPreviewInfo> previews, int largestMet, ZoneId venueZone, Instant now) {
         LocalDate today = LocalDate.ofInstant(now, venueZone);
-        return voters.stream().map(voter -> {
-            String name = voter.fullName() == null
-                    ? messages.get("matches.roster.unavailable") : voter.fullName();
-            return new VoterView(name, voter.votedAt().toString(),
+        List<VoterView> views = new ArrayList<>(voters.size());
+        int position = 0;
+        for (MatchParticipantInfo voter : voters) {
+            views.add(new VoterView(chip(voter, previews.get(voter.profileId())), voter.votedAt().toString(),
                     votedAtText(voter.votedAt(), venueZone, today),
-                    voter.votedAt() != null && largestMet > 0
-                            && voters.indexOf(voter) >= largestMet);
-        }).toList();
+                    largestMet > 0 && position >= largestMet));
+            position++;
+        }
+        return List.copyOf(views);
     }
 
     /// Clock time for today's votes, short weekday + time otherwise —
@@ -782,14 +917,14 @@ class MatchPageController {
     /// The admin fill-in disclosure: only for a CLOSED still-DRAFT match,
     /// and only when the viewer admins the team.
     private FillInView fillInView(MatchWithTeamInfo row, MatchInfo match, boolean kickedOff,
-            boolean cancelled, boolean ballotClosed, List<TeamMemberInfo> candidates) {
+            boolean cancelled, boolean ballotClosed, List<TeamMemberInfo> adminCandidates) {
         if (kickedOff || cancelled || !row.isAdmin() || !ballotClosed
                 || !STATUS_DRAFT.equals(match.status())) {
             return null;
         }
         Set<UUID> voted = match.voters().stream()
                 .map(MatchParticipantInfo::profileId).collect(Collectors.toSet());
-        List<FillInOptionView> options = candidates.stream()
+        List<FillInOptionView> options = adminCandidates.stream()
                 .filter(member -> !voted.contains(member.profileId()))
                 .map(member -> new FillInOptionView(member.profileId(), member.fullName()))
                 .toList();
@@ -856,32 +991,511 @@ class MatchPageController {
                 .collect(Collectors.joining(", "));
     }
 
+    // --- result entry: the two-phase confirmed-then-score flow --------------
+
     /**
-     * The result-entry disclosure (admins only, kicked-off matches): the
-     * server-side draft of the failed submit rides the redirect.
+     * Phase L (lineups): the two submit intents — Prefill copies the current
+     * proposal's sides into the draft (explicitly NOT an acceptance; the
+     * proposal and ballot stay unchanged), Confirm validates the staged
+     * lineups all-or-nothing and reveals Phase S from the flash-carried
+     * draft. NO durable write happens in this phase.
      */
-    @PostMapping("/teams/{teamId}/matches/{matchId}/result")
-    String recordResult(@PathVariable UUID teamId, @PathVariable UUID matchId,
-            @RequestParam(required = false) Integer scoreA,
-            @RequestParam(required = false) Integer scoreB,
+    @PostMapping("/teams/{teamId}/matches/{matchId}/result/lineup")
+    String lineup(@PathVariable UUID teamId, @PathVariable UUID matchId,
+            @RequestParam(defaultValue = "confirm") String intent,
+            @RequestParam(required = false) String scoreA,
+            @RequestParam(required = false) String scoreB,
             @RequestParam(required = false) List<UUID> sideA,
             @RequestParam(required = false) List<UUID> sideB,
+            @RequestParam(required = false) String guestsA,
+            @RequestParam(required = false) String guestsB,
             @RequestParam(required = false) String back,
             @RequestParam(required = false) List<UUID> team,
             RedirectAttributes redirect) {
+        ResultDraft draft = ResultDraft.raw(matchId, scoreA, scoreB,
+                stringIds(sideA), stringIds(sideB), rawCount(guestsA), rawCount(guestsB), Map.of());
+        if ("prefill".equals(intent)) {
+            draft = prefill(teamId, draft, redirect);
+        } else {
+            draft = confirmLineups(teamId, draft, redirect);
+        }
+        redirect.addFlashAttribute("resultDraft", draft);
+        return redirectBack(teamId, back, team);
+    }
+
+    private ResultDraft prefill(UUID teamId, ResultDraft draft, RedirectAttributes redirect) {
         try {
-            matchApi.recordResult(teamId, matchId, scoreA, scoreB, sideA, sideB);
+            ProposalInfo proposal = matchSides.proposal(teamId, draft.matchId());
+            return ResultDraft.raw(draft.matchId(), draft.scoreA(), draft.scoreB(),
+                    stringIds(proposal.sideA()), stringIds(proposal.sideB()), "0", "0", Map.of());
+        } catch (BusinessException exception) {
+            redirect.addFlashAttribute("error", messages.errorMessage(exception));
+            return draft;
+        }
+    }
+
+    /// The all-or-nothing confirmation: each side carries at least one named
+    /// player or guest, guests stay within the bound, and no player appears
+    /// on both sides. A failure re-renders Phase L with the typed draft.
+    private ResultDraft confirmLineups(UUID teamId, ResultDraft draft, RedirectAttributes redirect) {
+        Map<String, String> fieldErrors;
+        try {
+            fieldErrors = lineupErrors(draft, guestBound(matchApi.detail(teamId, draft.matchId())));
+        } catch (BusinessException exception) {
+            redirect.addFlashAttribute("error", messages.errorMessage(exception));
+            return draft;
+        }
+        if (!fieldErrors.isEmpty()) {
+            redirect.addFlashAttribute("error", fieldErrors.values().iterator().next());
+        }
+        return new ResultDraft(draft.matchId(), draft.scoreA(), draft.scoreB(),
+                draft.sideA(), draft.sideB(), draft.guestsA(), draft.guestsB(),
+                fieldErrors.isEmpty(), fieldErrors);
+    }
+
+    private Map<String, String> lineupErrors(ResultDraft draft, int bound) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        validateDraftSide(errors, "A", draft.sideA(), draft.guestsA(), bound);
+        validateDraftSide(errors, "B", draft.sideB(), draft.guestsB(), bound);
+        Set<String> seen = new HashSet<>();
+        if (Stream.concat(draft.sideA().stream(), draft.sideB().stream()).anyMatch(id -> !seen.add(id))) {
+            errors.put(ResultDraft.FIELD_SIDES,
+                    messages.get("error.result_participant_duplicated"));
+        }
+        return errors;
+    }
+
+    private void validateDraftSide(Map<String, String> errors, String side, List<String> players,
+            String rawGuests, int bound) {
+        Integer guests = wholeNumber(rawGuests);
+        if (guests == null || guests < 0) {
+            errors.put("guests" + side, messages.get("error.result_sides_invalid"));
+        } else if (guests > bound) {
+            errors.put("guests" + side, messages.get("match.result.guestOverLimit", side, bound));
+        } else if (players.isEmpty() && guests == 0) {
+            errors.put("empty" + side, messages.get("match.result.emptySide", sideLabel(side)));
+        }
+    }
+
+    private int guestBound(MatchInfo match) {
+        if (match.confirmedSize() != null) {
+            return match.confirmedSize();
+        }
+        List<Integer> presets = matchApi.ballotPresets();
+        return presets.isEmpty() ? 0 : presets.getFirst();
+    }
+
+    private String sideLabel(String side) {
+        return messages.get("A".equals(side) ? "history.sideA" : "history.sideB");
+    }
+
+    private static List<String> stringIds(List<UUID> ids) {
+        return ids == null ? List.of() : ids.stream().map(UUID::toString).toList();
+    }
+
+    private static String rawCount(String guests) {
+        return guests == null || guests.isBlank() ? "0" : guests;
+    }
+
+    private static Integer wholeNumber(String raw) {
+        if (raw == null || raw.length() > 64 || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return new BigDecimal(raw).intValueExact();
+        } catch (NumberFormatException | ArithmeticException invalid) {
+            return null;
+        }
+    }
+
+    /**
+     * Phase S + the change-lineups intent: the ONE form's submits — the
+     * COMPLETE result (sides + guests + score) posts atomically through the
+     * existing recording contract; Change lineups returns to Phase L with
+     * the whole draft (typed scores included) carried. Failed writes keep
+     * the confirmed draft so the typed values re-render (input-preservation).
+     */
+    @PostMapping("/teams/{teamId}/matches/{matchId}/result")
+    String recordResult(@PathVariable UUID teamId, @PathVariable UUID matchId,
+            @RequestParam(required = false) String scoreA,
+            @RequestParam(required = false) String scoreB,
+            @RequestParam(required = false) List<UUID> sideA,
+            @RequestParam(required = false) List<UUID> sideB,
+            @RequestParam(required = false) String guestsA,
+            @RequestParam(required = false) String guestsB,
+            @RequestParam(required = false) String intent,
+            @RequestParam(required = false) String back,
+            @RequestParam(required = false) List<UUID> team,
+            RedirectAttributes redirect) {
+        if ("changeLineups".equals(intent)) {
+            redirect.addFlashAttribute("resultDraft", new ResultDraft(matchId,
+                    scoreA, scoreB,
+                    stringIds(sideA), stringIds(sideB), rawCount(guestsA), rawCount(guestsB),
+                    false, Map.of()));
+            return redirectBack(teamId, back, team);
+        }
+        Integer guestsOnA = wholeNumber(rawCount(guestsA));
+        Integer guestsOnB = wholeNumber(rawCount(guestsB));
+        boolean guestsParseable = guestsOnA != null && guestsOnB != null
+                && guestsOnA >= 0 && guestsOnB >= 0;
+        try {
+            if (!guestsParseable) {
+                throw new BusinessException(ErrorCode.RESULT_SIDES_INVALID);
+            }
+            matchApi.recordResult(teamId, matchId, requiredScore(scoreA),
+                    requiredScore(scoreB), sideA == null ? List.of() : sideA,
+                    sideB == null ? List.of() : sideB,
+                    guestsOnA, guestsOnB);
             redirect.addFlashAttribute("message", messages.get("match.result.recorded"));
         } catch (BusinessException exception) {
             redirect.addFlashAttribute("error", messages.errorMessage(exception));
             redirect.addFlashAttribute("resultDraft", new ResultDraft(matchId,
-                    scoreA == null ? null : scoreA.toString(),
-                    scoreB == null ? null : scoreB.toString(),
-                    sideA == null ? List.of() : sideA.stream().map(UUID::toString).toList(),
-                    sideB == null ? List.of() : sideB.stream().map(UUID::toString).toList(),
-                    Map.of()));
+                    scoreA, scoreB,
+                    stringIds(sideA), stringIds(sideB), rawCount(guestsA), rawCount(guestsB),
+                    guestsParseable, Map.of()));
         }
         return redirectBack(teamId, back, team);
+    }
+
+    private static int requiredScore(String raw) {
+        Integer score = wholeNumber(raw);
+        return score == null ? -1 : score;
+    }
+
+    /** The score-only version-guarded edit; a raced conflict keeps the typed
+     *  score (the fresh version arrives on the next read). */
+    @PostMapping("/teams/{teamId}/matches/{matchId}/result/edit")
+    String editResult(@PathVariable UUID teamId, @PathVariable UUID matchId,
+            @RequestParam(required = false) String scoreA,
+            @RequestParam(required = false) String scoreB,
+            @RequestParam(required = false) Long version,
+            @RequestParam(required = false) String back,
+            @RequestParam(required = false) List<UUID> team,
+            RedirectAttributes redirect) {
+        try {
+            matchApi.editResult(teamId, matchId, requiredScore(scoreA), requiredScore(scoreB),
+                    version == null ? -1 : version);
+            redirect.addFlashAttribute("message", messages.get("match.result.recorded"));
+        } catch (BusinessException exception) {
+            redirect.addFlashAttribute("error", messages.errorMessage(exception));
+            redirect.addFlashAttribute("scoreDraft",
+                    new ScoreDraft(matchId, scoreA, scoreB));
+        }
+        return redirectBack(teamId, back, team);
+    }
+
+    /** The two-step admin deletion: opening the danger details IS the
+     *  confirmation step; the submit here is the second. */
+    @PostMapping("/teams/{teamId}/matches/{matchId}/result/delete")
+    String deleteResult(@PathVariable UUID teamId, @PathVariable UUID matchId,
+            @RequestParam(required = false) String back,
+            @RequestParam(required = false) List<UUID> team,
+            RedirectAttributes redirect) {
+        try {
+            matchApi.deleteResult(teamId, matchId);
+            redirect.addFlashAttribute("message", messages.get("match.result.deleted"));
+        } catch (BusinessException exception) {
+            redirect.addFlashAttribute("error", messages.errorMessage(exception));
+        }
+        return redirectBack(teamId, back, team);
+    }
+
+    // --- proposal panel writes (server round-trip re-render) -----------------
+
+    /** Generate: rendered only when no proposal exists; the honest domain
+     *  rejections (window closed, inputs unavailable) surface as flashes. */
+    @PostMapping("/teams/{teamId}/matches/{matchId}/proposal")
+    Object generateProposal(@PathVariable UUID teamId, @PathVariable UUID matchId,
+            @RequestParam(required = false) String panelAjax,
+            @RequestParam(required = false) String back,
+            @RequestParam(required = false) List<UUID> team,
+            RedirectAttributes redirect, Model model) {
+        try {
+            matchSides.propose(teamId, matchId);
+            redirect.addFlashAttribute("message", messages.get("match.proposal.flash.generate"));
+        } catch (BusinessException exception) {
+            redirect.addFlashAttribute("error", messages.errorMessage(exception));
+        }
+        return afterPanelWrite(teamId, matchId, panelAjax, back, team, redirect, model);
+    }
+
+    /** Swap in place: revision + the two player selects (the keyboard/no-JS
+     *  truth); the raced revision is the honest PROPOSAL_EDIT_CONFLICT. */
+    @PostMapping("/teams/{teamId}/matches/{matchId}/proposal/swap")
+    Object swapProposal(@PathVariable UUID teamId, @PathVariable UUID matchId,
+            @RequestParam(required = false) Long revision,
+            @RequestParam(required = false) UUID playerA,
+            @RequestParam(required = false) UUID playerB,
+            @RequestParam(required = false) String panelAjax,
+            @RequestParam(required = false) String back,
+            @RequestParam(required = false) List<UUID> team,
+            RedirectAttributes redirect, Model model) {
+        try {
+            matchSides.swap(teamId, matchId, revision == null ? -1 : revision, playerA, playerB);
+            redirect.addFlashAttribute("message", messages.get("match.proposal.flash.swap"));
+        } catch (BusinessException exception) {
+            redirect.addFlashAttribute("error", messages.errorMessage(exception));
+            redirect.addFlashAttribute(PROPOSAL_SWAP_DRAFT, new ProposalSwapDraft(matchId, playerA, playerB));
+            redirect.addFlashAttribute("expandedMatchId", matchId);
+        }
+        return afterPanelWrite(teamId, matchId, panelAjax, back, team, redirect, model);
+    }
+
+    /** Regenerate (new seed): hidden revision + button. */
+    @PostMapping("/teams/{teamId}/matches/{matchId}/proposal/regenerate")
+    Object regenerateProposal(@PathVariable UUID teamId, @PathVariable UUID matchId,
+            @RequestParam(required = false) Long revision,
+            @RequestParam(required = false) String panelAjax,
+            @RequestParam(required = false) String back,
+            @RequestParam(required = false) List<UUID> team,
+            RedirectAttributes redirect, Model model) {
+        try {
+            matchSides.regenerate(teamId, matchId, revision == null ? -1 : revision);
+            redirect.addFlashAttribute("message",
+                    messages.get("match.proposal.flash.regenerate"));
+        } catch (BusinessException exception) {
+            redirect.addFlashAttribute("error", messages.errorMessage(exception));
+        }
+        return afterPanelWrite(teamId, matchId, panelAjax, back, team, redirect, model);
+    }
+
+    /**
+     * The JS panel-fragment refresh: a successful POST carrying panelAjax=1
+     * returns the re-rendered panel fragment in place of the redirect (the
+     * page never reloads), with the same server-authored feedback as a redirect.
+     */
+    private Object afterPanelWrite(UUID teamId, UUID matchId, String panelAjax,
+            String back, List<UUID> team, RedirectAttributes redirect, Model model) {
+        if ("1".equals(panelAjax)) {
+            ProposalPanelView panel = proposalPanelFor(teamId, matchId);
+            if (panel != null) {
+                model.addAttribute("panel", panel);
+                model.addAttribute("panelAjaxError", redirect.getFlashAttributes().get("error"));
+                model.addAttribute("panelAjaxMessage", redirect.getFlashAttributes().get("message"));
+                model.addAttribute(PROPOSAL_SWAP_DRAFT, redirect.getFlashAttributes().get(PROPOSAL_SWAP_DRAFT));
+                model.addAttribute("teamLocked", "team".equals(back));
+                model.addAttribute("activeFilter", team == null ? List.of() : team);
+                return "fragments/proposal-panel :: panel(panel=${panel})";
+            }
+        }
+        return redirectBack(teamId, back, team);
+    }
+
+    /** One row's panel view for the fragment refresh: re-derives the same
+     *  state the page render used (one proposal read + the admin flag). */
+    private ProposalPanelView proposalPanelFor(UUID teamId, UUID matchId) {
+        try {
+            var team = teamApi.team(teamId);
+            ProposalInfo proposal = null;
+            try {
+                proposal = matchSides.proposal(teamId, matchId);
+            } catch (BusinessException missing) {
+                // Missing proposal — the fragment renders the missing state.
+            }
+            var detail = matchApi.detail(teamId, matchId);
+            boolean played = STATUS_COMPLETED.equals(detail.status());
+            boolean cancelled = STATUS_CANCELLED.equals(detail.status());
+            Instant now = clock.instant();
+            boolean kickedOff = !now.isBefore(detail.startsAt());
+            if (cancelled || (!kickedOff && !ballotClosedFor(detail, false, now))
+                    || (kickedOff && proposal == null)) {
+                return null;
+            }
+            boolean eligible = team.viewerIsAdmin() && proposalsEnabled && !cancelled
+                    && !kickedOff && !played && BALLOT_CLOSED.equals(detail.ballotState());
+            boolean windowClosed = played;
+            return proposalPanels.assemble(teamId, matchId, proposalsEnabled,
+                    team.viewerIsAdmin(), eligible, windowClosed, proposal, venueZone());
+        } catch (BusinessException gone) {
+            return null;
+        }
+    }
+
+    /** The panel fragment (JS refresh target): the exact fragment the page
+     *  embeds, for ONE match. */
+    @GetMapping("/teams/{teamId}/matches/{matchId}/proposal-panel")
+    String proposalPanelFragment(@PathVariable UUID teamId, @PathVariable UUID matchId,
+            Model model, RedirectAttributes redirect) {
+        ProposalPanelView panel = proposalPanelFor(teamId, matchId);
+        if (panel == null) {
+            redirect.addFlashAttribute("error", messages.get("error.match_not_found"));
+            return "redirect:/teams/" + teamId + "/matches";
+        }
+        model.addAttribute("panel", panel);
+        return "fragments/proposal-panel :: panel(panel=${panel})";
+    }
+
+    private ZoneId venueZone() {
+        return venueZone(matchApi.kickOffSlots());
+    }
+
+    // --- result-entry view assembly -----------------------------------------
+
+    /**
+     * The kicked-off row's result area for admins: the blocked note before
+     * the scheduled end, the two-phase entry per the flash-carried draft, or
+     * the recorded view. Members render none of it.
+     */
+    private ResultEntryView resultEntry(MatchWithTeamInfo row, MatchInfo match,
+            boolean kickedOff, boolean cancelled, ResultInfo result, ProposalInfo proposal,
+            ResultDraft draft, List<TeamMemberInfo> adminCandidates, ZoneId venueZone,
+            Instant now, Integer seasonSequence) {
+        if (cancelled || !kickedOff || !row.isAdmin()) {
+            return null;
+        }
+        if (result != null) {
+            return new ResultEntryView(true, null, null, null,
+                    recordedView(result, venueZone, seasonSequence));
+        }
+        if (STATUS_COMPLETED.equals(match.status())) {
+            return null;
+        }
+        if (now.isBefore(match.matchEndInstant())) {
+            return new ResultEntryView(false, messages.get("match.result.notEnded",
+                    datedTimeView(match.matchEndInstant(), venueZone).display()),
+                    null, null, null);
+        }
+        boolean hasDraft = draft != null && match.id().equals(draft.matchId());
+        boolean confirmed = hasDraft && draft.confirmed();
+        if (confirmed) {
+            return new ResultEntryView(true, null, null,
+                    scoreView(row.teamId(), match, draft, adminCandidates, venueZone), null);
+        }
+        return new ResultEntryView(true, null,
+                boardView(row.teamId(), match, hasDraft ? draft : null, proposal,
+                        adminCandidates, venueZone),
+                null, null);
+    }
+
+    /**
+     * Phase L: pool/side chips over the SAME fields the native selects
+     * submit (the payload is identical with and without JS). The pool is
+     * the frozen roster (the page's snapshot); the select options add the
+     * current teammates (the replacement candidates).
+     */
+    private ResultBoardView boardView(UUID teamId, MatchInfo match, ResultDraft draft,
+            ProposalInfo proposal, List<TeamMemberInfo> adminCandidates, ZoneId venueZone) {
+        List<ResultChipView> options = new ArrayList<>();
+        Map<UUID, String> names = new LinkedHashMap<>();
+        for (MatchParticipantInfo participant : rosterOf(match)) {
+            names.putIfAbsent(participant.profileId(), participant.fullName());
+            options.add(new ResultChipView(participant.profileId(), participant.fullName()));
+        }
+        for (TeamMemberInfo member : adminCandidates) {
+            if (!names.containsKey(member.profileId())) {
+                names.put(member.profileId(), member.fullName());
+                options.add(new ResultChipView(member.profileId(), member.fullName()));
+            }
+        }
+        Set<UUID> onA = ids(draft != null ? draft.sideA() : List.of());
+        Set<UUID> onB = ids(draft != null ? draft.sideB() : List.of());
+        List<ResultChipView> pool = options.stream()
+                .filter(option -> !onA.contains(option.profileId())
+                        && !onB.contains(option.profileId()))
+                .toList();
+        int bound = guestBound(match);
+        return new ResultBoardView(teamId, match.id(), pool,
+                chips(onA, names, options), chips(onB, names, options), options,
+                draft == null ? List.of() : draft.sideA(),
+                draft == null ? List.of() : draft.sideB(),
+                draft == null ? null : draft.scoreA(),
+                draft == null ? null : draft.scoreB(),
+                draft == null || draft.guestsA() == null ? "0" : draft.guestsA(),
+                draft == null || draft.guestsB() == null ? "0" : draft.guestsB(),
+                bound,
+                proposal != null,
+                messages.get("match.result.assign.hint"),
+                messages.get("match.result.arrowHint"),
+                messages.get("match.result.guestLimit", bound),
+                messages.get("match.result.prefill.note"),
+                draft == null ? Map.of() : draft.fieldErrors());
+    }
+
+    /// Phase S: the confirmed lineups as read-only chips + the carried
+    /// guests + the typed scores (empty until typed).
+    private ResultScoreView scoreView(UUID teamId, MatchInfo match, ResultDraft draft,
+            List<TeamMemberInfo> adminCandidates, ZoneId venueZone) {
+        Map<UUID, String> names = new LinkedHashMap<>();
+        for (MatchParticipantInfo participant : rosterOf(match)) {
+            names.putIfAbsent(participant.profileId(), participant.fullName());
+        }
+        for (TeamMemberInfo member : adminCandidates) {
+            names.putIfAbsent(member.profileId(), member.fullName());
+        }
+        Set<UUID> onA = ids(draft.sideA());
+        Set<UUID> onB = ids(draft.sideB());
+        int guestsA = count(draft.guestsA());
+        int guestsB = count(draft.guestsB());
+        return new ResultScoreView(teamId, match.id(),
+                chips(onA, names, List.of()), chips(onB, names, List.of()),
+                guestsA, guestsB,
+                messages.get("match.result.headcounts",
+                        (long) onA.size() + guestsA, (long) onB.size() + guestsB),
+                draft.scoreA(), draft.scoreB(), draft.fieldErrors());
+    }
+
+    private ResultRecordedView recordedView(ResultInfo result, ZoneId venueZone,
+            Integer seasonSequence) {
+        String suffixA = messages.get("match.result.guestsSuffix", result.guestsA());
+        String suffixB = messages.get("match.result.guestsSuffix", result.guestsB());
+        return new ResultRecordedView(result.scoreA(), result.scoreB(),
+                joined(result.sideA()) + spaced(suffixA), joined(result.sideB()) + spaced(suffixB),
+                messages.get("match.result.recordedMeta",
+                        seasonSequence == null ? "—" : seasonSequence, result.version()),
+                result.version());
+    }
+
+    private String joined(List<ResultParticipantInfo> side) {
+        return side.stream().map(ResultParticipantInfo::fullName)
+                .collect(Collectors.joining(", "));
+    }
+
+    /// The guests suffix rides the squads line with a space when present.
+    private static String spaced(String suffix) {
+        return suffix == null || suffix.isBlank() ? "" : " " + suffix;
+    }
+
+    private List<ResultChipView> chips(Set<UUID> ids, Map<UUID, String> names,
+            List<ResultChipView> order) {
+        Map<UUID, ResultChipView> byId = order.stream()
+                .collect(Collectors.toMap(ResultChipView::profileId, Function.identity(),
+                        (first, second) -> first, LinkedHashMap::new));
+        return ids.stream().map(id -> {
+            ResultChipView known = byId.get(id);
+            if (known != null) {
+                return known;
+            }
+            String name = names.get(id);
+            return new ResultChipView(id, name == null
+                    ? messages.get("matches.roster.unavailable") : name);
+        }).toList();
+    }
+
+    private static Set<UUID> ids(List<String> raw) {
+        Set<UUID> ids = new HashSet<>();
+        if (raw == null) {
+            return ids;
+        }
+        for (String id : raw) {
+            try {
+                ids.add(UUID.fromString(id));
+            } catch (IllegalArgumentException malformed) {
+                // An unparsable posted id is the server's honest rejection
+                // downstream; it never silently joins a side.
+            }
+        }
+        return ids;
+    }
+
+    private static int count(String raw) {
+        Integer value = wholeNumber(raw);
+        return value == null ? 0 : Math.max(0, value);
+    }
+
+    /** The kicked-off roster: the page's snapshot participants (the close
+     *  capture's fallback — the same set the REST recording accepts). */
+    private static List<MatchParticipantInfo> rosterOf(MatchInfo match) {
+        return match.participants() == null ? List.of() : match.participants();
     }
 
     /** "1 h" / "1.5 h" / "2 h" … — the whole/half-hour preset formatting. */

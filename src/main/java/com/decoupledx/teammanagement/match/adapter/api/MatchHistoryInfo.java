@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.match.adapter.api;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -11,6 +12,10 @@ import java.util.UUID;
 /// detail navigation for them); app rows carry the match id with
 /// `imported` false. NO links or paths to player profiles (the view layer
 /// must not add any). The MVP/top-3 fields are reserved room, added later.
+/// `powerA`/`powerB` are the member-visible per-side CURRENT power totals
+/// (FEAT-004): server-computed, guests excluded, and NON_NULL so they vanish
+/// from the payload when hidden — every other field keeps its exact
+/// shipped shape (an imported row still serializes its null matchId/label).
 public record MatchHistoryInfo(
         UUID matchId,
         boolean imported,
@@ -21,7 +26,9 @@ public record MatchHistoryInfo(
         int scoreA,
         int scoreB,
         List<ResultParticipantInfo> sideA,
-        List<ResultParticipantInfo> sideB) {
+        List<ResultParticipantInfo> sideB,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer powerA,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer powerB) {
 
     public MatchHistoryInfo {
         sideA = List.copyOf(sideA);

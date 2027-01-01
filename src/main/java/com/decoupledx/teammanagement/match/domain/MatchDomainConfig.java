@@ -2,14 +2,17 @@ package com.decoupledx.teammanagement.match.domain;
 
 import com.decoupledx.common.event.DomainEventPublisher;
 import com.decoupledx.common.transaction.TransactionRunner;
+import com.decoupledx.teammanagement.identity.adapter.api.CurrentAccountApi;
 import com.decoupledx.teammanagement.match.adapter.config.MatchBallotProperties;
 import com.decoupledx.teammanagement.match.adapter.config.MatchDurationProperties;
 import com.decoupledx.teammanagement.match.adapter.config.MatchVenueProperties;
 import com.decoupledx.teammanagement.match.domain.port.*;
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.season.adapter.api.SeasonApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import java.time.Clock;
 import java.time.ZoneId;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -85,8 +88,11 @@ class MatchDomainConfig {
     @Bean
     MatchHistoryService matchHistoryService(MatchPermissionsService permissions,
                                             MatchRepository matches, MatchResultRepository results,
-                                            SeasonApi seasons) {
-        return new MatchHistoryServiceImpl(permissions, matches, results, seasons);
+                                            SeasonApi seasons, CurrentAccountApi accounts,
+                                            PlayerProfileApi profiles,
+                                            @Value("${app.features.power-score-visible}") boolean powerVisible) {
+        return new MatchHistoryServiceImpl(permissions, matches, results, seasons, accounts,
+                new HistoryPowerResolver(profiles), powerVisible);
     }
 
     @Bean

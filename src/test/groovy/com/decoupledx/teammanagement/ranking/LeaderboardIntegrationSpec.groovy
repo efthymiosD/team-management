@@ -3,6 +3,7 @@ package com.decoupledx.teammanagement.ranking
 import com.decoupledx.common.event.DomainEventPublisher
 import com.decoupledx.common.transaction.TransactionRunner
 import com.decoupledx.teammanagement.match.adapter.api.ResultRecorded
+import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi
 import com.decoupledx.teammanagement.ranking.adapter.api.RankingRatingsApi
 import com.decoupledx.teammanagement.ranking.domain.port.SeasonArchiveService
 import com.decoupledx.teammanagement.ranking.domain.port.StatsDerivationService
@@ -46,6 +47,7 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
 
     @MockitoSpyBean StatsDerivationService projections
     @MockitoSpyBean SeasonArchiveService archives
+    @MockitoSpyBean PlayerProfileApi players
 
     void cleanup() {
         truncate("team_invites", "team_memberships", "player_profiles", "teams")
@@ -191,6 +193,10 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
         current.top20 == current.fullList.take(20)
         current.top20*.rank == (1..20).toList()
         current.fullList*.profileId.toSet() == (ids + [team.actor, opponent, member]).toSet()
+        and: "FEAT-004 BV-130: the seeded fixtures bypass rating facts, so their display power is the DEFAULT 50; every row carries power"
+        current.fullList.findAll { it.profileId in ids }*.power == [50] * ids.size()
+        byId(current, member).power == 50
+        byId(current, team.actor).power != null && byId(current, opponent).power != null
         with(byId(current, member)) {
             rank == null
             games == 0
@@ -202,8 +208,32 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
         read(team, null, null).andExpect(status().isUnauthorized())
     }
 
-    def "test_BV-040 close snapshots the whole board and test_BV-045 season continuity needs no power edit"() {
-        given:
+    def "test_BV-130 every row carries display power and test_BV-144 the view batches ONE power read"() {
+        given: "a team with several unrated members and fully settled reactions"
+        def team = createTeam()
+        def member = join(team)
+        (1..5).each { register(team, "Power Player $it") }
+        assert awaitReaction(10_000) {
+            jdbc.queryForObject("SELECT count(*) FROM event_publication", Integer) == 0
+        }
+
+        when: "the leaderboard is read with the power reads logged on the spy"
+        def calls = []
+        org.mockito.Mockito.doAnswer { invocation ->
+            calls << "power"
+            invocation.callRealMethod()
+        }.when(players).powerProfiles(any())
+        def board = board(team)
+
+        then: "BV-130: all rows populated; an unrated player (no games) shows the default 50"
+        board.fullList*.power.every { it == 50 }
+        board.fullList.size() >= 6
+        byId(board, member).power == 50
+        and: "BV-144: ONE batched power read for the whole view, no alias fallback needed"
+        calls == ["power"]
+    }
+
+    def "test_BV-040 close snapshots the whole board and test_BV-045 season continuity needs no power edit"() {        given:
         def team = createTeam()
         def member = join(team)
         def opponent = register(team, "Opponent")
@@ -235,6 +265,8 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
             archived.archived && !archived.archivePending &&
                     archived.fullList == before.fullList && archived.top20 == before.top20
         }
+        and: "FEAT-004 BV-131: archived rows carry their display-time power like live rows"
+        board(team, first.seasonId).fullList.every { it.power != null }
         def opened = board(team)
         opened.seasonSequence == 2
         opened.top20.isEmpty()
@@ -263,7 +295,7 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
 
         then:
         awaitReaction(5000) { !board(teamA, first.seasonId).archivePending }
-        boardBytes(teamB) == before
+        withoutPower(json.readValue(boardBytes(teamB), Map)) == withoutPower(json.readValue(before, Map))
         seasonList(teamB)*.seasonId == [second.seasonId]
         byId(board(teamB), shared).careerPoints == 0
         read(teamB, first.seasonId).andExpect(status().isNotFound())
@@ -333,7 +365,8 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
                 oldResult.seasonId)
 
         then:
-        boardBytes(team, oldResult.seasonId) == before
+        withoutPower(json.readValue(boardBytes(team, oldResult.seasonId), Map)) ==
+                withoutPower(json.readValue(before, Map))
         board(team).top20*.profileId == [b, a]
         byId(board(team), b).careerPoints == 4
         jdbc.queryForObject("SELECT season_id FROM match_results WHERE match_id = ?", UUID, uuid(newMatch)) ==
@@ -497,6 +530,15 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
             request.queryParam("seasonId", season)
         }
         viewer == null ? mvc.perform(request) : send(request, viewer)
+    }
+
+    /** The archived/live boards differ ONLY in the display-time power column
+     *  once ratings re-settle (FEAT-004 D3/D4): compare everything but power. */
+    private static Map withoutPower(Map board) {
+        def copy = new LinkedHashMap(board)
+        copy.top20 = board.top20.collect { row -> new LinkedHashMap(row.findAll { it.key != "power" }) }
+        copy.fullList = board.fullList.collect { row -> new LinkedHashMap(row.findAll { it.key != "power" }) }
+        copy
     }
 
     private Map byId(Map board, String profileId) {

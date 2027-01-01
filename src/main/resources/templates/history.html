@@ -46,7 +46,13 @@
         <div class="zone">
           <div class="zone-head">
             <span th:text="#{history.sideA}">Side A</span>
-            <span class="muted" th:text="${#lists.size(record.sideA)}">5</span>
+            <span class="zone-meta"><span class="muted" th:text="${#lists.size(record.sideA)}">5</span>
+              <!-- The per-side total-power chip (server-computed): a DISTINCT
+                   class (pow-chip), never a player chip; no links or ids.
+                   Guests contribute nothing — a guest-only side shows none. -->
+              <span class="pow-chip" th:if="${record.powerA != null}" role="img"
+                    th:aria-label="#{history.powerTotal(${record.powerA})}"><span
+                  aria-hidden="true">⚡</span>&nbsp;<span th:text="${record.powerA}">96</span></span></span>
           </div>
           <div class="chips">
             <span class="pchip" th:each="name : ${record.sideA}" th:text="${name}">Player</span>
@@ -55,7 +61,10 @@
         <div class="zone">
           <div class="zone-head">
             <span th:text="#{history.sideB}">Side B</span>
-            <span class="muted" th:text="${#lists.size(record.sideB)}">5</span>
+            <span class="zone-meta"><span class="muted" th:text="${#lists.size(record.sideB)}">5</span>
+              <span class="pow-chip" th:if="${record.powerB != null}" role="img"
+                    th:aria-label="#{history.powerTotal(${record.powerB})}"><span
+                  aria-hidden="true">⚡</span>&nbsp;<span th:text="${record.powerB}">95</span></span></span>
           </div>
           <div class="chips">
             <span class="pchip" th:each="name : ${record.sideB}" th:text="${name}">Player</span>

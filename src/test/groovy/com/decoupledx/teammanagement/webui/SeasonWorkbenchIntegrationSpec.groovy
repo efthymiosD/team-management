@@ -17,11 +17,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 /**
- * Black-box webui workbench: the admin season-end control on the team page
- * (flash hand-off, honest conflicts, non-admin absence) and the
- * result-entry disclosure on kicked-off match rows (record → the row
- * reflects; failure → the draft; non-admin absence). Webui-bound halves of
- * BV-047/048/056.
+ * Black-box webui workbench: the admin season-end control (relocated to the
+ * LEADERBOARD page, OQ-4 — flash hand-off, honest conflicts, non-admin
+ * absence) and the result-entry disclosure on kicked-off match rows
+ * (record → the row reflects; failure → the draft; non-admin absence).
+ * Webui-bound halves of BV-047/048/056.
  */
 @AutoConfigureMockMvc
 class SeasonWorkbenchIntegrationSpec extends PostgresIntegrationSpec {
@@ -120,6 +120,12 @@ class SeasonWorkbenchIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(status().isOk())
     }
 
+    /** The season-end control's page: relocated to the leaderboard (OQ-4). */
+    def leaderboardPage(String account, String teamId) {
+        mvc.perform(get("/teams/" + teamId + "/leaderboard").with(JwtSupport.account(account)))
+                .andExpect(status().isOk())
+    }
+
     // --- scenarios ---------------------------------------------------------
 
     def "the admin sees and uses the season-end control; the flash restates the hand-off (BV-047 webui)"() {
@@ -131,9 +137,13 @@ class SeasonWorkbenchIntegrationSpec extends PostgresIntegrationSpec {
                 .contentType("application/json")
                 .content('{"scoreA":3,"scoreB":1,"sideA":["' + match[1] + '"],"sideB":["' + match[2] + '"]}')
                 ).andExpect(status().isCreated())
-        expect: "the control renders for the admin"
-        def page = teamPage("admin-1", teamId).andReturn().response.contentAsString
+        expect: "the control renders for the admin (on the relocated leaderboard page)"
+        def page = leaderboardPage("admin-1", teamId).andReturn().response.contentAsString
         page.contains("seasons/end") && page.contains("End season")
+        and: "the team page renders the leaderboard entry link but NO season-end form"
+        def teamPageHtml = teamPage("admin-1", teamId).andReturn().response.contentAsString
+        teamPageHtml.contains("/teams/" + teamId + "/leaderboard")
+        !teamPageHtml.contains("seasons/end")
         when: "the admin ends the season through the control"
         def post = mvc.perform(post("/teams/" + teamId + "/seasons/end")
                 .with(JwtSupport.account("admin-1")).with(csrf()))
@@ -144,7 +154,7 @@ class SeasonWorkbenchIntegrationSpec extends PostgresIntegrationSpec {
             post.request.session.getAttribute(it) }.join(" ")
         flash.contains("Season 1 ended") && flash.contains("Season 2 is now open")
         and: "the control still renders (Season 2 is open)"
-        teamPage("admin-1", teamId).andReturn().response.contentAsString
+        leaderboardPage("admin-1", teamId).andReturn().response.contentAsString
                 .contains("End season")
     }
 
@@ -158,8 +168,8 @@ class SeasonWorkbenchIntegrationSpec extends PostgresIntegrationSpec {
                 .contentType("application/json")
                 .content('{"scoreA":3,"scoreB":1,"sideA":["' + match[1] + '"],"sideB":["' + match[2] + '"]}')
                 ).andExpect(status().isCreated())
-        expect: "the member's page never renders the control"
-        !teamPage("member-1", teamId).andReturn().response.contentAsString
+        expect: "the member's leaderboard page never renders the control"
+        !leaderboardPage("member-1", teamId).andReturn().response.contentAsString
                 .contains("seasons/end")
         when: "the member posts anyway — the honest gate"
         def memberPost = mvc.perform(post("/teams/" + teamId + "/seasons/end")
