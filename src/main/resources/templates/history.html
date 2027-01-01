@@ -43,6 +43,10 @@
         <span class="hist-score" th:text="|${record.scoreA} : ${record.scoreB}|">2 : 2</span>
       </div>
       <div class="side-grid">
+        <!-- The per-side guest indicator: a distinct dashed chip with the
+             person glyph, rendered ONLY for a side with guests (zero guests
+             render nothing). Guests are slots, not profiles — the text is
+             still a plain count, never a link. -->
         <div class="zone">
           <div class="zone-head">
             <span th:text="#{history.sideA}">Side A</span>
@@ -51,6 +55,10 @@
           <div class="chips">
             <span class="pchip" th:each="name : ${record.sideA}" th:text="${name}">Player</span>
           </div>
+          <span class="pchip guest-chip" th:if="${record.guestsAText != null}">
+            <span class="guest-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8.2" r="4.2"/><path d="M12 13.6c-4.6 0-8 2.6-8 6v.9h16v-.9c0-3.4-3.4-6-8-6z"/></svg></span>
+            <span th:text="${record.guestsAText}">+1 guest</span>
+          </span>
         </div>
         <div class="zone">
           <div class="zone-head">
@@ -60,6 +68,10 @@
           <div class="chips">
             <span class="pchip" th:each="name : ${record.sideB}" th:text="${name}">Player</span>
           </div>
+          <span class="pchip guest-chip" th:if="${record.guestsBText != null}">
+            <span class="guest-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8.2" r="4.2"/><path d="M12 13.6c-4.6 0-8 2.6-8 6v.9h16v-.9c0-3.4-3.4-6-8-6z"/></svg></span>
+            <span th:text="${record.guestsBText}">+1 guest</span>
+          </span>
         </div>
       </div>
       <div class="placeholder-zone" th:text="#{history.mvp.comingSoon}">MVP &amp; top players — coming soon</div>

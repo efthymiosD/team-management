@@ -11,6 +11,8 @@ import java.util.UUID;
 /// detail navigation for them); app rows carry the match id with
 /// `imported` false. NO links or paths to player profiles (the view layer
 /// must not add any). The MVP/top-3 fields are reserved room, added later.
+/// `guestsA`/`guestsB` are the per-side guest-slot counts as STORED (balanced
+/// at record/import time); zero guests render nothing in the view.
 public record MatchHistoryInfo(
         UUID matchId,
         boolean imported,
@@ -21,7 +23,9 @@ public record MatchHistoryInfo(
         int scoreA,
         int scoreB,
         List<ResultParticipantInfo> sideA,
-        List<ResultParticipantInfo> sideB) {
+        List<ResultParticipantInfo> sideB,
+        long guestsA,
+        long guestsB) {
 
     public MatchHistoryInfo {
         sideA = List.copyOf(sideA);

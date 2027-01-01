@@ -71,7 +71,14 @@ class MatchHistoryPageController {
                 record.scoreA(),
                 record.scoreB(),
                 names(record.sideA()),
-                names(record.sideB()));
+                names(record.sideB()),
+                guestsText(record.guestsA()),
+                guestsText(record.guestsB()));
+    }
+
+    /// Zero guests render NO indicator (no "+0 guests" noise).
+    private String guestsText(long guests) {
+        return guests <= 0 ? null : messages.get("history.guests", guests);
     }
 
     private static List<String> names(List<ResultParticipantInfo> side) {

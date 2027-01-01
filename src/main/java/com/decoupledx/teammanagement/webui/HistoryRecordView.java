@@ -6,7 +6,9 @@ import java.util.UUID;
 /// One match-history record as the page renders it: the date box + label +
 /// kick-off line, the season, the score as the visual anchor, and the two
 /// squad zones as PLAIN-TEXT name chips — NO profile links or paths
-/// (BV-116). The names are the recorded snapshots. `imported` marks a
+/// (BV-116). The names are the recorded snapshots. `guestsAText`/`guestsBText`
+/// are the pre-rendered per-side guest counts (null when the side has none —
+/// zero guests render no indicator). `imported` marks a
 /// batch-imported row (no match page exists — no detail navigation); the
 /// title falls back to the default label when the row carries none.
 record HistoryRecordView(
@@ -22,7 +24,9 @@ record HistoryRecordView(
         int scoreA,
         int scoreB,
         List<String> sideA,
-        List<String> sideB) {
+        List<String> sideB,
+        String guestsAText,
+        String guestsBText) {
 
     HistoryRecordView {
         sideA = List.copyOf(sideA);

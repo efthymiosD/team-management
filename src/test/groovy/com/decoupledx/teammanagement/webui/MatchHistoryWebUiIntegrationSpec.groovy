@@ -82,9 +82,11 @@ class MatchHistoryWebUiIntegrationSpec extends PostgresIntegrationSpec {
     }
 
     /** A played-and-recorded match: 10 voters auto-confirmed at close, then
-     *  the result — kicked off at {@code kickoffAt}. */
+     *  the result — kicked off at {@code kickoffAt}. Optional named counts
+     *  and guest slots per side (defaults: 5v5, no guests). */
     String playedMatch(String teamId, String admin, String label, String kickoffAt,
-            int scoreA, int scoreB) {
+            int scoreA, int scoreB, int namedA = 5, int namedB = 5, int guestsA = 0,
+            int guestsB = 0) {
         def matchId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
                 .with(JwtSupport.account(admin))
                 .contentType("application/json")
@@ -112,8 +114,9 @@ class MatchHistoryWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .with(JwtSupport.account(admin))
                 .contentType("application/json")
                 .content('{"scoreA":' + scoreA + ',"scoreB":' + scoreB + ','
-                        + '"sideA":["' + voters.take(5).join('","') + '"],'
-                        + '"sideB":["' + voters.drop(5).join('","') + '"]}'))
+                        + '"sideA":["' + voters.take(namedA).join('","') + '"],'
+                        + '"sideB":["' + voters.drop(namedA).take(namedB).join('","') + '"],'
+                        + '"guestsA":' + guestsA + ',"guestsB":' + guestsB + '}'))
                 .andExpect(status().isCreated())
         matchId
     }
@@ -238,6 +241,53 @@ class MatchHistoryWebUiIntegrationSpec extends PostgresIntegrationSpec {
         page.count('class="season-pill"') == 2
         and: "the squads render as plain-text names — no profile links (BV-116)"
         page.contains("Import Nick") && page.contains("Import Aris")
+        !page.contains("/teams/" + teamId + "/members/")
+    }
+
+    // --- per-side guest indicator --------------------------------------------
+
+    def "the guest indicator renders exactly for sides with guests and stays silent on guestless ones"() {
+        given: "a guestful app game (uneven named squads so the stored slots stay 2:1)"
+        def teamId = teamIdOf("admin-1", "FC Guests")
+        (1..10).each { addMember("admin-1", "member-" + it, teamId) }
+        playedMatch(teamId, "admin-1", "Guestful game", "2026-09-01T18:00:00Z",
+                2, 1, 4, 5, 2, 1)
+        and: "a guestless app game and an UNEVEN imported game (one padded guest on side A)"
+        playedMatch(teamId, "admin-1", "Guestless game", "2026-09-08T18:00:00Z", 1, 0)
+        mvc.perform(post("/api/teams/" + teamId + "/members/import")
+                .with(JwtSupport.account("admin-1"))
+                .contentType("application/json")
+                .content('{"players":[{"fullName":"Import Nick","phone":"+306945550011"},'
+                        + '{"fullName":"Import Aris","phone":"+306945550012"},'
+                        + '{"fullName":"Import Vasilis","phone":"+306945550013"}]}'))
+                .andExpect(status().isOk())
+        mvc.perform(post("/api/teams/" + teamId + "/matches/import")
+                .with(JwtSupport.account("admin-1"))
+                .contentType("application/json")
+                .content('{"games":[{"label":"Uneven imported day",'
+                        + '"kickOff":"2026-02-20T18:00:00+01:00","scoreA":2,"scoreB":0,'
+                        + '"sideA":["Import Nick"],"sideB":["Import Aris","Import Vasilis"],'
+                        + '"guestsA":0,"guestsB":0}]}'))
+                .andExpect(status().isOk())
+
+        when: "a member opens the history page"
+        def page = historyPage("member-3", teamId)
+                .andExpect(status().isOk())
+                .andExpect(view().name("history"))
+                .andReturn().response.contentAsString
+
+        then: "the indicator renders for the three sides WITH guests — app A (+2), app B (+1) and the padded imported A (+1)"
+        page.count('class="pchip guest-chip"') == 3
+        page.count('<span>+2 guests</span>') == 1
+        page.count('<span>+1 guest</span>') == 2
+        page.count('class="guest-glyph"') == 3
+        and: "the guestless sides render NO indicator (no +0 noise)"
+        !page.contains("+0")
+        and: "the app squads still render their plain-text name chips untouched"
+        page.count('class="pchip"') == 22
+        and: "the imported marker stays intact"
+        page.contains("Imported")
+        and: "still NO links or paths to player profiles anywhere (BV-116)"
         !page.contains("/teams/" + teamId + "/members/")
     }
 }
