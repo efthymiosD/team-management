@@ -6,9 +6,12 @@ import java.util.UUID;
 /// One match-history record as the page renders it: the date box + label +
 /// kick-off line, the season, the score as the visual anchor, and the two
 /// squad zones as PLAIN-TEXT name chips — NO profile links or paths
-/// (BV-116). The names are the recorded snapshots.
+/// (BV-116). The names are the recorded snapshots. `imported` marks a
+/// batch-imported row (no match page exists — no detail navigation); the
+/// title falls back to the default label when the row carries none.
 record HistoryRecordView(
         UUID matchId,
+        boolean imported,
         String title,
         String boxDay,
         String boxMonth,

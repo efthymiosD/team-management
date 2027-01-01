@@ -35,6 +35,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @AutoConfigureMockMvc
 class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
+    private final java.util.concurrent.atomic.AtomicInteger phoneSeq = new java.util.concurrent.atomic.AtomicInteger()
+
 
     @Autowired
     MockMvc mvc
@@ -77,7 +79,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         json.readTree(mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"fullName":"' + fullName + '","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
+                .content('{"fullName":"' + fullName + '","preferredPositions":["GK"],"phone":"+486000000' + phoneSeq.incrementAndGet() + '"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString).get("profileId").textValue()
     }
@@ -142,7 +144,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
     def completeProfile(String account) {
         mvc.perform(post("/players/me/profile").with(JwtSupport.account(account))
                 .with(csrf()).param("fullName", "Test Player")
-                .param("phone", "+48 600 000 000").param("preferredPosition", "GK"))
+                .param("phone", "+486000000" + phoneSeq.incrementAndGet()).param("preferredPosition", "GK"))
                 .andExpect(status().is3xxRedirection())
     }
 
@@ -643,7 +645,7 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(redirectedUrl("/players/me"))
         and: "a COMPLETE profile renders the aggregate"
         mvc.perform(post("/players/me/profile").with(JwtSupport.account("incomplete-1"))
-                .with(csrf()).param("fullName", "Incomplete One").param("phone", "+48 600 000 000").param("preferredPosition", "GK"))
+                .with(csrf()).param("fullName", "Incomplete One").param("phone", "+486000000" + phoneSeq.incrementAndGet()).param("preferredPosition", "GK"))
                 .andExpect(status().is3xxRedirection())
         matchesHome("incomplete-1")
                 .andExpect(status().isOk())

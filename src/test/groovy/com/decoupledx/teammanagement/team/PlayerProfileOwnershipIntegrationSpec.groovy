@@ -26,6 +26,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @AutoConfigureMockMvc
 class PlayerProfileOwnershipIntegrationSpec extends PostgresIntegrationSpec {
+    private final java.util.concurrent.atomic.AtomicInteger phoneSeq = new java.util.concurrent.atomic.AtomicInteger()
+
 
     @Autowired MockMvc mvc
     @Autowired ObjectMapper json
@@ -149,7 +151,7 @@ class PlayerProfileOwnershipIntegrationSpec extends PostgresIntegrationSpec {
 
         expect:
         businessError("first-register") {
-            teams.registerMember(teamId, "Rejected player", "+48 600 000 000", null, null, null)
+            teams.registerMember(teamId, "Rejected player", "+48600000000", null, null, null)
         } == "NOT_TEAM_MEMBER"
         businessError("first-regenerate") {
             teams.regenerateClaimLink(teamId, profileId)
@@ -218,7 +220,7 @@ class PlayerProfileOwnershipIntegrationSpec extends PostgresIntegrationSpec {
     }
 
     private def registration(UUID teamId, String name, List<String> positions, String actor) {
-        def payload = [fullName: name, phone: "+48 600 000 000"]
+        def payload = [fullName: name, phone: "+486000000" + phoneSeq.incrementAndGet()]
         if (positions != null) {
             payload.preferredPositions = positions
         }

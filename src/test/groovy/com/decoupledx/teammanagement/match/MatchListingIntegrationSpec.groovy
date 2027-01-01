@@ -30,6 +30,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
 
+    private final java.util.concurrent.atomic.AtomicInteger registerSeq = new java.util.concurrent.atomic.AtomicInteger()
+
     @Autowired
     MockMvc mvc
 
@@ -78,7 +80,7 @@ class MatchListingIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account(adminAccount))
                 .contentType("application/json")
-                .content('{"fullName":"' + fullName + '","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
+                .content('{"fullName":"' + fullName + '","preferredPositions":["GK"],"phone":"+486000000' + registerSeq.incrementAndGet() + '"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         json.readTree(body).get("profileId").textValue()

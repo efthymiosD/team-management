@@ -19,6 +19,7 @@ import com.decoupledx.teammanagement.playerprofile.domain.port.RatingProfileData
 import com.decoupledx.teammanagement.playerprofile.domain.port.RatingProjectionDataValue;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -150,6 +151,15 @@ class PlayerProfileApiImpl implements PlayerProfileApi {
     @Override
     public List<PlayerProfileInfo> profilesByIds(Collection<UUID> profileIds) {
         return profiles.profilesByIds(profileIds).stream().map(PlayerProfileApiImpl::view).toList();
+    }
+
+    @Override
+    public Map<String, PlayerProfileInfo> profilesByPhones(Collection<String> phones) {
+        Map<String, PlayerProfileInfo> byPhone = new LinkedHashMap<>();
+        for (ProfileContactDataValue contact : profiles.profilesByPhones(phones)) {
+            byPhone.put(contact.profile().phone(), view(contact));
+        }
+        return byPhone;
     }
 
     @Override

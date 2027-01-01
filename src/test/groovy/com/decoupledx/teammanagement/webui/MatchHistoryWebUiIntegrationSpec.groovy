@@ -169,7 +169,7 @@ class MatchHistoryWebUiIntegrationSpec extends PostgresIntegrationSpec {
         given: "a played match where member-7 saved a distinctive display name"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         (1..10).each { addMember("admin-1", "member-" + it, teamId) }
-        saveProfile("member-7", "Seven Player", "+48 600 000 007")
+        saveProfile("member-7", "Seven Player", "+48600000007")
         playedMatch(teamId, "admin-1", "Sunday game", "2026-09-01T18:00:00Z", 2, 2)
         def removed = myProfileIdOf("member-7", teamId)
         and: "the member is removed (every match resolved — the guard permits it)"
@@ -204,5 +204,40 @@ class MatchHistoryWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(redirectedUrl("/teams/" + teamId))
                 .andExpect(flash().attribute("error",
                         "You are not a member of this team"))
+    }
+
+    // --- FEAT-003: imported results render with the imported marker (BV-018) --
+
+    def "an imported history row renders its label with the imported marker and no match navigation (BV-018)"() {
+        given: "a team with an imported game only (no Match row exists for it)"
+        def teamId = teamIdOf("admin-1", "FC Imported")
+        mvc.perform(post("/api/teams/" + teamId + "/members/import")
+                .with(JwtSupport.account("admin-1"))
+                .contentType("application/json")
+                .content('{"players":[{"fullName":"Import Nick","phone":"+306945550011"},'
+                        + '{"fullName":"Import Aris","phone":"+306945550012"}]}'))
+                .andExpect(status().isOk())
+        mvc.perform(post("/api/teams/" + teamId + "/matches/import")
+                .with(JwtSupport.account("admin-1"))
+                .contentType("application/json")
+                .content('{"games":[{"label":"Matchday 1","kickOff":"2026-02-20T18:00:00+01:00",'
+                        + '"scoreA":2,"scoreB":1,"sideA":["Import Nick"],"sideB":["Import Aris"],'
+                        + '"guestsA":0,"guestsB":0}]}'))
+                .andExpect(status().isOk())
+
+        when: "a member opens the history page"
+        def page = mvc.perform(get("/teams/" + teamId + "/history").with(JwtSupport.account("admin-1")))
+                .andExpect(status().isOk())
+                .andExpect(view().name("history"))
+                .andReturn().response.contentAsString
+
+        then: "the row renders its persisted label and the imported marker"
+        page.contains("Matchday 1")
+        page.contains("Imported")
+        and: "both pills render (the imported marker + the season pill) with NO match navigation"
+        page.count('class="season-pill"') == 2
+        and: "the squads render as plain-text names — no profile links (BV-116)"
+        page.contains("Import Nick") && page.contains("Import Aris")
+        !page.contains("/teams/" + teamId + "/members/")
     }
 }

@@ -60,6 +60,7 @@ class MatchHistoryPageController {
         boolean hasLabel = record.label() != null && !record.label().isBlank();
         return new HistoryRecordView(
                 record.matchId(),
+                record.imported(),
                 hasLabel ? record.label() : messages.get("match.label.default"),
                 dateBox(record.startsAt(), venueZone, "d"),
                 dateBox(record.startsAt(), venueZone, "MMM"),

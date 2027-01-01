@@ -10,6 +10,8 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.DataIntegrityViolationException
 
 class RatingProjectionIntegrationSpec extends PostgresIntegrationSpec {
+    private final java.util.concurrent.atomic.AtomicInteger phoneSeq = new java.util.concurrent.atomic.AtomicInteger()
+
 
     private static final OffsetDateTime PLAYED = OffsetDateTime.parse("2026-08-31T18:30:20.123456Z")
     private static final String PARAMETER_VERSION = "test-parameters-v1"
@@ -100,7 +102,7 @@ class RatingProjectionIntegrationSpec extends PostgresIntegrationSpec {
     }
 
     private UUID register(String name, List<PreferredPosition> positions = []) {
-        players.registerUnclaimedProfile(name, "+48 600 000 000", null, null, positions).profileId()
+        players.registerUnclaimedProfile(name, "+486000000" + phoneSeq.incrementAndGet(), null, null, positions).profileId()
     }
 
     private void insert(UUID id, String projection, double mean, double variance,

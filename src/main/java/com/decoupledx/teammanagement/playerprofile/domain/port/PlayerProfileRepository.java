@@ -39,4 +39,7 @@ public interface PlayerProfileRepository {
 
     /** Batch lookup for assembling member views (no per-member queries). */
     List<PlayerProfileDataValue> findAllByIds(Collection<UUID> profileIds);
+
+    /** Batch lookup by CANONICAL phone (import duplicate detection — no N+1). */
+    List<PlayerProfileDataValue> findByPhones(Collection<String> phones);
 }

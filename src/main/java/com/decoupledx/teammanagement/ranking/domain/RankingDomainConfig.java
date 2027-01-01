@@ -6,11 +6,11 @@ import com.decoupledx.teammanagement.match.adapter.api.MatchApi;
 import com.decoupledx.teammanagement.match.adapter.api.MatchRatingFactsApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.RatingReplayApi;
+import com.decoupledx.teammanagement.ranking.adapter.config.MatchImportProperties;
 import com.decoupledx.teammanagement.ranking.domain.port.GlobalRatingService;
+import com.decoupledx.teammanagement.ranking.domain.port.ImportBatchRepository;
 import com.decoupledx.teammanagement.ranking.domain.port.LeaderboardService;
-import com.decoupledx.teammanagement.ranking.domain.port.LegacyDatasetSource;
-import com.decoupledx.teammanagement.ranking.domain.port.LegacyImportRepository;
-import com.decoupledx.teammanagement.ranking.domain.port.LegacyImportService;
+import com.decoupledx.teammanagement.ranking.domain.port.MatchBatchImportService;
 import com.decoupledx.teammanagement.ranking.domain.port.PlayerPerformanceService;
 import com.decoupledx.teammanagement.ranking.domain.port.SeasonArchiveRepository;
 import com.decoupledx.teammanagement.ranking.domain.port.SeasonArchiveService;
@@ -18,18 +18,22 @@ import com.decoupledx.teammanagement.ranking.domain.port.StatsDerivationService;
 import com.decoupledx.teammanagement.ranking.domain.port.StatsRepository;
 import com.decoupledx.teammanagement.season.adapter.api.SeasonApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
+@EnableConfigurationProperties(MatchImportProperties.class)
 class RankingDomainConfig {
 
     @Bean
-    LegacyImportService legacyImportService(TeamApi teams, LegacyDatasetSource source, LegacyImportRepository imports,
+    MatchBatchImportService matchBatchImportService(TeamApi teams, ImportBatchRepository batches,
             MatchRatingFactsApi facts, HistoricalResultsApi historical, PlayerProfileApi profiles,
-            StatsDerivationService standings, GlobalRatingService ratings, TransactionRunner tx) {
-        return new LegacyImportServiceImpl(teams, source, imports, facts, historical,
-                new LegacyPlayerResolutionService(profiles), standings, ratings, tx);
+            StatsDerivationService standings, GlobalRatingService ratings,
+            RegistrationOrderService registration, MatchImportProperties limits, TransactionRunner tx) {
+        return new MatchBatchImportServiceImpl(teams, batches, facts, historical,
+                new MatchNameResolutionService(profiles), standings, ratings, registration,
+                limits.maxGames(), tx);
     }
 
     @Bean

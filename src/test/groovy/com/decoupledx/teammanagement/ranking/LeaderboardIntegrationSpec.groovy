@@ -32,6 +32,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
 
+    private final java.util.concurrent.atomic.AtomicInteger registerSeq = new java.util.concurrent.atomic.AtomicInteger()
+
     private static final String ADMIN = "standings-admin"
     private static final String MEMBER = "standings-member"
     private static final Instant NOW = Instant.parse("2026-09-01T10:00:00Z")
@@ -386,7 +388,7 @@ class LeaderboardIntegrationSpec extends PostgresIntegrationSpec {
 
     private String register(Map team, String name) {
         body(send(post("/api/teams/{teamId}/members", team.id), team.admin,
-                [fullName: name, phone: "+48 600 000 000", preferredPositions: ["GK"]]), 201).profileId
+                [fullName: name, phone: "+4860000000" + registerSeq.incrementAndGet(), preferredPositions: ["GK"]]), 201).profileId
     }
 
     private String join(Map team) {

@@ -1,6 +1,8 @@
 package com.decoupledx.teammanagement
 
 import com.decoupledx.teammanagement.testinfra.PostgresIntegrationSpec
+import java.sql.Timestamp
+import java.time.Instant
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.DuplicateKeyException
 
@@ -67,6 +69,60 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
         and: "no matches_reopen_due index"
         jdbc.queryForObject(
                 "SELECT count(*) FROM pg_indexes WHERE indexname = 'matches_reopen_due'",
+                Integer.class) == 0
+    }
+
+    // --- FEAT-003 import schema ------------------------------------------------
+
+    def "the import batches table is the per-team audit record (no identity uniqueness)"() {
+        given: "the table exists"
+        expect:
+        jdbc.queryForObject("SELECT count(*) FROM information_schema.tables "
+                + "WHERE table_name = 'import_batches'", Integer.class) == 1
+        and: "plan v2 retired the hash/ref identity — duplicate content re-submissions are legitimate audit rows"
+        def teamId = insertTeam()
+        jdbc.update("INSERT INTO import_batches (id, team_id, batch_hash, batch_ref, game_count) "
+                + "VALUES (?, ?, 'hash-1', 'ref-1', 2)", UUID.randomUUID(), teamId)
+        jdbc.update("INSERT INTO import_batches (id, team_id, batch_hash, batch_ref, game_count) "
+                + "VALUES (?, ?, 'hash-1', 'ref-1', 2)", UUID.randomUUID(), teamId)
+        jdbc.queryForObject("SELECT count(*) FROM import_batches WHERE team_id = ?",
+                Integer.class, teamId) == 2
+
+        when: "a zero game count"
+        jdbc.update("INSERT INTO import_batches (id, team_id, batch_hash, game_count) "
+                + "VALUES (?, ?, 'hash-3', 0)", UUID.randomUUID(), teamId)
+        then:
+        thrown(DataIntegrityViolationException)
+    }
+
+    def "match_results carries the import label and the cross-batch fingerprint guard"() {
+        expect: "the widened result-path columns"
+        jdbc.queryForObject("SELECT count(*) FROM information_schema.columns WHERE table_name = 'match_results' "
+                + "AND column_name IN ('import_label', 'import_fingerprint')", Integer.class) == 2
+        and: "the partial-unique fingerprint index exists"
+        jdbc.queryForObject("SELECT count(*) FROM pg_indexes WHERE indexname = "
+                + "'match_results_import_fingerprint_unique'", Integer.class) == 1
+        and: "a repeated fingerprint for the team is rejected"
+        def teamId = insertTeam()
+        def seasonId = insertSeason(teamId)
+        def authorId = insertProfile()
+        jdbc.update("INSERT INTO match_results (id, team_id, score_a, score_b, season_id, dataset_id, "
+                + "source_row, import_label, import_fingerprint, created_by, updated_by, created_at, updated_at) "
+                + "VALUES (?, ?, 1, 0, ?, 'batch', 1, 'MD 1', 'fp-1', ?, ?, now(), now())",
+                UUID.randomUUID(), teamId, seasonId, authorId, authorId)
+
+        when:
+        jdbc.update("INSERT INTO match_results (id, team_id, score_a, score_b, season_id, dataset_id, "
+                + "source_row, import_label, import_fingerprint, created_by, updated_by, created_at, updated_at) "
+                + "VALUES (?, ?, 1, 0, ?, 'batch', 2, 'MD 1', 'fp-1', ?, ?, now(), now())",
+                UUID.randomUUID(), teamId, seasonId, authorId, authorId)
+        then:
+        thrown(DuplicateKeyException)
+    }
+
+    def "the retired legacy-import ledger is gone from the schema"() {
+        expect: "no legacy_imports table"
+        jdbc.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_name = 'legacy_imports'",
                 Integer.class) == 0
     }
 
@@ -175,6 +231,79 @@ class PostgresMigrationSpec extends PostgresIntegrationSpec {
                 UUID.randomUUID(), teamId, seasonId, authorId, authorId)
         then:
         thrown(DuplicateKeyException)
+    }
+
+    def "the team-scoped kick-off instant is unique among imported rows (owner amendment)"() {
+        given: "the partial-unique kickoff index exists"
+        jdbc.queryForObject("SELECT count(*) FROM pg_indexes WHERE indexname = "
+                + "'match_results_import_kickoff_unique'", Integer.class) == 1
+        def teamId = insertTeam()
+        def seasonId = insertSeason(teamId)
+        def authorId = insertProfile()
+        jdbc.update("INSERT INTO match_results (id, team_id, score_a, score_b, season_id, "
+                + "dataset_id, source_row, created_by, updated_by, created_at, updated_at, played_at) "
+                + "VALUES (?, ?, 1, 0, ?, 'batch', 1, ?, ?, now(), now(), ?)",
+                UUID.randomUUID(), teamId, seasonId, authorId, authorId,
+                java.time.OffsetDateTime.ofInstant(Instant.parse("2026-03-01T17:00:00Z"), java.time.ZoneOffset.UTC))
+
+        when: "a SECOND imported row with the same (team, kick-off instant)"
+        jdbc.update("INSERT INTO match_results (id, team_id, score_a, score_b, season_id, "
+                + "dataset_id, source_row, created_by, updated_by, created_at, updated_at, played_at) "
+                + "VALUES (?, ?, 0, 2, ?, 'other', 1, ?, ?, now(), now(), ?)",
+                UUID.randomUUID(), teamId, seasonId, authorId, authorId,
+                java.time.OffsetDateTime.ofInstant(Instant.parse("2026-03-01T17:00:00Z"), java.time.ZoneOffset.UTC))
+        then:
+        thrown(DuplicateKeyException)
+
+        when: "the same instant on ANOTHER team is fine (team-scoped identity)"
+        def otherTeam = insertTeam()
+        def otherSeason = insertSeason(otherTeam)
+        jdbc.update("INSERT INTO match_results (id, team_id, score_a, score_b, season_id, "
+                + "dataset_id, source_row, created_by, updated_by, created_at, updated_at, played_at) "
+                + "VALUES (?, ?, 1, 0, ?, 'batch-other', 1, ?, ?, now(), now(), ?)",
+                UUID.randomUUID(), otherTeam, otherSeason, authorId, authorId,
+                java.time.OffsetDateTime.ofInstant(Instant.parse("2026-03-01T17:00:00Z"), java.time.ZoneOffset.UTC))
+        then:
+        jdbc.queryForObject("SELECT count(*) FROM match_results WHERE played_at = ?",
+                Integer.class, java.time.OffsetDateTime.ofInstant(Instant.parse("2026-03-01T17:00:00Z"), java.time.ZoneOffset.UTC)) == 2
+
+        when: "an APP row (match_id set) is EXEMPT — the partial index excludes it"
+        def matchId = insertMatch()
+        jdbc.update("INSERT INTO match_results (id, match_id, team_id, score_a, score_b, "
+                + "season_id, created_by, updated_by, created_at, updated_at, played_at) "
+                + "VALUES (?, ?, ?, 2, 1, ?, ?, ?, now(), now(), ?)",
+                UUID.randomUUID(), matchId, teamId, seasonId, authorId, authorId,
+                java.time.OffsetDateTime.ofInstant(Instant.parse("2026-03-01T17:00:00Z"), java.time.ZoneOffset.UTC))
+        then:
+        jdbc.queryForObject("SELECT count(*) FROM match_results WHERE team_id = ? AND match_id IS NOT NULL",
+                Integer.class, teamId) == 1
+    }
+
+    def "player phones are canonical and unique app-wide (REQ-15, decision D7)"() {
+        given: "the partial-unique phone index exists and the CHECK enforces the canonical shape"
+        jdbc.queryForObject("SELECT count(*) FROM pg_indexes WHERE indexname = "
+                + "'player_profiles_phone_unique'", Integer.class) == 1
+        def now = Timestamp.from(Instant.now())
+
+        when: "a spaced phone violates the CHECK"
+        jdbc.update("INSERT INTO player_profiles (id, full_name, phone, created_at, updated_at) "
+                + "VALUES (?, 'Spaced', '+48 600 000 000', ?, ?)", UUID.randomUUID(), now, now)
+        then:
+        thrown(DataIntegrityViolationException)
+
+        when: "two profiles share one canonical phone"
+        jdbc.update("INSERT INTO player_profiles (id, full_name, phone, created_at, updated_at) "
+                + "VALUES (?, 'First', '+48600000000', ?, ?)", UUID.randomUUID(), now, now)
+        jdbc.update("INSERT INTO player_profiles (id, full_name, phone, created_at, updated_at) "
+                + "VALUES (?, 'Second', '+48600000000', ?, ?)", UUID.randomUUID(), now, now)
+        then:
+        thrown(DuplicateKeyException)
+
+        expect: "historical profiles (phone NULL) coexist freely"
+        jdbc.update("INSERT INTO player_profiles (id, full_name, created_at, updated_at) "
+                + "VALUES (?, 'Historical A', ?, ?)", UUID.randomUUID(), now, now) == 1
+        jdbc.update("INSERT INTO player_profiles (id, full_name, created_at, updated_at) "
+                + "VALUES (?, 'Historical B', ?, ?)", UUID.randomUUID(), now, now) == 1
     }
 
     def "negative scores are rejected by the score CHECK"() {

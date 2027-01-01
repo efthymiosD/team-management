@@ -16,5 +16,10 @@ public interface PlayerProfileReadService {
 
     List<ProfileContactDataValue> profilesByIds(Collection<UUID> profileIds);
 
+    /// Batched lookup by CANONICAL phone (import duplicate detection):
+    /// hits carry profileId, fullName, accountId (claimed flag) — no PII
+    /// beyond what the caller already submitted.
+    List<ProfileContactDataValue> profilesByPhones(Collection<String> phones);
+
     boolean isPending(UUID profileId);
 }

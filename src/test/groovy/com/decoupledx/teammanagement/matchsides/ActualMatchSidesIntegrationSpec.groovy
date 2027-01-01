@@ -80,7 +80,7 @@ class ActualMatchSidesIntegrationSpec extends ProposalFixtures {
         def ids = squad.values().toList()
         UUID claimed = join(MEMBER)
         def pending = asAccount(CAPTAIN) {
-            teams.registerMember(teamId, "Pending replacement", "+48 600 000 000", null, null, null)
+            teams.registerMember(teamId, "Pending replacement", "+48600000000", null, null, null)
         }
         assert pending.accountId() == null
         UUID match = confirmed(squad.keySet())

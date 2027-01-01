@@ -9,6 +9,7 @@ import com.decoupledx.teammanagement.match.domain.port.MatchResultDataValue;
 import com.decoupledx.teammanagement.match.domain.port.MatchResultRepository;
 import com.decoupledx.teammanagement.season.adapter.api.SeasonApi;
 import com.decoupledx.teammanagement.season.adapter.api.SeasonInfo;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -17,10 +18,12 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 
-/// The match history read (REQ-24): recorded results joined to match
-/// metadata (label, kick-off), the season sequence via the season edge and
-/// the snapshot side names — members removed later remain visible. One
-/// batched read per source (results, matches, seasons) — no N+1.
+/// The match history read (REQ-24 + FEAT-003): recorded results joined to
+/// match metadata (label, kick-off) for app rows and to the result path's
+/// own label + played time for imported rows (matchId NULL), the season
+/// sequence via the season edge and the snapshot side names — members
+/// removed later remain visible. One batched read per source (results,
+/// matches, seasons) — no N+1.
 @RequiredArgsConstructor
 class MatchHistoryServiceImpl implements MatchHistoryService {
 
@@ -32,9 +35,7 @@ class MatchHistoryServiceImpl implements MatchHistoryService {
     @Override
     public List<MatchHistoryInfo> history(UUID teamId) {
         permissions.requireMatchMember(teamId);
-        List<MatchResultDataValue> recorded = results.findByTeam(teamId).stream()
-                .filter(result -> result.matchId() != null)
-                .toList();
+        List<MatchResultDataValue> recorded = results.findByTeam(teamId);
         if (recorded.isEmpty()) {
             return List.of();
         }
@@ -49,18 +50,29 @@ class MatchHistoryServiceImpl implements MatchHistoryService {
                 .toList();
     }
 
-    /// A recorded result without its match row (deleted out-of-band) is
-    /// skipped — the history record IS the match.
+    /// An app-recorded result without its match row (deleted out-of-band) is
+    /// skipped — the history record IS the match. Imported rows need no
+    /// match: label + kick-off ride the result path (import_label + played_at).
     private MatchHistoryInfo historyRow(MatchResultDataValue result,
             Map<UUID, MatchDataValue> matchesById, Map<UUID, Integer> seasonsById) {
-        MatchDataValue match = matchesById.get(result.matchId());
-        if (match == null) {
-            return null;
+        String label;
+        Instant startsAt;
+        boolean imported = result.matchId() == null;
+        if (imported) {
+            label = result.importLabel();
+            startsAt = result.playedAt();
+        } else {
+            MatchDataValue match = matchesById.get(result.matchId());
+            if (match == null) {
+                return null;
+            }
+            label = match.label();
+            startsAt = match.startsAt();
         }
         Integer sequence = seasonsById.get(result.seasonId());
         // The season directory carries every team season; 0 is only the
         // anomaly fallback — the seasonId stays in the payload either way.
-        return new MatchHistoryInfo(match.id(), match.label(), match.startsAt(),
+        return new MatchHistoryInfo(result.matchId(), imported, label, startsAt,
                 result.seasonId(), sequence == null ? 0 : sequence, result.scoreA(),
                 result.scoreB(), side(result, ResultSide.A), side(result, ResultSide.B));
     }

@@ -18,6 +18,15 @@
        th:text="#{history.entryPoint}">Match history</a>
   </div>
 
+  <!-- ONBOARDING ORDER (plan v2 §8.6): the admin reminder — past matches
+       import AFTER the players are on the roster. -->
+  <p class="muted import-order" style="margin-top:-0.5rem" th:if="${teamLocked and isAdmin}"
+     data-testid="import-reminder">
+    <span th:text="#{import.onboardingOrder}">1. Import players → 2. Import past matches</span>
+    <a th:href="@{/teams/{teamId}/matches/import(teamId=${teamId})}"
+       th:text="#{team.import.matches}">Import matches</a>
+  </p>
+
   <!-- Filter chips (aggregate only): plain links, multi-select,
        no-JS functional; the team-scoped page is filter-locked. -->
   <div class="filter-chips" th:if="${!teamLocked}">

@@ -202,7 +202,7 @@ class TeamApiIntegrationSpec extends PostgresIntegrationSpec {
         mvc.perform(post("/api/teams/" + teamIdOf("creator-1", "FC Dynamo") + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48600000000"}'))
         then:
         def outcome = mvc.perform(post("/api/teams/" + teamIdOf("creator-2", "Other Squad") + "/members")
                 .with(JwtSupport.account("creator-2"))
@@ -220,7 +220,7 @@ class TeamApiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48600000000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def registered = json.readTree(body).get("profileId").textValue()
@@ -280,13 +280,13 @@ class TeamApiIntegrationSpec extends PostgresIntegrationSpec {
     def "member phone numbers are private: admins see all, others only their own"() {
         given:
         def teamId = teamIdOf("creator-1", "FC Dynamo")
-        def janId = registerPlayer("creator-1", teamId, "Jan Nowak", "+48 600 000 000")
+        def janId = registerPlayer("creator-1", teamId, "Jan Nowak", "+48600000000")
         joinViaInvite("creator-1", "member-1", teamId)
         def asAdmin = json.readTree(teamView("creator-1", teamId)).get("members").toList()
         def asJoiner = json.readTree(teamView("member-1", teamId)).get("members").toList()
         expect: "the admin sees every member's phone"
         def janAsAdmin = asAdmin.find { it.get("profileId").textValue() == janId }
-        janAsAdmin.get("phone").textValue() == "+48 600 000 000"
+        janAsAdmin.get("phone").textValue() == "+48600000000"
         and: "the joiner (not an admin) cannot see anyone else's phone"
         def janAsJoiner = asJoiner.find { it.get("profileId").textValue() == janId }
         janAsJoiner.get("phone").isNull()
@@ -322,7 +322,7 @@ class TeamApiIntegrationSpec extends PostgresIntegrationSpec {
         def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                 .with(JwtSupport.account("creator-1"))
                 .contentType("application/json")
-                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Jan Nowak","preferredPositions":["GK"],"phone":"+48600000000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def profileId = json.readTree(body).get("profileId").textValue()

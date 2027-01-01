@@ -1,8 +1,14 @@
 package com.decoupledx.teammanagement.team.adapter.api;
 
+import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileInfo;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
+import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.domain.port.CreateTeamService;
+import com.decoupledx.teammanagement.team.domain.port.ImportLockPort;
+import com.decoupledx.teammanagement.team.domain.port.ImportedPlayerDataValue;
+import com.decoupledx.teammanagement.team.domain.port.MemberImportOutcomeDataValue;
+import com.decoupledx.teammanagement.team.domain.port.MemberImportService;
 import com.decoupledx.teammanagement.team.domain.port.ProfileClaimService;
 import com.decoupledx.teammanagement.team.domain.port.TeamAdministrationService;
 import com.decoupledx.teammanagement.team.domain.port.TeamInviteService;
@@ -11,6 +17,7 @@ import com.decoupledx.teammanagement.team.domain.port.TeamProfileManagementServi
 import com.decoupledx.teammanagement.team.domain.port.TeamQueryService;
 import com.decoupledx.teammanagement.team.domain.port.TeamRegistrationService;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -27,6 +34,8 @@ class TeamApiImpl implements TeamApi {
     private final TeamProfileManagementService profileManagement;
     private final TeamInviteService invites;
     private final ProfileClaimService claims;
+    private final MemberImportService imports;
+    private final ImportLockPort importLocks;
 
     @Override
     public TeamWithMembersInfo create(String name) {
@@ -80,6 +89,35 @@ class TeamApiImpl implements TeamApi {
                                             List<PreferredPosition> preferredPositions) {
         return registrations.registerPlayer(teamId, fullName, phone, birthDate, nationality,
                 preferredPositions);
+    }
+
+    @Override
+    public TeamMemberImportInfo importMembers(UUID teamId, List<ImportedPlayer> players,
+            boolean confirmPhoneConflicts) {
+        MemberImportOutcomeDataValue outcome = imports.importMembers(teamId, indexed(players),
+                confirmPhoneConflicts);
+        return new TeamMemberImportInfo(outcome.imported().size(), outcome.skippedCount(),
+                outcome.imported().stream()
+                        .map(member -> new ImportedMemberInfo(member.profileId(), member.fullName(),
+                                member.claimToken()))
+                        .toList());
+    }
+
+    private static List<ImportedPlayerDataValue> indexed(List<ImportedPlayer> players) {
+        List<ImportedPlayerDataValue> rows = new ArrayList<>(players.size());
+        for (int i = 0; i < players.size(); i++) {
+            var player = players.get(i);
+            rows.add(new ImportedPlayerDataValue(i + 1, player.fullName(), player.phone(),
+                    player.birthDate(), player.nationality(), player.preferredPositions()));
+        }
+        return rows;
+    }
+
+    @Override
+    public void lockImport(UUID teamId) {
+        if (!importLocks.tryLock(teamId)) {
+            throw new BusinessException(ErrorCode.IMPORT_IN_PROGRESS);
+        }
     }
 
     @Override

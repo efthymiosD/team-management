@@ -4,7 +4,10 @@ import com.decoupledx.common.transaction.TransactionRunner;
 import com.decoupledx.teammanagement.identity.adapter.api.CurrentAccountApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.team.adapter.api.UnresolvedMatchGuard;
+import com.decoupledx.teammanagement.team.adapter.config.MemberImportProperties;
 import com.decoupledx.teammanagement.team.domain.port.CreateTeamService;
+import com.decoupledx.teammanagement.team.domain.port.ImportLockPort;
+import com.decoupledx.teammanagement.team.domain.port.MemberImportService;
 import com.decoupledx.teammanagement.team.domain.port.ProfileClaimService;
 import com.decoupledx.teammanagement.team.domain.port.TeamAdministrationService;
 import com.decoupledx.teammanagement.team.domain.port.TeamInviteRepository;
@@ -16,6 +19,7 @@ import com.decoupledx.teammanagement.team.domain.port.TeamQueryService;
 import com.decoupledx.teammanagement.team.domain.port.TeamRegistrationService;
 import com.decoupledx.teammanagement.team.domain.port.TeamRepository;
 import java.time.Clock;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -25,6 +29,7 @@ import org.springframework.context.annotation.Configuration;
  * person's profile facts come from the playerprofile edge.
  */
 @Configuration
+@EnableConfigurationProperties(MemberImportProperties.class)
 class TeamDomainConfig {
 
     @Bean
@@ -52,6 +57,15 @@ class TeamDomainConfig {
                                                     PlayerProfileApi players, TeamMembershipRepository memberships, Clock clock,
                                                     TransactionRunner tx) {
         return new TeamRegistrationServiceImpl(permissions, players, memberships, clock, tx);
+    }
+
+    @Bean
+    MemberImportService memberImportService(TeamPermissionsService permissions,
+            TeamQueryService teamQuery, PlayerProfileApi players,
+            TeamMembershipRepository memberships, ImportLockPort importLocks,
+            MemberImportProperties limits, Clock clock, TransactionRunner tx) {
+        return new MemberBatchImportServiceImpl(permissions, teamQuery, players, memberships,
+                importLocks, limits.maxPlayers(), clock, tx);
     }
 
     @Bean

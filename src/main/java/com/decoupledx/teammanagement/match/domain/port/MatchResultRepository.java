@@ -17,7 +17,11 @@ public interface MatchResultRepository {
 
     MatchResultDataValue saveAppResult(MatchResultDataValue result, Instant playedAt);
 
-    void saveHistoricalResult(MatchResultDataValue result, ResultPlayedTimeDataValue time, boolean tournament);
+    /// Imported dataset row (batch identity + fingerprint + label); the
+    /// played time is always resolved (CLIENT_OFFSET_V1). Both constraint
+    /// races — the fingerprint/dataset-row unique indexes — translate to the
+    /// honest 409 INSIDE the caller's transaction (aborted-tx rule).
+    void saveImportedResult(MatchResultDataValue result, ResultPlayedTimeDataValue time);
 
     Optional<MatchResultDataValue> findByMatch(UUID matchId);
 
@@ -43,6 +47,16 @@ public interface MatchResultRepository {
      */
     MatchResultDataValue editScores(UUID resultId, int scoreA, int scoreB, UUID editedBy,
             Instant editedAt, long expectedVersion);
+
+    /**
+     * Overwrites an imported dataset row in place (score, label, guests,
+     * played time, sides — the confirmed kick-off-conflict REPLACE):
+     * row identity (id, dataset_id, source_row), the season stamp and the
+     * created_* facts are PRESERVED; version bumps. Returns false when the
+     * row is not an imported dataset row — an app Match row is never replaced.
+     */
+    boolean replaceImported(UUID resultId, MatchResultDataValue content,
+            ResultPlayedTimeDataValue time);
 
     void delete(UUID resultId);
 }

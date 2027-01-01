@@ -31,6 +31,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @AutoConfigureMockMvc
 class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
+    private final java.util.concurrent.atomic.AtomicInteger registerSeq = new java.util.concurrent.atomic.AtomicInteger()
+
 
     @Autowired
     MockMvc mvc
@@ -80,7 +82,7 @@ class ResultRecordingIntegrationSpec extends PostgresIntegrationSpec {
             def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                     .with(JwtSupport.account(adminAccount))
                     .contentType("application/json")
-                    .content('{"fullName":"Player ' + i + '","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
+                    .content('{"fullName":"Player ' + i + '","preferredPositions":["GK"],"phone":"+486000000' + registerSeq.incrementAndGet() + '"}'))
                     .andExpect(status().isCreated())
                     .andReturn().response.contentAsString
             def profileId = json.readTree(body).get("profileId").textValue()
@@ -359,7 +361,7 @@ jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ?, "
         def outsider = mvc.perform(post("/api/teams/" + otherTeam + "/members")
                 .with(JwtSupport.account("admin-2"))
                 .contentType("application/json")
-                .content('{"fullName":"Player 9","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
+                .content('{"fullName":"Player 9","preferredPositions":["GK"],"phone":"+48600000000"}'))
                 .andExpect(status().isCreated())
                 .andReturn().response.contentAsString
         def foreignPlayer = json.readTree(outsider).get("profileId").textValue()

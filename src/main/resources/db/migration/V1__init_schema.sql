@@ -67,10 +67,15 @@ CREATE TABLE player_profiles
     version     BIGINT       NOT NULL DEFAULT 0,
     CONSTRAINT player_profiles_name_length CHECK (char_length(full_name) BETWEEN 1 AND 200),
     CONSTRAINT player_profiles_nationality_check CHECK (nationality ~ '^[A-Z]{2}$'),
-    CONSTRAINT player_profiles_phone_check CHECK (phone ~ '^\+[0-9][0-9 -]{5,18}[0-9]$')
+    CONSTRAINT player_profiles_phone_check CHECK (phone ~ '^\+[0-9]{7,20}$')
 );
 CREATE UNIQUE INDEX player_profiles_account_unique ON player_profiles (account_id);
 CREATE UNIQUE INDEX player_profiles_claim_token_unique ON player_profiles (claim_token_hash);
+-- FEAT-003 (plan v2, decision D7): the phone is the app-wide honest identity
+-- of a profile — the partial-unique index is the DB backstop behind the
+-- import lock; historical profiles (phone NULL) are unaffected.
+CREATE UNIQUE INDEX player_profiles_phone_unique ON player_profiles (phone)
+    WHERE phone IS NOT NULL;
 
 -- ---------------------------------------------------------------------------
 -- Preferred positions (per profile): the ORDERED multi-selection —
@@ -315,12 +320,24 @@ CREATE TABLE player_registration_orders
     UNIQUE (team_id, registration_order)
 );
 
-CREATE TABLE legacy_imports
+-- ---------------------------------------------------------------------------
+-- Import batches (FEAT-003, plan v2): an AUDIT record of every import
+-- submission — one row per import, committed with the import transaction.
+-- `batch_hash` is the canonical content hash and `batch_ref` the OPTIONAL
+-- client note — both stored for REFERENCE only: duplicate identity is
+-- decided by the kick-off instant (D12), so identical content re-submissions
+-- are legitimate audit rows and nothing here is unique.
+-- ---------------------------------------------------------------------------
+CREATE TABLE import_batches
 (
-    dataset_id TEXT PRIMARY KEY,
-    mapping_version TEXT NOT NULL,
-    team_id UUID NOT NULL UNIQUE
+    id         UUID   NOT NULL PRIMARY KEY,
+    team_id    UUID   NOT NULL,
+    batch_hash TEXT   NOT NULL,
+    batch_ref  TEXT   NULL,
+    game_count INT    NOT NULL CHECK (game_count > 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE INDEX import_batches_team_created ON import_batches (team_id, created_at);
 
 CREATE TABLE player_stats
 (
@@ -363,8 +380,11 @@ CREATE TABLE career_stats
 -- Match results: the final score of a played match, recorded by a
 -- team admin AFTER kick-off with the snapshot sides. Exactly ONE of
 -- (app match row, dataset identity) is present: app-recorded results carry
--- `match_id`; legacy-imported ones carry the `dataset_id` + `source_row`
--- source dataset identity (idempotent re-import via the partial-unique index).
+-- `match_id`; imported ones carry the `dataset_id` + `source_row` batch
+-- identity plus the content `import_fingerprint` (provenance reference —
+-- plan v2 retired fingerprint identity; the kick-off instant IS the
+-- identity, enforced team-scoped by the partial-unique kickoff index).
+-- `import_label` is the history label of an imported row (NULL on app rows).
 -- `season_id` is the team's open season at WRITE time — a result recorded
 -- after a season boundary belongs to the new season (recorded consequence).
 -- One result per match is enforced by the partial-unique index.
@@ -379,6 +399,8 @@ CREATE TABLE match_results
     season_id   UUID         NOT NULL,
     dataset_id  VARCHAR      NULL,
     source_row  INT          NULL,
+    import_label VARCHAR(200) NULL,
+    import_fingerprint TEXT NULL,
     created_by  UUID         NOT NULL,
     updated_by  UUID         NOT NULL,
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
@@ -407,6 +429,14 @@ CREATE UNIQUE INDEX match_results_one_per_match ON match_results (match_id) WHER
 CREATE INDEX match_results_by_team ON match_results (team_id, created_at, id);
 CREATE UNIQUE INDEX match_results_dataset_row_unique
     ON match_results (dataset_id, source_row) WHERE dataset_id IS NOT NULL AND source_row IS NOT NULL;
+CREATE UNIQUE INDEX match_results_import_fingerprint_unique
+    ON match_results (team_id, import_fingerprint) WHERE import_fingerprint IS NOT NULL;
+-- FEAT-003 (plan v2 + owner amendment): the team-scoped kick-off instant is
+-- the imported rows' IDENTITY (decision D12) — the partial-unique index is
+-- the DB backstop behind the per-team import lock. App rows always carry a
+-- match_id and are unaffected.
+CREATE UNIQUE INDEX match_results_import_kickoff_unique
+    ON match_results (team_id, played_at) WHERE match_id IS NULL;
 CREATE INDEX match_results_rating_chronology ON match_results (played_at, rating_source_key)
     WHERE played_at IS NOT NULL;
 
