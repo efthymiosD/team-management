@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${locale}" th:data-theme="${theme}">
+<head th:replace="~{fragments/navigation :: head(null)}"></head>
+<body>
+<div th:replace="~{fragments/navigation :: navigation}"></div>
+<main class="container" id="main">
+  <div class="flash" th:if="${message != null}" role="status" th:text="${message}"></div>
+  <div class="flash flash-error" th:if="${error != null}" role="alert" th:text="${error}">Import rejected</div>
+  <p class="muted" style="margin-top:-0.5rem" th:if="${error != null and errorDetail != null}"
+     th:text="${errorDetail}">Row 3: kickOff must be an ISO-8601 date-time</p>
+
+  <p class="muted import-order" data-testid="import-order"
+     th:text="#{import.onboardingOrder}">1. Import players → 2. Import past matches</p>
+
+  <section class="card" aria-labelledby="import-heading">
+    <h1 id="import-heading" th:text="#{import.matches.heading}">Import matches</h1>
+
+    <!-- D12 WARNING STATE: the 409 + kickOffConflicts payload lists the
+         duplicated games (kick-off + label + score of the existing rows);
+         the two BATCH actions re-submit the SAME payload with kickOffAction
+         (input preservation: the draft stays in the textarea). -->
+    <div th:if="${kickoffConflicts != null}" role="alert" data-testid="kickoff-conflict-warning">
+      <div class="flash flash-warn" th:text="#{import.matches.kickoffConflict}">Some games have kick-off times already imported — choose how to resolve them.</div>
+      <ul class="invite-list">
+        <li th:each="conflict : ${kickoffConflicts}">
+          <span class="muted" th:text="${conflict.kickOff}">2026-03-01T17:00:00Z</span>
+          <span th:if="${conflict.label != null}" th:text="${conflict.label}">Matchday 1</span>
+          <code class="hist-score" th:text="${conflict.score}">3 : 1</code>
+        </li>
+      </ul>
+    </div>
+
+    <!-- SUCCESS STATE: the form is REPLACED by the counts + the season
+         stamp (no no-op state — the skip outcome reports zero counts). -->
+    <div th:if="${matchOutcome != null}" data-testid="import-success">
+      <div class="flash" role="status"
+           th:text="#{import.matches.imported(${matchOutcome.importedResults})}">2 results imported.</div>
+      <p class="muted" th:if="${matchOutcome.replacedResults > 0}"
+         th:text="#{import.matches.replaced(${matchOutcome.replacedResults})}">1 duplicate replaced.</p>
+      <p class="muted" th:if="${matchOutcome.historicalPlayers > 0}"
+         th:text="#{import.matches.historical(${matchOutcome.historicalPlayers})}">1 historical player added.</p>
+      <p class="muted" th:if="${matchOutcome.importedResults == 0 and matchOutcome.replacedResults == 0}"
+         th:text="#{import.matches.nothing}">Nothing was imported — every kick-off was already imported (duplicates skipped).</p>
+      <p class="muted" th:if="${matchOutcome.seasonText != null}"
+         th:text="#{import.matches.stamped(${matchOutcome.seasonText})}">Stamped to Season 1 — the season that was open at import time.</p>
+      <p class="muted" th:text="#{import.matches.historyNote}">The rows now appear in match history — labels, kick-offs and the imported marker; no match-detail pages.</p>
+      <p>
+        <a class="btn btn-ghost btn-small" th:href="@{/teams/{teamId}/history(teamId=${teamId})}"
+           th:text="#{history.entryPoint}">Match history</a>
+        <a class="btn btn-ghost btn-small" th:href="@{/teams/{teamId}(teamId=${teamId})}"
+           th:text="#{import.back}">← Back to team</a>
+      </p>
+    </div>
+
+    <!-- ONE FORM (initial + failure + warning states). The D12 warning state
+         carries the two batch actions; the typed draft is always preserved. -->
+    <form th:if="${matchOutcome == null}" data-testid="import-matches-form"
+          th:action="@{/teams/{teamId}/matches/import(teamId=${teamId})}"
+          method="post" enctype="multipart/form-data" class="ct-formgrid">
+      <div class="field" style="grid-column:1 / -1;">
+        <label for="batchId" th:text="#{import.form.batchId}">Batch note (optional)</label>
+        <input class="input" type="text" id="batchId" name="batchId" maxlength="200"
+               th:value="${batchIdDraft}">
+        <p class="hint" th:text="#{import.form.batchIdNote}">A free-text note stored on the import record — never used as identity.</p>
+      </div>
+      <div class="field" style="grid-column:1 / -1;">
+        <label for="payload" th:text="#{import.form.payload}">Batch payload (JSON)</label>
+        <textarea class="input mono" id="payload" name="payload" rows="10" spellcheck="false"
+                  th:placeholder="#{import.matches.sample}" data-import-preview="games"
+                  th:text="${payloadDraft}"></textarea>
+        <p class="hint" th:text="#{import.matches.sampleHint}">kickOff needs an ISO-8601 date-time WITH an offset; sides are player names — current members match first, unknown names become historical players.</p>
+        <p class="hint" th:text="#{import.matches.tournamentNote}">Tournament games are rejected — friendly matches only.</p>
+        <p class="hint muted" data-import-preview-note hidden></p>
+      </div>
+      <div class="field" style="grid-column:1 / -1;">
+        <label for="payloadFile" th:text="#{import.form.file}">…or attach a JSON file</label>
+        <input class="input" type="file" id="payloadFile" name="payloadFile"
+               accept=".json,application/json">
+        <p class="hint" th:text="#{import.form.fileNote}">A non-empty attached file wins over the pasted text.</p>
+      </div>
+      <div style="grid-column:1 / -1;" th:if="${kickoffConflicts != null}" class="inline-form conflict-actions" data-testid="kickoff-actions">
+        <button type="submit" name="kickOffAction" value="REPLACE" class="btn btn-primary"
+                th:text="#{import.matches.replace}">Replace duplicates</button>
+        <button type="submit" name="kickOffAction" value="SKIP" class="btn btn-ghost"
+                th:text="#{import.matches.skip}">Skip duplicates</button>
+      </div>
+      <div style="grid-column:1 / -1;" th:if="${kickoffConflicts == null}">
+        <button type="submit" class="btn btn-primary btn-block"
+                th:text="#{import.form.submitMatches}">Import matches</button>
+        <p class="hint" th:text="#{import.form.boundsGames(${maxGames})}">At most 200 games per import (256 KB).</p>
+      </div>
+    </form>
+  </section>
+
+  <p><a class="btn btn-ghost btn-small" th:href="@{/teams/{teamId}(teamId=${teamId})}"
+        th:text="#{import.back}">← Back to team</a></p>
+</main>
+<script src="/js/app.js" defer></script>
+</body>
+</html>

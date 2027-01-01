@@ -1939,3 +1939,17 @@ a:hover { text-underline-offset: 2px; }
   font-size: 0.8rem;
   background: var(--card);
 }
+
+/* --- admin import pages (FEAT-003, plan v2 amendment) ------------------ */
+/* The onboarding-order stepper line; also the matches-page reminder. */
+.import-order {
+  font-size: 0.85rem;
+  margin: 0.35rem 0 0.6rem;
+}
+.import-order a { margin-left: 0.5rem; }
+/* Monospace batch-payload textarea. */
+textarea.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  tab-size: 2;
+}

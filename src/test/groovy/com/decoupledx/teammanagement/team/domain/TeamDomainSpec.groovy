@@ -57,9 +57,9 @@ class TeamDomainSpec extends Specification {
 
     def "unclaimed profile validates an optional phone and normalizes nationality"() {
         expect:
-        def profile = PlayerProfile.unclaimed("Jan Kowalski", "+48 600 000 000", null, "pl",
+        def profile = PlayerProfile.unclaimed("Jan Kowalski", "+48600000000", null, "pl",
                 null, "token-123-hash", NOW)
-        profile.getPhone() == "+48 600 000 000"
+        profile.getPhone() == "+48600000000"
         profile.getNationality() == "PL"
         when:
         PlayerProfile.unclaimed("Jan Kowalski", "600-000-000", null, null,
@@ -101,12 +101,12 @@ class TeamDomainSpec extends Specification {
         def profile = PlayerProfile.from(PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
                 null, "token-123-hash", NOW).toData())
         when: "the full self-service edit with the required phone + ordered positions"
-        profile.updateDetails("Jan Nowak", "+48 600 000 000",
+        profile.updateDetails("Jan Nowak", "+48600000000",
                 java.time.LocalDate.parse("1995-03-14"), "pl",
                 [PreferredPosition.MIDFIELDER, PreferredPosition.GK], NOW)
         then:
         profile.getFullName() == "Jan Nowak"
-        profile.getPhone() == "+48 600 000 000"
+        profile.getPhone() == "+48600000000"
         profile.getBirthDate().toString() == "1995-03-14"
         profile.getNationality() == "PL"
         profile.getPreferredPositions() == [PreferredPosition.MIDFIELDER, PreferredPosition.GK]
@@ -129,32 +129,32 @@ class TeamDomainSpec extends Specification {
         when:
         def profile4 = PlayerProfile.from(PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
                 null, "token-123-hash", NOW).toData())
-        profile4.updateDetails("Jan Nowak", "+48 600 000 000", null, "Polska", [PreferredPosition.GK], NOW)
+        profile4.updateDetails("Jan Nowak", "+48600000000", null, "Polska", [PreferredPosition.GK], NOW)
         then:
         thrown(BusinessException)
         and: "a future birthday is a validation error"
         when:
         def profile5 = PlayerProfile.from(PlayerProfile.unclaimed("Jan Kowalski", null, null, null,
                 null, "token-123-hash", NOW).toData())
-        profile5.updateDetails("Jan Nowak", "+48 600 000 000",
+        profile5.updateDetails("Jan Nowak", "+48600000000",
                 java.time.LocalDate.parse("2030-01-01"), null, [PreferredPosition.GK], NOW)
         then:
         thrown(BusinessException)
         and: "a MISSING position list is a validation error (self-service min one)"
         when:
-        profile.updateDetails("Jan Nowak", "+48 600 000 000",
+        profile.updateDetails("Jan Nowak", "+48600000000",
                 java.time.LocalDate.parse("1995-03-14"), "pl", null, NOW)
         then:
         thrown(BusinessException)
         and: "an EMPTY list is a validation error too"
         when:
-        profile.updateDetails("Jan Nowak", "+48 600 000 000",
+        profile.updateDetails("Jan Nowak", "+48600000000",
                 java.time.LocalDate.parse("1995-03-14"), "pl", [], NOW)
         then:
         thrown(BusinessException)
         and: "a DUPLICATE in the list is a validation error"
         when:
-        profile.updateDetails("Jan Nowak", "+48 600 000 000",
+        profile.updateDetails("Jan Nowak", "+48600000000",
                 java.time.LocalDate.parse("1995-03-14"), "pl",
                 [PreferredPosition.GK, PreferredPosition.GK], NOW)
         then:

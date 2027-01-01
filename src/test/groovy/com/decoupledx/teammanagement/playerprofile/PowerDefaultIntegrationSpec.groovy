@@ -17,7 +17,7 @@ class PowerDefaultIntegrationSpec extends PostgresIntegrationSpec {
 
     def "BV-057: the configured default of 60 does not change the initial distribution or create an appearance"() {
         given:
-        UUID id = players.registerUnclaimedProfile("Unrated Player", "+48 600 000 000",
+        UUID id = players.registerUnclaimedProfile("Unrated Player", "+48600000000",
                 null, null, []).profileId()
         def expected = [new PowerProfileInfo(id, 60, [])]
 

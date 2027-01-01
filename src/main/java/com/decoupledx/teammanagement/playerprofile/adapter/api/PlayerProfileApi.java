@@ -78,6 +78,12 @@ public interface PlayerProfileApi {
     /// team roster views' read edge; unknown ids are absent from the result.
     List<PlayerProfileInfo> profilesByIds(Collection<UUID> profileIds);
 
+    /// Batched duplicate detection for the import (FEAT-003 REQ-13): the
+    /// keys are CANONICAL phone values, the values the profile briefs
+    /// (profileId + fullName + accountId for the claimed flag). Missing
+    /// phones are absent from the map.
+    Map<String, PlayerProfileInfo> profilesByPhones(Collection<String> phones);
+
     /// True when the profile has NO linked account (a pending member).
     boolean isPending(UUID profileId);
 

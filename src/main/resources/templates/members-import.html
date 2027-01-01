@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${locale}" th:data-theme="${theme}">
+<head th:replace="~{fragments/navigation :: head(null)}"></head>
+<body>
+<div th:replace="~{fragments/navigation :: navigation}"></div>
+<main class="container" id="main">
+  <div class="flash" th:if="${message != null}" role="status" th:text="${message}"></div>
+  <div class="flash flash-error" th:if="${error != null}" role="alert" th:text="${error}">Import rejected</div>
+  <!-- The backend's own row/field detail rides as a muted sub-line
+       (names/row numbers are language-neutral data — design spec §9). -->
+  <p class="muted" style="margin-top:-0.5rem" th:if="${error != null and errorDetail != null}"
+     th:text="${errorDetail}">Row 3: phone is required</p>
+
+  <!-- ONBOARDING ORDER (plan v2 §8.6): the import has an order — the
+       reminder lives on every import page. -->
+  <p class="muted import-order" data-testid="import-order"
+     th:text="#{import.onboardingOrder}">1. Import players → 2. Import past matches</p>
+
+  <section class="card" aria-labelledby="import-heading">
+    <h1 id="import-heading" th:text="#{import.players.heading}">Import players</h1>
+
+    <!-- D9 WARNING STATE: the 409 + phoneConflicts payload renders as a
+         warning listing the duplicates; "Accept existing profile" re-submits
+         the SAME payload with confirmPhoneConflicts=true (input preservation:
+         the draft stays in the textarea; the file input is the inherent
+         exception). -->
+    <div th:if="${phoneConflicts != null}" role="alert" data-testid="phone-conflict-warning">
+      <div class="flash flash-warn" th:text="#{import.players.phoneConflict}">Some phones already belong to existing players — review and accept.</div>
+      <ul class="invite-list">
+        <li th:each="conflict : ${phoneConflicts}">
+          <code class="invite-link" th:text="${conflict.phone}">+306945550001</code>
+          <span class="muted" th:if="${conflict.teamName != null}" th:text="${conflict.teamName}">Another team</span>
+          <span class="season-pill" th:if="${conflict.claimed}" th:text="#{import.players.claimed}">Claimed</span>
+        </li>
+      </ul>
+    </div>
+
+    <!-- SUCCESS STATE: the form is REPLACED by the counts + the share-once
+         claim-code list (only rows with a raw code — skipped/attached rows
+         carry none, plan v2 §8.2). -->
+    <div th:if="${importOutcome != null}" data-testid="import-success">
+      <div class="flash" role="status"
+           th:text="#{import.players.imported(${importOutcome.importedCount})}">2 players imported.</div>
+      <p class="muted" th:if="${importOutcome.skippedCount > 0}" data-testid="import-skipped"
+         th:text="#{import.players.skipped(${importOutcome.skippedCount})}">1 skipped — phone already on the roster.</p>
+
+      <div class="pm-linkcard" th:if="${!#lists.isEmpty(importOutcome.rows)}">
+        <h2 th:text="#{import.codes.heading}">Claim codes — share them once</h2>
+        <p class="hint" th:text="#{import.codes.note}">Shown only on this page — a lost code recovers via the member grid's “New claim link”.</p>
+        <ul class="invite-list">
+          <li th:each="row : ${importOutcome.rows}">
+            <code class="invite-link" th:text="${row.claimLink}">https://host/teams/{id}/members/{pid}/claim/{code}</code>
+            <div class="invite-actions">
+              <button type="button" class="btn btn-small btn-primary js-row-copy"
+                      th:text="#{team.invite.copy}">Copy link</button>
+              <button type="button" class="btn btn-small btn-ghost js-share-link"
+                      data-share-url="${row.claimLink}" th:text="#{team.invite.share}">Share…</button>
+            </div>
+          </li>
+        </ul>
+        <p class="copy-note" role="status" th:text="#{team.invite.copied}" hidden></p>
+        <button type="button" class="btn btn-small btn-ghost js-copy-all-links"
+                th:text="#{import.codes.copyAll}">Copy all links</button>
+      </div>
+
+      <a class="btn btn-ghost btn-small" th:href="@{/teams/{teamId}(teamId=${teamId})}"
+         th:text="#{import.back}">← Back to team</a>
+    </div>
+
+    <!-- ONE FORM (initial + failure + warning states — never two competing
+         forms over the same visible state). The D9 warning state adds the
+         confirm flag as a hidden field; the typed draft is always preserved. -->
+    <form th:if="${importOutcome == null}" data-testid="import-players-form"
+          th:action="@{/teams/{teamId}/members/import(teamId=${teamId})}"
+          method="post" enctype="multipart/form-data" class="ct-formgrid">
+      <input type="hidden" name="confirmPhoneConflicts" value="true"
+             th:if="${phoneConflicts != null}">
+      <div class="field" style="grid-column:1 / -1;">
+        <label for="payload" th:text="#{import.form.payload}">Batch payload (JSON)</label>
+        <textarea class="input mono" id="payload" name="payload" rows="10" spellcheck="false"
+                  th:placeholder="#{import.players.sample}" data-import-preview="players"
+                  th:text="${payloadDraft}"></textarea>
+        <p class="hint" th:text="#{import.players.sampleHint}">Each player needs a name AND a phone with country code (spaces are fine — they normalize on save).</p>
+        <p class="hint muted" data-import-preview-note hidden></p>
+      </div>
+      <div class="field" style="grid-column:1 / -1;">
+        <label for="payloadFile" th:text="#{import.form.file}">…or attach a JSON file</label>
+        <input class="input" type="file" id="payloadFile" name="payloadFile"
+               accept=".json,application/json">
+        <p class="hint" th:text="#{import.form.fileNote}">A non-empty attached file wins over the pasted text.</p>
+      </div>
+      <div style="grid-column:1 / -1;">
+        <button type="submit" class="btn btn-primary btn-block"
+                th:text="${phoneConflicts != null} ? #{import.players.accept} : #{import.form.submitPlayers}">
+          Import players</button>
+        <p class="hint" th:text="#{import.form.boundsPlayers(${maxPlayers})}">At most 100 players per import (256 KB).</p>
+      </div>
+    </form>
+  </section>
+
+  <p><a class="btn btn-ghost btn-small" th:href="@{/teams/{teamId}(teamId=${teamId})}"
+        th:text="#{import.back}">← Back to team</a></p>
+</main>
+<script src="/js/app.js" defer></script>
+</body>
+</html>

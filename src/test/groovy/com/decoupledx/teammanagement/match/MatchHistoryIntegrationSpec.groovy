@@ -20,6 +20,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @AutoConfigureMockMvc
 class MatchHistoryIntegrationSpec extends PostgresIntegrationSpec {
+    private final java.util.concurrent.atomic.AtomicInteger phoneSeq = new java.util.concurrent.atomic.AtomicInteger()
+
 
     @Autowired
     MockMvc mvc
@@ -187,5 +189,78 @@ class MatchHistoryIntegrationSpec extends PostgresIntegrationSpec {
                 .with(JwtSupport.account("outsider")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath('$.title').value("NOT_TEAM_MEMBER"))
+    }
+
+    // --- FEAT-003: imported results join the history (BV-017/BV-018) --------
+
+    Map importMatch(String admin, String teamId, Map payload, int status = 200) {
+        def response = mvc.perform(post("/api/teams/" + teamId + "/matches/import")
+                .with(JwtSupport.account(admin))
+                .contentType("application/json")
+                .content(json.writeValueAsBytes(payload)))
+                .andReturn().response
+        assert response.status == status
+        response.contentAsByteArray.length == 0 ? [:] : json.readValue(response.contentAsByteArray, Map)
+    }
+
+    List<String> importMembers(String admin, String teamId, List<String> names) {
+        json.readTree(mvc.perform(post("/api/teams/" + teamId + "/members/import")
+                .with(JwtSupport.account(admin))
+                .contentType("application/json")
+                .content(json.writeValueAsBytes([players: names.collect { [fullName: it, phone: "+3069455500" + phoneSeq.incrementAndGet()] }])))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString).get("imported")
+                .toList().collect { it.get("profileId").textValue() }
+    }
+
+    def "imported results join the history sorted by kick-off with their label and season (BV-017)"() {
+        given: "a played-and-recorded app match and an EARLIER imported game"
+        def teamId = teamIdOf("admin-1", "FC History")
+        (1..10).each { addMember("admin-1", "member-" + it, teamId) }
+        importMembers("admin-1", teamId, ["Import Nick", "Import Aris"])
+        def matchId = playedMatch(teamId, "admin-1", 3, 1)   // app row: played 2026-08-31T09:00Z
+        importMatch("admin-1", teamId, [games: [
+                [label: "Matchday 1", kickOff: "2026-02-20T18:00:00+01:00", scoreA: 2, scoreB: 0,
+                 sideA: ["Import Nick"], sideB: ["Import Aris"], guestsA: 0, guestsB: 0]]])
+
+        when: "a member reads the history"
+        def body = json.readTree(mvc.perform(get("/api/teams/" + teamId + "/matches/history")
+                .with(JwtSupport.account("member-2")))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString)
+
+        then: "both rows are listed, newest kick-off first"
+        body.size() == 2
+        and: "the app row keeps its match navigation"
+        def appRow = body[0]
+        appRow.get("matchId").textValue() == matchId
+        appRow.get("imported").booleanValue() == false
+        appRow.get("label").textValue() == "Sunday game"
+        and: "the imported row carries NO match id, its persisted label and the played time"
+        def importedRow = body[1]
+        importedRow.get("matchId").isNull()
+        importedRow.get("imported").booleanValue() == true
+        importedRow.get("label").textValue() == "Matchday 1"
+        importedRow.get("startsAt").textValue() == "2026-02-20T17:00:00Z"
+        importedRow.get("seasonSequence").intValue() == 1
+        importedRow.get("sideA")[0].get("fullName").textValue() == "Import Nick"
+        importedRow.get("sideA")[0].size() == 2
+    }
+
+    def "an unlabeled imported row renders through the payload's null label (BV-017)"() {
+        given: "an imported game without a label"
+        def teamId = teamIdOf("admin-1", "FC Labels")
+        importMembers("admin-1", teamId, ["Import Nick", "Import Aris"])
+        importMatch("admin-1", teamId, [games: [
+                [kickOff: "2026-02-21T18:00:00+01:00", scoreA: 1, scoreB: 1,
+                 sideA: ["Import Nick"], sideB: ["Import Aris"], guestsA: 0, guestsB: 0]]])
+
+        expect: "the history read carries the null label (the view applies its fallback)"
+        def row = json.readTree(mvc.perform(get("/api/teams/" + teamId + "/matches/history")
+                .with(JwtSupport.account("admin-1")))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString)[0]
+        row.get("label").isNull()
+        row.get("imported").booleanValue() == true
     }
 }

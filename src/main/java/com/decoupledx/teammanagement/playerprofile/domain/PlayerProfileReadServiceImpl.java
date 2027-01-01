@@ -44,6 +44,12 @@ class PlayerProfileReadServiceImpl implements PlayerProfileReadService {
     }
 
     @Override
+    public List<ProfileContactDataValue> profilesByPhones(Collection<String> phones) {
+        return phones.isEmpty() ? List.of()
+                : contacts.enrichBatch(profiles.findByPhones(phones));
+    }
+
+    @Override
     public boolean isPending(UUID profileId) {
         PlayerProfileDataValue profile = profiles.find(profileId);
         return profile != null && profile.accountId() == null;

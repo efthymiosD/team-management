@@ -2,6 +2,15 @@
 
 Bootstrap record; superseded entries happen only after `Mark as Done` (workflow-policy).
 
+## Working-style notes (owner-directed)
+- **Parallel planning (2026-12-31):** at the start of every planning round, spawn parallel
+  read-only explorer agents for independent grounding areas (backend seams / UI seams /
+  spec+test fallout / data model) and have one planner synthesize. One implementation agent
+  at a time (DevFlow policy). See `decisions.md` 2026-12-31 entry.
+- **Reconcile-then-verify discipline:** every resume/acceptance re-checks Git fingerprints
+  and mtimes against the last verified evidence; post-verification edits always rerun the
+  affected gates (proven repeatedly in RUN-2026-12-22-01).
+
 ## Project snapshot (init-project, 2026-12-11)
 - Java 26 / Spring Boot 4.1.1 / Spring Modulith 2.1.1, Maven (mvnw). Spock/Groovy 5.1.x test harness.
 - Modules so far: `shared` kernel + `identity` + `team` + `webui`; hexagonal + Modulith packaging per ADR-0001..0004

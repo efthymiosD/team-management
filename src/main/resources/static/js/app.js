@@ -36,6 +36,107 @@
     });
   });
 
+  // Import success list (FEAT-003): per-row copy is SCOPED to its list item
+  // (no global class collisions), plus one "copy all links" button. No-JS
+  // fallback: the codes stay fully visible and selectable.
+  document.querySelectorAll(".js-row-copy").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var row = button.closest("li");
+      var link = row && row.querySelector("code");
+      if (!link || !navigator.clipboard) {
+        return;
+      }
+      navigator.clipboard.writeText(link.textContent.trim()).then(function () {
+        var note = document.querySelector(".copy-note");
+        if (note) {
+          note.hidden = false;
+        }
+        button.classList.add("btn-copied");
+      }).catch(function () {
+        // Clipboard denied: the link is fully visible for manual copy.
+      });
+    });
+  });
+
+  document.querySelectorAll(".js-copy-all-links").forEach(function (button) {
+    button.addEventListener("click", function () {
+      if (!navigator.clipboard) {
+        return;
+      }
+      var links = Array.prototype.slice
+        .call(document.querySelectorAll(".invite-list code"))
+        .map(function (code) { return code.textContent.trim(); });
+      if (links.length === 0) {
+        return;
+      }
+      navigator.clipboard.writeText(links.join("\n")).then(function () {
+        var note = document.querySelector(".copy-note");
+        if (note) {
+          note.hidden = false;
+        }
+        button.classList.add("btn-copied");
+      }).catch(function () {
+        // Clipboard denied: the links stay fully visible for manual copy.
+      });
+    });
+  });
+
+  // Import payload preview (FEAT-003): DISPLAY-ONLY. A soft "N players /
+  // M games detected" line with the DISPLAY normalization (00 → +, spaces
+  // stripped) — the SERVER stays the single source of truth; validation,
+  // bounds, duplicate detection and every error still arrive as server
+  // flashes. A malformed payload shows a soft hint; submit proceeds unchanged.
+  document.querySelectorAll("textarea[data-import-preview]").forEach(function (area) {
+    var note = area.closest(".field").querySelector("[data-import-preview-note]");
+    if (!note) {
+      return;
+    }
+    var kind = area.dataset.importPreview;
+    function displayPhone(raw) {
+      var unified = String(raw).replace(/[\s()\-]/g, "");
+      return unified.indexOf("00") === 0 ? "+" + unified.slice(2) : unified;
+    }
+    function update() {
+      var text = area.value.trim();
+      if (!text) {
+        note.hidden = true;
+        return;
+      }
+      try {
+        var parsed = JSON.parse(text);
+        // BOTH shapes: the bare array and the canonical REST body
+        // ({"players":[…]} / {"games":[…]}) — display-only, server decides.
+        var rows = Array.isArray(parsed) ? parsed
+          : (parsed && Array.isArray(parsed.players) ? parsed.players
+            : (parsed && Array.isArray(parsed.games) ? parsed.games : null));
+        if (!rows) {
+          throw new Error("unexpected shape");
+        }
+        if (kind === "players") {
+          var phones = rows.map(function (row) { return row.phone; })
+            .filter(function (phone) { return !!phone; })
+            .map(displayPhone);
+          var names = rows.map(function (row) { return row.fullName; })
+            .filter(function (name) { return !!name; });
+          note.textContent = names.length + " player(s) detected — " + names.slice(0, 5).join(", ") +
+            (names.length > 5 ? "…" : "") + " · phones: " + phones.slice(0, 3).join(", ") +
+            (phones.length > 3 ? "…" : "");
+        } else {
+          var kickOffs = rows.map(function (row) { return row.kickOff || null; })
+            .filter(function (value) { return !!value; });
+          note.textContent = rows.length + " game(s) detected · kick-offs: " +
+            kickOffs.slice(0, 3).join(", ") + (kickOffs.length > 3 ? "…" : "");
+        }
+        note.hidden = false;
+      } catch (unparseable) {
+        note.textContent = "can't preview yet — the server validates on submit";
+        note.hidden = false;
+      }
+    }
+    area.addEventListener("input", update);
+    update();
+  });
+
   // Nationality combo: live flag preview next to the ISO code input.
   document.querySelectorAll("[data-country-combo]").forEach(function (combo) {
     var input = combo.querySelector(".combo-input");

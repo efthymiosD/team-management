@@ -175,8 +175,33 @@ class TeamMemberRemovalSafeguardIntegrationSpec extends PostgresIntegrationSpec 
         jdbc.queryForObject("SELECT count(*) FROM event_publication", Integer) == 0
     }
 
-    def "a team whose matches are all COMPLETED or CANCELLED permits the removal"() {
-        given: "a cancelled match and a completed match on the same team"
+    def "an imported unclaimed member is safeguarded like any member (FEAT-003)"() {
+        given: "a batch-imported member and an unresolved DRAFT match"
+        def teamId = teamIdOf("admin-1", "FC Imported")
+        def outcome = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/members/import")
+                .with(JwtSupport.account("admin-1"))
+                .contentType("application/json")
+                .content('{"players":[{"fullName":"Imported Nick","phone":"+306945550021"}]}'))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString)
+        def removed = outcome.get("imported").get(0).get("profileId").textValue()
+        def matchId = createdMatchId("admin-1", teamId,
+                '{"startsAt":"2026-09-05T18:00:00Z","durationMinutes":90}')
+
+        when: "the removal runs while the team owns an unresolved match"
+        mvc.perform(delete("/api/teams/" + teamId + "/members/" + removed)
+                .with(JwtSupport.account("admin-1")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath('$.title').value("MEMBER_REMOVAL_BLOCKED"))
+
+        then: "nothing was written — the imported membership and claim code survive"
+        jdbc.queryForObject("SELECT count(*) FROM team_memberships WHERE team_id = ? AND profile_id = ?",
+                Integer.class, UUID.fromString(teamId), UUID.fromString(removed)) == 1
+        jdbc.queryForObject("SELECT count(*) FROM player_profiles WHERE id = ? AND claim_token_hash IS NOT NULL",
+                Integer.class, UUID.fromString(removed)) == 1
+    }
+
+    def "a team whose matches are all COMPLETED or CANCELLED permits the removal"() {        given: "a cancelled match and a completed match on the same team"
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         (1..10).each { addMember("admin-1", "member-" + it, teamId) }
         def cancelledId = createdMatchId("admin-1", teamId,

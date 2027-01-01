@@ -62,6 +62,22 @@ public interface TeamApi {
             LocalDate birthDate, String nationality,
             List<PreferredPosition> preferredPositions);
 
+    /// Admin-only batch import (FEAT-003, plan v2): phone is the REQUIRED
+    /// identity of a row — same-team duplicates SKIP, off-team existing
+    /// profiles ATTACH (no claim code), new players become ordinary members
+    /// with UNCLAIMED profiles in ONE all-or-nothing, per-team-serialized
+    /// transaction. A pre-existing off-team conflict surfaces as the
+    /// interactive 409 unless `confirmPhoneConflicts` confirms it; raw claim
+    /// codes ride the response exactly once, only for new profiles (ADR-0003).
+    TeamMemberImportInfo importMembers(UUID teamId, List<ImportedPlayer> players,
+            boolean confirmPhoneConflicts);
+
+    /// INTERNAL seam for the ranking module's match import (REQ-14/D11):
+    /// takes the team's per-import lock INSIDE the caller's transaction —
+    /// a held lock means another import (players or matches) is running
+    /// and the caller surfaces the honest 409 IMPORT_IN_PROGRESS.
+    void lockImport(UUID teamId);
+
     /// Admin-only: mints a FRESH claim link for a PENDING member — replacing
     /// the previous one (one active link per pending member). The RAW token
     /// rides the returned info once (ADR-0003).

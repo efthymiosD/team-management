@@ -41,6 +41,7 @@ class GlobalRatingReplayIntegrationSpec extends PostgresIntegrationSpec {
     private static final OffsetDateTime FIRST = OffsetDateTime.parse("2026-08-27T18:00:00Z")
     private static final OffsetDateTime SECOND = FIRST.plusDays(1)
     private static final OffsetDateTime THIRD = SECOND.plusDays(1)
+    private final java.util.concurrent.atomic.AtomicInteger phoneSeq = new java.util.concurrent.atomic.AtomicInteger()
     private static final String REV6_ELIGIBILITY = "explicit-eligibility-balanced-canonical-sides-v2"
 
     @Autowired MockMvc mvc
@@ -648,7 +649,7 @@ class GlobalRatingReplayIntegrationSpec extends PostgresIntegrationSpec {
     private Map pending(UUID teamId, String name, String actor = CAPTAIN) {
         Map issued = response(mvc.perform(post("/api/teams/{teamId}/members", teamId)
                 .with(JwtSupport.account(actor)).contentType("application/json")
-                .content(json.writeValueAsString([fullName: name, phone: "+48 600 000 000"])))
+                .content(json.writeValueAsString([fullName: name, phone: "+4860000000" + phoneSeq.incrementAndGet()])))
                 .andExpect(status().isCreated()))
         [id: UUID.fromString(issued.profileId), token: issued.claimToken]
     }
@@ -656,7 +657,7 @@ class GlobalRatingReplayIntegrationSpec extends PostgresIntegrationSpec {
     private List<UUID> roster(UUID left, UUID right) {
         UUID a = pending(left, "A").id
         UUID b = pending(left, "B").id
-        UUID c = profiles.registerUnclaimedProfile("C", "+48 600 000 000", null, null, []).profileId()
+        UUID c = profiles.registerUnclaimedProfile("C", "+4860000000" + phoneSeq.incrementAndGet(), null, null, []).profileId()
         jdbc.update("INSERT INTO team_memberships (team_id, profile_id, role) VALUES (?, ?, 'PLAYER'), (?, ?, 'PLAYER')",
                 right, b, right, c)
         [a, b, c]
@@ -889,17 +890,30 @@ class GlobalRatingReplayIntegrationSpec extends PostgresIntegrationSpec {
         jdbc.update("UPDATE match_result_rating_revision SET revision = revision + 1 WHERE singleton")
     }
 
+    /// 65 same-instant rows, each on its OWN team — the team-scoped kick-off
+    /// unique index (owner amendment) forbids one team holding the same
+    /// played_at twice, but the GLOBAL keyset read still crosses the
+    /// same-instant boundary (ties on played_at, distinct source keys).
     private void insertSyntheticPage(UUID teamId, UUID a, UUID b) {
         tx.run {
             facts.lockRevision()
-            assert jdbc.update("""
-                    INSERT INTO match_results (id, team_id, season_id, dataset_id, source_row, score_a, score_b,
-                        created_by, updated_by, updated_at, played_at, played_zone, played_time_policy,
-                        rating_format, rating_eligible)
-                    SELECT gen_random_uuid(), team_id, id, 'synthetic-keyset', n, 1, 1, ?, ?, ?, ?,
-                        'UTC', 'SYNTHETIC_UTC', 'SYNTHETIC', true
-                    FROM seasons CROSS JOIN generate_series(1, 65) AS n WHERE team_id = ?
-                    """, actorId(), actorId(), SECOND, SECOND, teamId) == 65
+            (1..65).each { n ->
+                UUID syntheticTeam = UUID.randomUUID()
+                jdbc.update("""
+                        INSERT INTO teams (id, name, created_at, updated_at)
+                        VALUES (?, ?, now(), now())
+                        """, syntheticTeam, "Keyset replay page " + n)
+                jdbc.update("INSERT INTO seasons (id, team_id, sequence) VALUES (?, ?, 1)",
+                        UUID.randomUUID(), syntheticTeam)
+                assert jdbc.update("""
+                        INSERT INTO match_results (id, team_id, season_id, dataset_id, source_row,
+                            score_a, score_b, created_by, updated_by, updated_at, played_at,
+                            played_zone, played_time_policy, rating_format, rating_eligible)
+                        SELECT gen_random_uuid(), team_id, id, 'synthetic-keyset', ?::int, 1, 1, ?, ?, ?, ?,
+                            'UTC', 'SYNTHETIC_UTC', 'SYNTHETIC', true
+                        FROM seasons WHERE team_id = ?
+                        """, n as int, actorId(), actorId(), SECOND, SECOND, syntheticTeam) == 1
+            }
             assert jdbc.update("""
                     INSERT INTO result_sides (result_id, profile_id, side, full_name)
                     SELECT id, slot.profile_id, slot.side, 'Synthetic'

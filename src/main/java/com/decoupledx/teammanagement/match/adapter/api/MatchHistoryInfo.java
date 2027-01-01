@@ -4,13 +4,16 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/// One member-facing match-history record (REQ-24): the recorded score, the
-/// season the result belongs to and the exact final squads — snapshot
-/// names, so members removed later stay visible. NO links or paths to player
-/// profiles (the view layer must not add any). The MVP/top-3 fields are
-/// reserved room, added later.
+/// One member-facing match-history record (REQ-24 + FEAT-003): the recorded
+/// score, the season the result belongs to and the exact final squads —
+/// snapshot names, so members removed later stay visible. `matchId` is NULL
+/// and `imported` true for batch-imported rows (no match page exists — NO
+/// detail navigation for them); app rows carry the match id with
+/// `imported` false. NO links or paths to player profiles (the view layer
+/// must not add any). The MVP/top-3 fields are reserved room, added later.
 public record MatchHistoryInfo(
         UUID matchId,
+        boolean imported,
         String label,
         Instant startsAt,
         UUID seasonId,

@@ -46,6 +46,13 @@ the ui-designer agent first produces a report/artifact with mockups and the
 owner ACCEPTS it before implementation starts. No template/CSS/flow work
 before that acceptance. Deliver all UI mockups as browser-viewable HTML.
 
+**UI/JS policy (owner-directed, 2026-12-31):** the webui stays server-rendered
+first, but JavaScript is no longer limited to progressive enhancement. Use it
+**with care** where it materially improves UI/UX; keep cheap no-JS fallbacks
+where they exist, keep the server the single source of truth (never duplicate
+domain/scoring logic client-side), and never let JS-only paths hide the
+business rules (errors still come from the server).
+
 ## Pre-review checklist (end of every change batch)
 
 Before presenting a change batch for review, run and apply findings from:
@@ -343,6 +350,12 @@ sessions. Only when the user explicitly invokes a `/df-*` command or requests th
 DevFlow workflow, read `.devflow/config.yaml` and the orchestration instructions at
 `.devflow/workflow/orchestrator.md`, then operate as the DevFlow Orchestrator for the
 active run — reading only that run's state and referenced artifacts.
+
+**Planning throughput (owner-directed, 2026-12-31):** speed up planning rounds by
+spawning MULTIPLE read-only agents in parallel (independent grounding/impact areas:
+backend seams, UI seams, spec/test fallout, data model), then have ONE planner
+synthesize the pre-grounded findings into the plan/manifest. Keep exactly one active
+implementation agent (DevFlow policy: sequential subtasks, no parallel worktrees).
 
 Plain coding requests use the normal project instructions above; DevFlow documents, run
 state, and feature history stay unloaded in ordinary sessions.

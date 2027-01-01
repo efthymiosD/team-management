@@ -128,6 +128,11 @@ app:
   # Display-only default for unrated profiles; never stored as a TrueSkill rating.
   ranking:
     default-power-score: ${APP_RANKING_DEFAULT_POWER_SCORE:50}
+  import:
+    # Admin batch-import input bounds (FEAT-003): friendly 400s before any write.
+    max-players: ${APP_IMPORT_MAX_PLAYERS:100}
+    max-games: ${APP_IMPORT_MAX_GAMES:200}
+    max-bytes: ${APP_IMPORT_MAX_BYTES:262144}
   features:
     # Admin surfaces are unaffected by this visibility switch.
     power-score-visible: ${APP_FEATURES_POWER_SCORE_VISIBLE:true}

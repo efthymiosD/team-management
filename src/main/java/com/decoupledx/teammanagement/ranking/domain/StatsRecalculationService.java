@@ -31,7 +31,7 @@ class StatsRecalculationService implements StatsDerivationService {
     public void seedHistoricalProjections(UUID teamId, UUID seasonId, List<HistoricalRegistrationDataValue> roster) {
         tx.run(() -> {
             stats.lockTeamProjection(teamId);
-            registration.seedHistorical(teamId, roster);
+            stats.seedHistoricalRegistrations(teamId, roster);
             rebuild(teamId, seasonId);
         });
     }

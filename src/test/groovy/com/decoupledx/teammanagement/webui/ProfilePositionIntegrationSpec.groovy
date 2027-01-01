@@ -55,7 +55,7 @@ class ProfilePositionIntegrationSpec extends PostgresIntegrationSpec {
         when: "the multi-select posts repeated params — MIDFIELDER first (primary), GK second"
         mvc.perform(post("/players/me/profile").with(JwtSupport.account("member-1"))
                 .with(csrf()).param("fullName", "Jan Nowak")
-                .param("phone", "+48 600 000 000")
+                .param("phone", "+48600000000")
                 .param("preferredPosition", "MIDFIELDER").param("preferredPosition", "GK"))
                 .andExpect(status().is3xxRedirection())
         then: "the stored list re-marks BOTH options"
@@ -71,7 +71,7 @@ class ProfilePositionIntegrationSpec extends PostgresIntegrationSpec {
         when: "the position param is absent (a hand-crafted post — the multi-select always sends one)"
         def post = mvc.perform(post("/players/me/profile").with(JwtSupport.account("member-1"))
                 .with(csrf()).param("fullName", "Jan Nowak")
-                .param("phone", "+48 600 000 000"))
+                .param("phone", "+48600000000"))
                 .andExpect(status().is3xxRedirection())
                 .andReturn()
         then: "the typed draft survives AND the position field carries its inline hint"
@@ -80,7 +80,7 @@ class ProfilePositionIntegrationSpec extends PostgresIntegrationSpec {
                 .andExpect(status().isOk())
                 .andReturn().response.contentAsString
         page.contains('value="Jan Nowak"')
-        page.contains('value="+48 600 000 000"')
+        page.contains('value="+48600000000"')
         page.contains('id="preferredPositionHint"')
         page.contains("Pick at least one")
         and: "no position was stored — nothing is marked selected"
@@ -91,7 +91,7 @@ class ProfilePositionIntegrationSpec extends PostgresIntegrationSpec {
         when: "a hand-crafted post with an unknown role value"
         def post = mvc.perform(post("/players/me/profile").with(JwtSupport.account("member-1"))
                 .with(csrf()).param("fullName", "Jan Nowak")
-                .param("phone", "+48 600 000 000").param("preferredPosition", "GOALIE"))
+                .param("phone", "+48600000000").param("preferredPosition", "GOALIE"))
                 .andExpect(status().is3xxRedirection())
                 .andReturn()
         then: "the honest invalid-value hint renders on the position field"
@@ -108,13 +108,13 @@ class ProfilePositionIntegrationSpec extends PostgresIntegrationSpec {
     def "BV-038: empty and duplicate position submissions keep the draft without changing stored positions"() {
         given:
         mvc.perform(post("/players/me/profile").with(WebUserSupport.webUser("position-validation"))
-                .with(csrf()).param("fullName", "Saved Name").param("phone", "+48 600 000 000")
+                .with(csrf()).param("fullName", "Saved Name").param("phone", "+48600000000")
                 .param("preferredPosition", "GK"))
                 .andExpect(redirectedUrl("/players/me"))
 
         when:
         def submission = mvc.perform(post("/players/me/profile").with(WebUserSupport.webUser("position-validation"))
-                .with(csrf()).param("fullName", "Typed Draft").param("phone", "+48 699 000 000")
+                .with(csrf()).param("fullName", "Typed Draft").param("phone", "+48699000000")
                 .param("preferredPosition", roles as String[]))
                 .andExpect(redirectedUrl("/players/me")).andReturn()
         def page = mvc.perform(get("/players/me").with(WebUserSupport.webUser("position-validation"))
@@ -123,7 +123,7 @@ class ProfilePositionIntegrationSpec extends PostgresIntegrationSpec {
 
         then:
         page.contains('value="Typed Draft"')
-        page.contains('value="+48 699 000 000"')
+        page.contains('value="+48699000000"')
         jdbc.queryForList("""
                 SELECT pos.position FROM player_preferred_positions pos JOIN player_profiles p ON p.id = pos.profile_id
                 JOIN accounts a ON a.account_id = p.account_id WHERE a.idp_subject = 'position-validation'
@@ -143,7 +143,7 @@ class ProfilePositionIntegrationSpec extends PostgresIntegrationSpec {
         def actor = WebUserSupport.webUser("position-backfill")
         mvc.perform(get("/players/me").with(actor)).andExpect(status().isOk())
         assert jdbc.update("""
-                UPDATE player_profiles SET phone = '+48 600 000 000' WHERE account_id =
+                UPDATE player_profiles SET phone = '+48600000000' WHERE account_id =
                     (SELECT account_id FROM accounts WHERE idp_subject = 'position-backfill')
                 """) == 1
 
@@ -156,7 +156,7 @@ class ProfilePositionIntegrationSpec extends PostgresIntegrationSpec {
 
         when:
         mvc.perform(post("/players/me/profile").with(actor).with(csrf())
-                .param("fullName", "Backfilled Player").param("phone", "+48 600 000 000")
+                .param("fullName", "Backfilled Player").param("phone", "+48600000000")
                 .param("preferredPosition", "MIDFIELDER").param("preferredPosition", "GK"))
                 .andExpect(redirectedUrl("/players/me"))
 

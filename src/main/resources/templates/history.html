@@ -38,6 +38,7 @@
             <small th:text="|(${record.kickOffOffset})|">(UTC+1)</small>
           </span>
         </div>
+        <span class="season-pill" th:if="${record.imported}" th:text="#{history.imported}">Imported</span>
         <span class="season-pill" th:text="${record.seasonText}">Season 2</span>
         <span class="hist-score" th:text="|${record.scoreA} : ${record.scoreB}|">2 : 2</span>
       </div>

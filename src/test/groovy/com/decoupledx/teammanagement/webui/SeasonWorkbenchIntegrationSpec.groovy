@@ -65,7 +65,7 @@ class SeasonWorkbenchIntegrationSpec extends PostgresIntegrationSpec {
             def body = mvc.perform(post("/api/teams/" + teamId + "/members")
                     .with(JwtSupport.account(adminAccount))
                     .contentType("application/json")
-                    .content('{"fullName":"Player ' + i + '","preferredPositions":["GK"],"phone":"+48 600 000 000"}'))
+                    .content('{"fullName":"Player ' + i + '","preferredPositions":["GK"],"phone":"+486000000' + i + '"}'))
                     .andExpect(status().isCreated())
                     .andReturn().response.contentAsString
             def profileId = json.readTree(body).get("profileId").textValue()
@@ -111,7 +111,7 @@ class SeasonWorkbenchIntegrationSpec extends PostgresIntegrationSpec {
     void completeProfile(String account) {
         mvc.perform(post("/players/me/profile").with(JwtSupport.account(account))
                 .with(csrf()).param("fullName", "Test Player")
-                .param("phone", "+48 600 000 000").param("preferredPosition", "GK"))
+                .param("phone", "+48600000000").param("preferredPosition", "GK"))
                 .andExpect(status().is3xxRedirection())
     }
 

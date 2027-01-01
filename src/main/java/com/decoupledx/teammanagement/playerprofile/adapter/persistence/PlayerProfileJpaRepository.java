@@ -19,6 +19,8 @@ interface PlayerProfileJpaRepository extends JpaRepository<PlayerProfileEntity, 
 
     List<PlayerProfileEntity> findAllByIdIn(@Param("ids") Collection<UUID> ids);
 
+    List<PlayerProfileEntity> findByPhoneIn(@Param("phones") Collection<String> phones);
+
     /**
      * THE single atomic guarded claim-token consume: exactly one parallel
      * caller matches a row; the loser matches 0 and surfaces the honest

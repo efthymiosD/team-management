@@ -45,10 +45,20 @@ class PlayerProfilePersistenceAdapter implements PlayerProfileRepository {
             // Parallel first-use provisioning (account-claiming race); the
             // loser recovers the winner's row in its own unit (ADR-0002).
             // Claim-token races surface on the UPDATE branch — never here.
+            if (isPhoneUnique(conflict)) {
+                // The app-wide partial-unique phone index is the honest
+                // backstop for duplicate normalized phones on every write path.
+                throw new BusinessException(ErrorCode.PHONE_TAKEN);
+            }
             return recoverExistingOrRethrow(profile, conflict);
         } catch (ConcurrencyFailureException deadlock) {
             return recoverExistingOrRethrow(profile, deadlock);
         }
+    }
+
+    /// The DIVE message carries the violated constraint's name.
+    private static boolean isPhoneUnique(DataIntegrityViolationException conflict) {
+        return String.valueOf(conflict.getMessage()).contains("player_profiles_phone_unique");
     }
 
     @Override
@@ -159,6 +169,23 @@ class PlayerProfilePersistenceAdapter implements PlayerProfileRepository {
         }
         Map<UUID, List<PreferredPosition>> positionsById = positionsByIds(profileIds);
         return profiles.findAllByIdIn(profileIds).stream()
+                .map(entity -> withPositions(entity.toData(),
+                        positionsById.get(entity.getId())))
+                .toList();
+    }
+
+    @Override
+    public List<PlayerProfileDataValue> findByPhones(Collection<String> phones) {
+        if (phones.isEmpty()) {
+            return List.of();
+        }
+        List<PlayerProfileEntity> hits = profiles.findByPhoneIn(phones);
+        if (hits.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, List<PreferredPosition>> positionsById =
+                positionsByIds(hits.stream().map(PlayerProfileEntity::getId).toList());
+        return hits.stream()
                 .map(entity -> withPositions(entity.toData(),
                         positionsById.get(entity.getId())))
                 .toList();

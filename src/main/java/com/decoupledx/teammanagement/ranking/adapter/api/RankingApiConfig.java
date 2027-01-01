@@ -2,6 +2,7 @@ package com.decoupledx.teammanagement.ranking.adapter.api;
 
 import com.decoupledx.teammanagement.ranking.domain.port.GlobalRatingService;
 import com.decoupledx.teammanagement.ranking.domain.port.LeaderboardService;
+import com.decoupledx.teammanagement.ranking.domain.port.MatchBatchImportService;
 import com.decoupledx.teammanagement.ranking.domain.port.PlayerPerformanceService;
 import com.decoupledx.teammanagement.ranking.domain.port.StatsDerivationService;
 import org.springframework.context.annotation.Bean;
@@ -17,7 +18,7 @@ class RankingApiConfig {
 
     @Bean
     RankingApi rankingApi(StatsDerivationService recalc, PlayerPerformanceService performance,
-            LeaderboardService leaderboard) {
-        return new RankingApiImpl(recalc, performance, leaderboard);
+            LeaderboardService leaderboard, MatchBatchImportService imports) {
+        return new RankingApiImpl(recalc, performance, leaderboard, imports);
     }
 }

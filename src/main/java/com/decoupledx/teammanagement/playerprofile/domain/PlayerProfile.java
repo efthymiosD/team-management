@@ -4,6 +4,7 @@ import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PreferredPosition;
 import com.decoupledx.teammanagement.playerprofile.domain.port.PlayerProfileDataValue;
 import com.decoupledx.teammanagement.shared.ErrorCode;
+import com.decoupledx.teammanagement.shared.PhoneNumbers;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -31,8 +32,9 @@ class PlayerProfile {
 
     static final int NAME_MAX_LENGTH = 200;
 
-    /// Liberal international format (decision 8): leading +, digits/spaces, 7–20 chars.
-    private static final Pattern PHONE = Pattern.compile("^\\+[0-9][0-9 -]{5,18}[0-9]$");
+    /// The canonical international shape (FEAT-003 REQ-15): `+<digits>` with
+    /// NO separators — the shared core in `PhoneNumbers` is the single rule.
+    private static final Pattern PHONE = PhoneNumbers.CANONICAL;
 
     /// ISO 3166-1 alpha-2: exactly two uppercase letters.
     private static final Pattern COUNTRY_CODE = Pattern.compile("^[A-Z]{2}$");
@@ -202,26 +204,20 @@ class PlayerProfile {
 
     /// Phone is the required contact field on self-service save: a blank
     /// value is a validation error there; admin-registered unclaimed profiles
-    /// may exist without one (required=false) until claimed. A malformed
-    /// value is always an error.
+    /// may exist without one (required=false) until claimed. A non-blank
+    /// value is CANONICALIZED on write (separators stripped, `00` → `+`);
+    /// a value without a country code is always an error.
     private static String normalizePhone(String phone, boolean required) {
-        if (phone == null) {
-            if (required) {
-                throw new BusinessException(ErrorCode.PROFILE_FIELD_INVALID);
-            }
-            return null;
+        String canonical;
+        try {
+            canonical = PhoneNumbers.normalize(phone);
+        } catch (IllegalArgumentException missingCountryCode) {
+            throw new BusinessException(ErrorCode.PHONE_FIELD_INVALID);
         }
-        String trimmed = phone.strip();
-        if (trimmed.isEmpty()) {
-            if (required) {
-                throw new BusinessException(ErrorCode.PROFILE_FIELD_INVALID);
-            }
-            return null;
-        }
-        if (!PHONE.matcher(trimmed).matches()) {
+        if (canonical == null && required) {
             throw new BusinessException(ErrorCode.PROFILE_FIELD_INVALID);
         }
-        return trimmed;
+        return canonical;
     }
 
     private static LocalDate validateBirthDate(LocalDate birthDate, Instant now) {
