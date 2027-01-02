@@ -1,119 +1,13 @@
 package com.decoupledx.teammanagement.match
 
-import com.decoupledx.teammanagement.match.domain.port.MatchBallotCloseJobs
 import com.decoupledx.teammanagement.testinfra.JwtSupport
-import com.decoupledx.teammanagement.testinfra.PostgresIntegrationSpec
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
-import org.springframework.test.web.servlet.MockMvc
-import tools.jackson.databind.ObjectMapper
-
-import java.time.Instant
-import java.time.OffsetDateTime
-import java.time.ZoneOffset
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
-@AutoConfigureMockMvc
-class MatchHistoryIntegrationSpec extends PostgresIntegrationSpec {
-    private final java.util.concurrent.atomic.AtomicInteger phoneSeq = new java.util.concurrent.atomic.AtomicInteger()
-
-
-    @Autowired
-    MockMvc mvc
-
-    @Autowired
-    ObjectMapper json
-
-    @Autowired
-    MatchBallotCloseJobs closeJobs
-
-    void cleanup() {
-        truncate("teams", "team_memberships", "team_invites", "player_profiles")
-    }
-
-    // --- fixtures ----------------------------------------------------------
-
-    String teamIdOf(String adminAccount, String name) {
-        def body = mvc.perform(post("/api/teams")
-                .with(JwtSupport.account(adminAccount))
-                .contentType("application/json")
-                .content('{"name":"' + name + '"}'))
-                .andExpect(status().isCreated())
-                .andReturn().response.contentAsString
-        json.readTree(body).get("teamId").textValue()
-    }
-
-    void addMember(String adminAccount, String memberAccount, String teamId) {
-        def body = mvc.perform(post("/api/teams/" + teamId + "/invites")
-                .with(JwtSupport.account(adminAccount)))
-                .andExpect(status().isCreated())
-                .andReturn().response.contentAsString
-        mvc.perform(post("/api/teams/" + teamId + "/join/"
-                + json.readTree(body).get("rawToken").textValue())
-                .with(JwtSupport.account(memberAccount)))
-                .andExpect(status().isCreated())
-    }
-
-    String createdMatchId(String adminAccount, String teamId, String body) {
-        json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
-                .with(JwtSupport.account(adminAccount))
-                .contentType("application/json")
-                .content(body))
-                .andExpect(status().isCreated())
-                .andReturn().response.contentAsString).get("id").textValue()
-    }
-
-    def optIn(String account, String teamId, String matchId) {
-        mvc.perform(post("/api/teams/" + teamId + "/matches/" + matchId + "/ballot")
-                .with(JwtSupport.account(account)))
-    }
-
-    String myProfileIdOf(String account, String teamId) {
-        def body = mvc.perform(get("/api/teams/" + teamId)
-                .with(JwtSupport.account(account)))
-                .andExpect(status().isOk())
-                .andReturn().response.contentAsString
-        json.readTree(body).get("members")
-                .find { it.get("mine").booleanValue() }.get("profileId").textValue()
-    }
-
-    /** Time shift ONLY (never business state). */
-    void shiftMatch(String matchId, String startsAt, String votingClosesAt) {
-        jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
-                OffsetDateTime.ofInstant(Instant.parse(startsAt), ZoneOffset.UTC),
-                OffsetDateTime.ofInstant(Instant.parse(votingClosesAt), ZoneOffset.UTC),
-                UUID.fromString(matchId))
-    }
-
-    /** A played-and-recorded match: 10 voters auto-confirmed at close, then the result.
-     *  Optional named counts and guest slots per side (defaults: 5v5, no guests). */
-    String playedMatch(String teamId, String admin, int scoreA, int scoreB, int namedA = 5,
-            int namedB = 5, int guestsA = 0, int guestsB = 0) {
-        def matchId = createdMatchId(admin, teamId,
-                '{"startsAt":"2026-09-01T18:00:00Z","durationMinutes":90,"label":"Sunday game"}')
-        (1..10).each { optIn("member-" + it, teamId, matchId).andExpect(status().isCreated()) }
-        def voters = (1..10).collect { myProfileIdOf("member-" + it, teamId) }
-        shiftMatch(matchId, "2026-09-01T18:00:00Z", "2026-08-31T18:00:00Z")
-        closeJobs.runDue()
-        shiftMatch(matchId, "2026-08-31T09:00:00Z", "2026-08-30T09:00:00Z")
-        mvc.perform(get("/api/teams/" + teamId + "/matches/" + matchId)
-                .with(JwtSupport.account("member-1")))
-                .andExpect(status().isOk())
-        mvc.perform(post("/api/teams/" + teamId + "/matches/" + matchId + "/result")
-                .with(JwtSupport.account(admin))
-                .contentType("application/json")
-                .content('{"scoreA":' + scoreA + ',"scoreB":' + scoreB + ','
-                        + '"sideA":["' + voters.take(namedA).join('","') + '"],'
-                        + '"sideB":["' + voters.drop(namedA).take(namedB).join('","') + '"],'
-                        + '"guestsA":' + guestsA + ',"guestsB":' + guestsB + '}'))
-                .andExpect(status().isCreated())
-        matchId
-    }
+class MatchHistoryIntegrationSpec extends MatchHistoryFixtures {
 
     // --- scenarios ---------------------------------------------------------
 
@@ -127,10 +21,7 @@ class MatchHistoryIntegrationSpec extends PostgresIntegrationSpec {
                 String.class, UUID.fromString(matchId))
 
         when: "a plain member (not the admin) reads the history"
-        def body = json.readTree(mvc.perform(get("/api/teams/" + teamId + "/matches/history")
-                .with(JwtSupport.account("member-4")))
-                .andExpect(status().isOk())
-                .andReturn().response.contentAsString)
+        def body = json.readTree(historyBody(teamId, "member-4"))
 
         then: "the single record carries the match metadata, the score and the season"
         body.size() == 1
@@ -164,14 +55,11 @@ class MatchHistoryIntegrationSpec extends PostgresIntegrationSpec {
                         + "WHERE mr.match_id = ? AND rs.profile_id = ?",
                 String.class, UUID.fromString(matchId), UUID.fromString(removed))
         mvc.perform(delete("/api/teams/" + teamId + "/members/" + removed)
-                .with(JwtSupport.account("admin-1")))
+                .with(JwtSupport.admin("admin-1")))
                 .andExpect(status().isNoContent())
 
         when:
-        def body = json.readTree(mvc.perform(get("/api/teams/" + teamId + "/matches/history")
-                .with(JwtSupport.account("admin-1")))
-                .andExpect(status().isOk())
-                .andReturn().response.contentAsString)
+        def body = json.readTree(historyBody(teamId, "admin-1"))
 
         then: "the removed member's snapshotted name stays in the historical squad"
         def sides = (body[0].get("sideA") + body[0].get("sideB")).toList()
@@ -186,10 +74,7 @@ class MatchHistoryIntegrationSpec extends PostgresIntegrationSpec {
         (1..3).each { addMember("admin-1", "member-" + it, teamId) }
 
         expect: "an empty history for a member"
-        json.readTree(mvc.perform(get("/api/teams/" + teamId + "/matches/history")
-                .with(JwtSupport.account("member-1")))
-                .andExpect(status().isOk())
-                .andReturn().response.contentAsString).isEmpty()
+        json.readTree(historyBody(teamId, "member-1")).isEmpty()
         and: "a non-member is rejected"
         mvc.perform(get("/api/teams/" + teamId + "/matches/history")
                 .with(JwtSupport.account("outsider")))
@@ -198,26 +83,6 @@ class MatchHistoryIntegrationSpec extends PostgresIntegrationSpec {
     }
 
     // --- FEAT-003: imported results join the history (BV-017/BV-018) --------
-
-    Map importMatch(String admin, String teamId, Map payload, int status = 200) {
-        def response = mvc.perform(post("/api/teams/" + teamId + "/matches/import")
-                .with(JwtSupport.account(admin))
-                .contentType("application/json")
-                .content(json.writeValueAsBytes(payload)))
-                .andReturn().response
-        assert response.status == status
-        response.contentAsByteArray.length == 0 ? [:] : json.readValue(response.contentAsByteArray, Map)
-    }
-
-    List<String> importMembers(String admin, String teamId, List<String> names) {
-        json.readTree(mvc.perform(post("/api/teams/" + teamId + "/members/import")
-                .with(JwtSupport.account(admin))
-                .contentType("application/json")
-                .content(json.writeValueAsBytes([players: names.collect { [fullName: it, phone: "+3069455500" + phoneSeq.incrementAndGet()] }])))
-                .andExpect(status().isOk())
-                .andReturn().response.contentAsString).get("imported")
-                .toList().collect { it.get("profileId").textValue() }
-    }
 
     def "imported results join the history sorted by kick-off with their label and season (BV-017)"() {
         given: "a played-and-recorded app match and an EARLIER imported game"
@@ -230,10 +95,7 @@ class MatchHistoryIntegrationSpec extends PostgresIntegrationSpec {
                  sideA: ["Import Nick"], sideB: ["Import Aris"], guestsA: 0, guestsB: 0]]])
 
         when: "a member reads the history"
-        def body = json.readTree(mvc.perform(get("/api/teams/" + teamId + "/matches/history")
-                .with(JwtSupport.account("member-2")))
-                .andExpect(status().isOk())
-                .andReturn().response.contentAsString)
+        def body = json.readTree(historyBody(teamId, "member-2"))
 
         then: "both rows are listed, newest kick-off first"
         body.size() == 2
@@ -262,10 +124,7 @@ class MatchHistoryIntegrationSpec extends PostgresIntegrationSpec {
                  sideA: ["Import Nick"], sideB: ["Import Aris"], guestsA: 0, guestsB: 0]]])
 
         expect: "the history read carries the null label (the view applies its fallback)"
-        def row = json.readTree(mvc.perform(get("/api/teams/" + teamId + "/matches/history")
-                .with(JwtSupport.account("admin-1")))
-                .andExpect(status().isOk())
-                .andReturn().response.contentAsString)[0]
+        def row = json.readTree(historyBody(teamId, "admin-1"))[0]
         row.get("label").isNull()
         row.get("imported").booleanValue() == true
     }
@@ -279,7 +138,7 @@ class MatchHistoryIntegrationSpec extends PostgresIntegrationSpec {
         importMembers("admin-1", teamId, ["Import Nick", "Import Aris", "Import Vasilis"])
         // Recorded 2 guests on A and 1 on B over equal 5v5 named squads —
         // the STORED slots are post-balancing (the shorter side is padded).
-        playedMatch(teamId, "admin-1", 2, 1, 5, 5, 2, 1)
+        playedMatch(teamId, "admin-1", 2, 1, 2, 1)
         importMatch("admin-1", teamId, [games: [
                 [label: "Uneven day", kickOff: "2026-02-20T18:00:00+01:00", scoreA: 2, scoreB: 0,
                  sideA: ["Import Nick"], sideB: ["Import Aris", "Import Vasilis"],
@@ -288,10 +147,7 @@ class MatchHistoryIntegrationSpec extends PostgresIntegrationSpec {
                  sideA: ["Import Nick"], sideB: ["Import Aris"], guestsA: 0, guestsB: 0]]])
 
         when: "a member reads the history"
-        def body = json.readTree(mvc.perform(get("/api/teams/" + teamId + "/matches/history")
-                .with(JwtSupport.account("member-2")))
-                .andExpect(status().isOk())
-                .andReturn().response.contentAsString)
+        def body = json.readTree(historyBody(teamId, "member-2"))
 
         then: "the app row carries the STORED guest slots — 2 on A, the B side padded to 2"
         def appRow = body.find { it.get("label").textValue() == "Sunday game" }

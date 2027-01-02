@@ -1,5 +1,6 @@
 package com.decoupledx.teammanagement.match.adapter.api;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -13,6 +14,8 @@ import java.util.UUID;
 /// must not add any). The MVP/top-3 fields are reserved room, added later.
 /// `guestsA`/`guestsB` are the per-side guest-slot counts as STORED (balanced
 /// at record/import time); zero guests render nothing in the view.
+/// `powerA`/`powerB` are the member-visible per-side CURRENT power totals
+/// (FEAT-004): server-computed, guests excluded, and omitted when hidden.
 public record MatchHistoryInfo(
         UUID matchId,
         boolean imported,
@@ -25,7 +28,9 @@ public record MatchHistoryInfo(
         List<ResultParticipantInfo> sideA,
         List<ResultParticipantInfo> sideB,
         long guestsA,
-        long guestsB) {
+        long guestsB,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer powerA,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer powerB) {
 
     public MatchHistoryInfo {
         sideA = List.copyOf(sideA);

@@ -45,5 +45,7 @@ record MatchCardView(
         String queueStripText,
         List<ParticipantChipView> participants,
         String rosterSummary,
-        FillInView fillIn) {
+        FillInView fillIn,
+        ProposalPanelView proposal,
+        ResultEntryView resultEntry) {
 }

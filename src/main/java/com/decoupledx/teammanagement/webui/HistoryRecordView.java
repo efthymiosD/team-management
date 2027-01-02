@@ -11,6 +11,8 @@ import java.util.UUID;
 /// zero guests render no indicator). `imported` marks a
 /// batch-imported row (no match page exists — no detail navigation); the
 /// title falls back to the default label when the row carries none.
+/// `powerA`/`powerB` are the server-computed per-side totals (null → no
+/// power chip renders; the payload's own visibility gate).
 record HistoryRecordView(
         UUID matchId,
         boolean imported,
@@ -26,7 +28,9 @@ record HistoryRecordView(
         List<String> sideA,
         List<String> sideB,
         String guestsAText,
-        String guestsBText) {
+        String guestsBText,
+        Integer powerA,
+        Integer powerB) {
 
     HistoryRecordView {
         sideA = List.copyOf(sideA);

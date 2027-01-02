@@ -2,6 +2,7 @@ package com.decoupledx.teammanagement.ranking.domain;
 
 import com.decoupledx.common.error.BusinessException;
 import com.decoupledx.common.transaction.TransactionRunner;
+import com.decoupledx.teammanagement.identity.adapter.api.CurrentAccountApi;
 import com.decoupledx.teammanagement.playerprofile.adapter.api.PlayerProfileApi;
 import com.decoupledx.teammanagement.ranking.adapter.api.LeaderboardInfo;
 import com.decoupledx.teammanagement.ranking.adapter.api.LeaderboardRowInfo;
@@ -15,6 +16,7 @@ import com.decoupledx.teammanagement.shared.ErrorCode;
 import com.decoupledx.teammanagement.team.adapter.api.TeamApi;
 import com.decoupledx.teammanagement.team.adapter.api.TeamMemberInfo;
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -32,6 +34,8 @@ class LeaderboardServiceImpl implements LeaderboardService {
     private final StatsRepository stats;
     private final SeasonArchiveRepository archives;
     private final TransactionRunner tx;
+    private final CurrentAccountApi accounts;
+    private final boolean powerVisible;
 
     @Override
     public LeaderboardInfo leaderboard(UUID teamId, UUID seasonId) {
@@ -68,15 +72,40 @@ class LeaderboardServiceImpl implements LeaderboardService {
 
     private LeaderboardInfo view(SeasonInfo season, boolean archived, boolean pending,
             List<LeaderboardRowDataValue> rows) {
-        var fullList = LeaderboardRows.ordered(rows).stream().map(this::rowView).toList();
+        var ordered = LeaderboardRows.ordered(rows);
+        var powers = displayPowers(ordered);
+        var fullList = ordered.stream().map(row -> rowView(row, powers)).toList();
         var top20 = fullList.stream().filter(row -> row.rank() != null).limit(TOP_SIZE).toList();
         return new LeaderboardInfo(season == null ? null : season.seasonId(),
                 season == null ? 1 : season.sequence(), archived, pending, top20, fullList);
     }
 
-    private LeaderboardRowInfo rowView(LeaderboardRowDataValue row) {
+    /// Live AND archived rows show display-time (current) power — ONE batched
+    /// display read per view (the API itself resolves unrated profiles to the
+    /// configured default). The flag read and the platform-admin bypass
+    /// resolve here in the domain (ADR-0002, the ProposalViewsService
+    /// precedent).
+    private Map<UUID, Integer> displayPowers(List<LeaderboardRowDataValue> rows) {
+        if (rows.isEmpty() || !(powerVisible || accounts.isAdministrator())) {
+            return Map.of();
+        }
+        var powers = players.powerProfiles(rows.stream().map(LeaderboardRowDataValue::profileId).toList())
+                .stream().collect(Collectors.toMap(row -> row.profileId(), row -> row.power(), (a, b) -> a,
+                        HashMap::new));
+        for (LeaderboardRowDataValue row : rows) {
+            powers.putIfAbsent(row.profileId(), defaultPower());
+        }
+        return powers;
+    }
+
+    private int defaultPower() {
+        return (int) Math.round(players.scoringPower(players.initialRating().mean()));
+    }
+
+    private LeaderboardRowInfo rowView(LeaderboardRowDataValue row, Map<UUID, Integer> powers) {
         return new LeaderboardRowInfo(row.profileId(), row.fullName(), row.rank(), row.games(), row.wins(),
                 row.draws(), row.losses(), row.points(), row.winRatePermille(),
-                BigDecimal.valueOf(row.winRatePermille(), 1), row.careerPoints(), row.careerTier());
+                BigDecimal.valueOf(row.winRatePermille(), 1), row.careerPoints(), row.careerTier(),
+                powers.get(row.profileId()));
     }
 }

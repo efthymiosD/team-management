@@ -502,4 +502,387 @@
   }
 
   enablePlayerPreviews(document.querySelectorAll("[data-player-link]"));
+
+  function enableProposalSwap(panel) {
+    var form = panel.querySelector("[data-swap-form]");
+    if (!form) {
+      return;
+    }
+    var first = form.elements.namedItem("playerA");
+    var second = form.elements.namedItem("playerB");
+    var instructions = panel.querySelector("[data-swap-instructions]");
+    var dragged = null;
+    var targets = [];
+
+    function showSelection() {
+      targets.forEach(function (button) {
+        var id = button.dataset.swapPlayer;
+        var selected = id === first.value || id === second.value;
+        button.setAttribute("aria-pressed", String(selected));
+        button.classList.toggle("selected", selected);
+      });
+    }
+
+    function choosePair(a, b) {
+      first.value = a;
+      second.value = b;
+      showSelection();
+    }
+
+    panel.querySelectorAll("span[data-swap-player]").forEach(function (chip) {
+      var button = document.createElement("button");
+      var id = chip.dataset.swapPlayer;
+      button.type = "button";
+      button.className = chip.className;
+      button.classList.remove("locked");
+      button.dataset.swapPlayer = id;
+      button.setAttribute("aria-describedby", instructions.id);
+      button.draggable = true;
+      button.append(...chip.childNodes);
+      chip.replaceWith(button);
+      targets.push(button);
+
+      button.addEventListener("click", function () {
+        if (id === first.value) {
+          choosePair(second.value, "");
+        } else if (id === second.value) {
+          choosePair(first.value, "");
+        } else if (!first.value || second.value) {
+          choosePair(id, "");
+        } else {
+          choosePair(first.value, id);
+        }
+      });
+      button.addEventListener("dragstart", function (event) {
+        dragged = id;
+        event.dataTransfer.setData("text/plain", id);
+        event.dataTransfer.effectAllowed = "move";
+      });
+      button.addEventListener("dragover", function (event) {
+        if (dragged && dragged !== id) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          button.classList.add("over");
+        }
+      });
+      button.addEventListener("dragleave", function (event) {
+        if (!button.contains(event.relatedTarget)) {
+          button.classList.remove("over");
+        }
+      });
+      button.addEventListener("drop", function (event) {
+        if (dragged && dragged !== id) {
+          event.preventDefault();
+          button.classList.remove("over");
+          choosePair(dragged, id);
+        }
+      });
+      button.addEventListener("dragend", function () {
+        dragged = null;
+        targets.forEach(function (target) { target.classList.remove("over"); });
+      });
+    });
+    first.addEventListener("change", showSelection);
+    second.addEventListener("change", showSelection);
+    instructions.hidden = false;
+    showSelection();
+  }
+
+  document.querySelectorAll("[data-proposal-panel]").forEach(enableProposalSwap);
+
+  // --- FEAT-004: proposal-panel fragment refresh ----------------------------
+  // After a successful swap / regenerate / generate, ONLY the panel fragment
+  // updates in place; without JS the forms submit normally and the page
+  // reloads with fresh server numbers. The fragment includes server feedback.
+  var pendingProposalPanels = new WeakSet();
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form.matches("form[data-panel-form]")) {
+      return;
+    }
+    var panel = form.closest("[data-proposal-panel]");
+    if (!panel || !window.fetch || !window.FormData) {
+      return;
+    }
+    event.preventDefault();
+    if (pendingProposalPanels.has(panel)) {
+      return;
+    }
+    var data = new FormData(form);
+    data.set("panelAjax", "1");
+    var submitControls = panel.querySelectorAll('form[data-panel-form] [type="submit"]:enabled');
+    pendingProposalPanels.add(panel);
+    panel.setAttribute("aria-busy", "true");
+    submitControls.forEach(function (control) { control.disabled = true; });
+    fetch(form.action, { method: "POST", body: data })
+      .then(function (response) {
+        if (response.redirected) {
+          window.location.href = response.url;
+          return;
+        }
+        if (!response.ok) {
+          window.location.reload();
+          return;
+        }
+        return response.text().then(function (html) {
+          var holder = document.createElement("div");
+          holder.innerHTML = html;
+          var freshPanel = holder.querySelector("[data-proposal-panel]");
+          if (freshPanel) {
+            panel.replaceWith(freshPanel);
+            enableProposalSwap(freshPanel);
+          } else {
+            window.location.reload();
+          }
+        });
+      })
+      .catch(function () {
+        window.location.reload(); // Do not retry a write with an unknown outcome.
+      })
+      .finally(function () {
+        pendingProposalPanels.delete(panel);
+        panel.removeAttribute("aria-busy");
+        submitControls.forEach(function (control) { control.disabled = false; });
+      });
+  });
+
+  // --- FEAT-004: the result chip board (Phase L) ----------------------------
+  // Drag-and-drop AND click-select AND arrow-key zone moves over the SAME
+  // native fields: every change writes back to the hidden multi-selects
+  // (sideA/sideB) and the guest counters, so the submitted payload is
+  // identical with and without JS (BV-145). The server stays the single
+  // source of truth — validation errors always come from the server.
+  document.querySelectorAll("form[data-result-board]").forEach(function (board) {
+    var selected = null;
+
+    function zones() {
+      return Array.prototype.slice.call(board.querySelectorAll(".zone[data-zone]"));
+    }
+
+    function zoneOf(chip) {
+      var zone = chip.closest(".zone[data-zone]");
+      return zone ? zone.getAttribute("data-zone") : null;
+    }
+
+    function chipId(chip) {
+      return chip.getAttribute("data-chip-id");
+    }
+
+    /** Writes the current DOM assignment back to the native selects. */
+    function syncSelects() {
+      var selects = {
+        a: board.querySelector('select[data-side-select="a"]'),
+        b: board.querySelector('select[data-side-select="b"]')
+      };
+      if (!selects.a || !selects.b) {
+        return;
+      }
+      var assigned = { a: {}, b: {} };
+      board.querySelectorAll(".pchip[data-chip-id]").forEach(function (chip) {
+        var zone = zoneOf(chip);
+        if (zone === "a" || zone === "b") {
+          assigned[zone][chipId(chip)] = true;
+        }
+      });
+      ["a", "b"].forEach(function (side) {
+        Array.prototype.forEach.call(selects[side].options, function (option) {
+          option.selected = !!assigned[side][option.value];
+        });
+      });
+    }
+
+    function moveChip(chip, zone) {
+      if (!chip || !zone) {
+        return;
+      }
+      var target = board.querySelector('.zone[data-zone="' + zone + '"] .chips');
+      if (target) {
+        var wasFocused = document.activeElement === chip;
+        target.appendChild(chip);
+        if (wasFocused) {
+          chip.focus({ preventScroll: true });
+        }
+        syncSelects();
+      }
+    }
+
+    function pick(chip) {
+      if (selected === chip) {
+        chip.classList.remove("selected");
+        selected = null;
+        return;
+      }
+      if (selected) {
+        selected.classList.remove("selected");
+      }
+      selected = chip;
+      chip.classList.add("selected");
+    }
+
+    board.querySelectorAll(".zone .pchip[data-chip-id]").forEach(bindChip);
+
+    zones().forEach(function (zone) {
+      var dropZone = zone.getAttribute("data-zone");
+      zone.addEventListener("dragover", function (event) {
+        event.preventDefault();
+        zone.classList.add("over");
+      });
+      zone.addEventListener("dragleave", function () {
+        zone.classList.remove("over");
+      });
+      zone.addEventListener("drop", function (event) {
+        event.preventDefault();
+        zone.classList.remove("over");
+        moveChip(selected, dropZone);
+      });
+      zone.addEventListener("click", function (event) {
+        if (event.target.closest(".pchip") || event.target.closest("label")
+            || event.target.closest("button") || event.target.closest("input")
+            || event.target.closest(".replace-row")) {
+          return;
+        }
+        moveChip(selected, dropZone);
+      });
+    });
+
+    // In-place replacement: the ⤨ button opens the replace-row; a teammate
+    // button swaps the chips (the replaced player returns to the pool); the
+    // guest button appends a dashed guest chip and +1s that side's counter.
+    board.addEventListener("click", function (event) {
+        var rep = event.target.closest(".rep");
+        if (!rep) {
+          return;
+        }
+        event.stopPropagation();
+        var chip = rep.closest(".pchip[data-chip-id]");
+        var zone = rep.closest(".zone[data-zone]");
+        var side = zone ? zone.getAttribute("data-zone") : null;
+        var row = zone ? zone.querySelector(".replace-row") : null;
+        if (!row || !side || !chip) {
+          return;
+        }
+        var title = row.querySelector("[data-replace-title]");
+        var pattern = title ? title.getAttribute("data-replace-pattern") : null;
+        if (title && pattern) {
+          title.textContent = pattern.replace("{0}",
+            chip.textContent.replace("⤨", "").trim());
+        }
+        var opening = row.hidden || row.__replaced !== chip;
+        row.__replaced = chip;
+        row.querySelectorAll("[data-replace-teammate]").forEach(function (button) {
+          var candidate = findChip(button.getAttribute("data-replace-teammate"));
+          button.hidden = candidate && zoneOf(candidate) !== "pool";
+        });
+        board.querySelectorAll(".replace-row").forEach(function (other) {
+          if (other !== row) {
+            other.hidden = true;
+          }
+        });
+        row.hidden = !opening;
+    });
+
+    function findChip(id) {
+      return board.querySelector('.zone .pchip[data-chip-id="' + id + '"]');
+    }
+
+    board.querySelectorAll("[data-replace-teammate]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var row = button.closest(".replace-row");
+        var zone = button.closest(".zone[data-zone]");
+        var replacedChip = row ? row.__replaced : null;
+        var templates = board.querySelector("[data-chip-templates]");
+        var id = button.getAttribute("data-replace-teammate");
+        var candidate = findChip(id);
+        var template = templates
+          ? templates.querySelector('[data-chip-id="' + id + '"]')
+          : null;
+        if (!replacedChip || !template || (candidate && zoneOf(candidate) !== "pool")) {
+          return;
+        }
+        var replacement = candidate || template.cloneNode(true);
+        if (!candidate) {
+          bindChip(replacement);
+        }
+        replacedChip.replaceWith(replacement);
+        moveChip(replacedChip, "pool");
+        syncSelects();
+        if (row) {
+          row.hidden = true;
+        }
+      });
+    });
+
+    board.querySelectorAll("[data-replace-guest]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var zone = button.closest(".zone[data-zone]");
+        var counter = zone ? zone.querySelector("input[data-guests]") : null;
+        var template = board.querySelector('[data-chip-template="guest"]');
+        var row = button.closest(".replace-row");
+        var replacedChip = row ? row.__replaced : null;
+        if (!counter || !template || !replacedChip) {
+          return;
+        }
+        replacedChip.replaceWith(template.cloneNode(true));
+        moveChip(replacedChip, "pool");
+        counter.value = Number(counter.value || 0) + 1;
+        row.hidden = true;
+      });
+    });
+
+    function bindChip(chip) {
+      chip.setAttribute("draggable", "true");
+      chip.addEventListener("click", function (event) {
+        if (event.target.closest(".rep")) {
+          return;
+        }
+        pick(chip);
+      });
+      chip.addEventListener("keydown", function (event) {
+        if (event.target !== chip) {
+          return;
+        }
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          pick(chip);
+          return;
+        }
+        var order = ["pool", "a", "b"];
+        var index = order.indexOf(zoneOf(chip));
+        if (event.key === "ArrowRight" && index > -1 && index < order.length - 1) {
+          event.preventDefault();
+          moveChip(chip, order[index + 1]);
+        }
+        if (event.key === "ArrowLeft" && index > 0) {
+          event.preventDefault();
+          moveChip(chip, order[index - 1]);
+        }
+      });
+      chip.addEventListener("dragstart", function (event) {
+        if (selected && selected !== chip) {
+          selected.classList.remove("selected");
+        }
+        selected = chip;
+        chip.classList.add("selected");
+        event.dataTransfer.setData("text/plain", chipId(chip));
+        event.dataTransfer.effectAllowed = "move";
+      });
+      chip.addEventListener("dragend", function () {
+        chip.classList.remove("selected");
+        selected = null;
+      });
+    }
+
+    syncSelects();
+  });
+
+  // --- FEAT-004: leaderboard season selector --------------------------------
+  // Auto-submit on change is the JS enhancement; the Go button is the no-JS
+  // path and stays.
+  document.querySelectorAll("select[data-season-select]").forEach(function (selector) {
+    selector.addEventListener("change", function () {
+      if (selector.form) {
+        selector.form.submit();
+      }
+    });
+  });
 })();

@@ -144,8 +144,13 @@ class ModuleStructureSpec extends Specification {
                 .resideInAnyPackage("..match..", "..ranking..", "..team..", "..matchsides..")
                 .check(CLASSES)
         noClasses().that().resideInAPackage("..match..")
-                .should().dependOnClassesThat().resideInAnyPackage("..ranking..", "..matchsides..", "..playerprofile..")
+                .should().dependOnClassesThat().resideInAnyPackage("..ranking..", "..matchsides..")
                 .check(CLASSES)
+        // FEAT-004 (D2): the match history resolves per-side CURRENT power
+        // through the playerprofile batched display read. The edge is
+        // one-directional — the first rule keeps playerprofile free of any
+        // match dependency, so the new match → playerprofile edge stays
+        // acyclic (Modulith's verify() re-checks it at the module level).
     }
 
     def "every type is a top-level type (records in their own files)"() {

@@ -160,12 +160,53 @@ class MatchHistoryWebUiIntegrationSpec extends PostgresIntegrationSpec {
         and: "the squad zones render the snapshotted names as PLAIN chips"
         page.count('class="pchip"') == 20
         page.count('class="zone"') == 4
+        and: "each zone head carries the DISTINCT total-power chip (presence semantics only)"
+        page.contains('class="pow-chip"')
+        (page =~ /aria-label="Total power \d+"/).find()
         and: "NO links or paths to player profiles anywhere on this view (BV-116)"
         !page.contains("/teams/" + teamId + "/members/")
         !page.contains("data-player-link")
         !page.contains("data-player-preview")
         and: "the entries carry only names — no profile identifiers rendered"
         !page.contains(older) && !page.contains(newer)
+    }
+
+    def "a guest-only side renders NO power chip — guests contribute nothing (BV-140)"() {
+        given: "a recorded match with one named side and one guest-only side (supported path)"
+        def teamId = teamIdOf("admin-1", "FC Dynamo")
+        (1..10).each { addMember("admin-1", "member-" + it, teamId) }
+        def matchId = json.readTree(mvc.perform(post("/api/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("admin-1"))
+                .contentType("application/json")
+                .content('{"startsAt":"2026-09-01T12:00:00Z","durationMinutes":90}'))
+                .andExpect(status().isCreated())
+                .andReturn().response.contentAsString).get("id").textValue()
+        (1..10).each {
+            mvc.perform(post("/api/teams/" + teamId + "/matches/" + matchId + "/ballot")
+                    .with(JwtSupport.account("member-" + it)))
+                    .andExpect(status().isCreated())
+        }
+        jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
+                java.time.OffsetDateTime.ofInstant(java.time.Instant.parse("2026-08-31T18:00:00Z"),
+                        java.time.ZoneOffset.UTC),
+                java.time.OffsetDateTime.ofInstant(java.time.Instant.parse("2026-08-31T17:00:00Z"),
+                        java.time.ZoneOffset.UTC), UUID.fromString(matchId))
+        closeJobs.runDue()
+        def voters = (1..10).collect { myProfileIdOf("member-" + it, teamId) }
+        mvc.perform(post("/api/teams/" + teamId + "/matches/" + matchId + "/result")
+                .with(JwtSupport.account("admin-1"))
+                .contentType("application/json")
+                .content('{"scoreA":5,"scoreB":3,"sideA":["' + voters[0] + '"],"sideB":[],'
+                        + '"guestsA":0,"guestsB":3}'))
+                .andExpect(status().isCreated())
+        when:
+        def page = historyPage("member-1", teamId)
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "the named side carries a power chip; the guest-only side's zone renders none (never a zero chip)"
+        page.contains('class="pow-chip"')
+        def sideBZone = page.substring(page.indexOf(/>Side B</), page.indexOf("placeholder-zone"))
+        !sideBZone.contains("pow-chip")
     }
 
     def "a member removed later stays listed with the snapshotted name — and no identifier leaks (BV-116)"() {
@@ -239,6 +280,8 @@ class MatchHistoryWebUiIntegrationSpec extends PostgresIntegrationSpec {
         page.contains("Imported")
         and: "both pills render (the imported marker + the season pill) with NO match navigation"
         page.count('class="season-pill"') == 2
+        and: "the imported row carries the per-side power chips too (BV-140)"
+        page.contains('class="pow-chip"')
         and: "the squads render as plain-text names — no profile links (BV-116)"
         page.contains("Import Nick") && page.contains("Import Aris")
         !page.contains("/teams/" + teamId + "/members/")

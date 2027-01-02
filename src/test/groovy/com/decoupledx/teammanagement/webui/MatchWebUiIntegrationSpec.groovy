@@ -6,15 +6,19 @@ import com.decoupledx.teammanagement.testinfra.PostgresIntegrationSpec
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.regex.Pattern
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.mock.web.MockHttpSession
+import org.springframework.mock.web.MockMultipartFile
 import org.springframework.test.web.servlet.MockMvc
 import tools.jackson.databind.ObjectMapper
 
+import static org.hamcrest.Matchers.containsInAnyOrder
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash
@@ -141,9 +145,9 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
 
     /** /matches is NOT gate-exempt: an incomplete
      *  profile is redirected to /players/me — complete it before the page. */
-    def completeProfile(String account) {
+    def completeProfile(String account, String name = "Test Player") {
         mvc.perform(post("/players/me/profile").with(JwtSupport.account(account))
-                .with(csrf()).param("fullName", "Test Player")
+                .with(csrf()).param("fullName", name)
                 .param("phone", "+486000000" + phoneSeq.incrementAndGet()).param("preferredPosition", "GK"))
                 .andExpect(status().is3xxRedirection())
     }
@@ -536,20 +540,19 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def teamId = teamIdOf("admin-1", "FC Dynamo")
         addMember("admin-1", "voter-1", teamId)
         addMember("admin-1", "viewer-1", teamId)
-        completeProfile("voter-1")
+        completeProfile("voter-1", "Visible Voter")
         completeProfile("viewer-1")
         def voter = myProfileIdOf("voter-1", teamId)
-        jdbc.update("UPDATE player_profiles SET full_name = ?, photo_path = ? WHERE id = ?",
-                "Visible Voter", "/uploads/roster-example.png", UUID.fromString(voter))
-        createdMatchId("admin-1", teamId,
+        def photo = new MockMultipartFile("photo", "roster-example.png", "image/png", [0x89, 0x50] as byte[])
+        def photoPath = json.readTree(mvc.perform(multipart("/api/players/me/photo").file(photo)
+                .with(JwtSupport.account("voter-1"))).andExpect(status().isOk())
+                .andReturn().response.contentAsString).get("photoPath").textValue()
+        def firstMatchId = createdMatchId("admin-1", teamId,
                 '{"startsAt":"2026-09-05T15:00:00Z","durationMinutes":90}')
         def second = createdMatchId("admin-1", teamId,
                 '{"startsAt":"2026-09-06T15:00:00Z","durationMinutes":90}')
-        def firstMatchId = jdbc.queryForObject(
-                "SELECT id FROM matches WHERE team_id = ? AND id <> ?",
-                String.class, UUID.fromString(teamId), UUID.fromString(second))
-        def path = "/teams/${teamId}/matches/${second}"
-        def profileLink = "/teams/${teamId}/members/${voter}"
+        String path = "/teams/${teamId}/matches/${second}"
+        String profileLink = "/teams/${teamId}/members/${voter}"
 
         when: "the voter RSVPs on the second match"
         def vote = mvc.perform(post(path + "/vote").with(JwtSupport.account("voter-1")).with(csrf())
@@ -563,35 +566,38 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
                 .flashAttrs(vote.flashMap))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("expandedMatchId", UUID.fromString(second)))
-        and: "the UPCOMING panel renders the vote-time roster: plain names + a\n  visible timestamp for everyone — no profile links there (BV-109 UI part)"
-        viewerPage.contains("Who’s in (1) — ordered by vote time")
-        viewerPage.contains("Visible Voter")
-        viewerPage.contains("voted ")
-        !viewerPage.contains('href="' + profileLink + '"')
-        !viewerPage.contains('src="/uploads/roster-example.png"')
+        and: "the upcoming voter link has the adjacent preview that shared JS opens"
+        def affordance = viewerPage =~ /(?s)<a\b(?=[^>]*\bdata-player-link\b)[^>]*\bhref="${Pattern.quote(profileLink)}"[^>]*>.*?<\/a>\s*<div\b[^>]*\bdata-player-preview\b[^>]*>/
+        affordance.find()
+        affordance.group().contains(photoPath)
+        mvc.perform(get(profileLink).with(JwtSupport.account("viewer-1"))).andExpect(status().isOk())
 
         when: "the voter opts out"
         mvc.perform(post(path + "/opt-out").with(JwtSupport.account("voter-1")).with(csrf()))
                 .andExpect(status().is3xxRedirection())
         then:
         !teamMatchesPage("viewer-1", teamId).andExpect(status().isOk())
-                .andReturn().response.contentAsString.contains("Visible Voter")
+                .andReturn().response.contentAsString.contains(profileLink)
 
         when: "the match is resolved (played + recorded) so the removal is permitted"
-        seedBallot(second, voter)
-        def rosterIds = (1..4).collect { index ->
-            def id = registerMember("admin-1", teamId, "Roster Player ${index}")
-            seedBallot(second, id)
-            id
+        def teammates = (1..8).collect { "roster-player-${it}".toString() }
+        teammates.each { addMember("admin-1", it, teamId) }
+        (["admin-1", "voter-1"] + teammates).each { account ->
+            mvc.perform(post("/api${path}/ballot").with(JwtSupport.account(account)))
+                    .andExpect(status().isCreated())
         }
-        shiftPlayed(second)
+        jdbc.update("UPDATE matches SET voting_closes_at = ? WHERE id = ?",
+                OffsetDateTime.parse("2026-09-01T10:00:00Z"), UUID.fromString(second))
+        closeJobs.runDue()
+        shiftToPast(second)
         teamMatchesPage("viewer-1", teamId).andExpect(status().isOk())
-        mvc.perform(post("/api/teams/" + teamId + "/matches/" + second + "/result")
+        def representative = myProfileIdOf(teammates.first(), teamId)
+        mvc.perform(post("/api${path}/result")
                 .with(JwtSupport.account("admin-1"))
                 .contentType("application/json")
                 .content('{"scoreA":2,"scoreB":1,'
                         + '"sideA":["' + voter + '"],'
-                        + '"sideB":["' + rosterIds[0] + '"]}'))
+                         + '"sideB":["' + representative + '"]}'))
                 .andExpect(status().isCreated())
         mvc.perform(post("/api/teams/" + teamId + "/matches/" + firstMatchId + "/cancel")
                 .with(JwtSupport.account("admin-1")))
@@ -604,10 +610,12 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         def past = teamMatchesPage("viewer-1", teamId).andExpect(status().isOk())
                 .andReturn().response.contentAsString
         then:
-        (1..4).every { index -> past.contains("Roster Player ${index}") }
+        teammates.every { account ->
+            past.contains("/teams/${teamId}/members/${myProfileIdOf(account, teamId)}")
+        }
         past.contains("Visible Voter")
-        !past.contains('href="' + profileLink + '"')
-        !past.contains('src="/uploads/roster-example.png"')
+        !past.contains(profileLink)
+        !past.contains(photoPath)
     }
 
     def "the aggregate falls back to a venue-local range with the match date's UTC offset"() {
@@ -991,5 +999,304 @@ class MatchWebUiIntegrationSpec extends PostgresIntegrationSpec {
         and: "the played row shows the result as final"
         page.contains("Played — the result is final")
         page.contains("2 : 1")
+    }
+
+    // --- result entry: the two-phase confirmed-then-score flow (BV-145…147) --
+    // THIN per the webui test policy: invariant-level assertions only (the
+    // phases' presence/absence, the honest flashes, routing and read-only
+    // storage assertions). State rides SUPPORTED entry points: REST ballots +
+    // the close worker's auto-confirm; jdbc shifts are data-time plumbing.
+
+    /** A kicked-off CONFIRMED match past its scheduled end through the
+     *  SUPPORTED path: ten REST ballots, the past close instant (data-time
+     *  plumbing), the close worker's auto-confirm — no jdbc business
+     *  seeding. Returns [matchId, four roster profile ids]. */
+    List kickedOffEnded(String teamId) {
+        (1..9).each { addMember("admin-1", "member-" + it, teamId) }
+        def matchId = createdMatchId("admin-1", teamId,
+                '{"startsAt":"2026-09-01T12:00:00Z","durationMinutes":90}')
+        (["admin-1"] + (1..9).collect { "member-" + it }).each { account ->
+            mvc.perform(post("/api/teams/" + teamId + "/matches/" + matchId + "/ballot")
+                    .with(JwtSupport.account(account)))
+                    .andExpect(status().isCreated())
+        }
+        jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
+                java.time.OffsetDateTime.ofInstant(java.time.Instant.parse("2026-08-31T18:00:00Z"),
+                        java.time.ZoneOffset.UTC),
+                java.time.OffsetDateTime.ofInstant(java.time.Instant.parse("2026-08-31T17:00:00Z"),
+                        java.time.ZoneOffset.UTC), UUID.fromString(matchId))
+        closeJobs.runDue()
+        def voters = (["admin-1"] + (1..9).collect { "member-" + it })
+                .collect { myProfileIdOf(it, teamId) }
+        [matchId, voters.take(4)]
+    }
+
+    def "the two-phase flow: Phase L board → confirm → Phase S score → atomic save (BV-145)"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC TwoPhase")
+        def (matchId, roster) = kickedOffEnded(teamId)
+        def replacement = registerMember("admin-1", teamId, "Replacement Player")
+        String resultPath = "/teams/${teamId}/matches/${matchId}/result"
+
+        when: "the admin opens the disclosure before any confirmation"
+        def page = teamMatchesPage("admin-1", teamId)
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "Phase L renders the chip board over the SAME native fields"
+        def boardForm = page =~ /(?s)<form\b[^>]*data-result-board[^>]*>(.*?)<\/form>/
+        boardForm.find()
+        boardForm.group(1).contains('name="sideA"') && boardForm.group(1).contains('name="sideB"')
+        page.contains('name="guestsA"') && page.contains('name="guestsB"')
+        page.contains('data-chip-id')
+        page.contains('data-zone="pool"') && page.contains('data-zone="a"') && page.contains('data-zone="b"')
+        and: "the two intents render; Prefill is ABSENT without a proposal"
+        page.contains('value="confirm"')
+        !page.contains('value="prefill"')
+        and: "no Phase S, no recorded view yet"
+        !page.contains("Lineups confirmed")
+        !page.contains("Correct score (score-only)")
+
+        when: "the no-JS confirm posts the staged lineups"
+        def confirm = mvc.perform(post("/teams/" + teamId + "/matches/" + matchId + "/result/lineup")
+                .with(JwtSupport.account("admin-1")).with(csrf()).param("back", "team")
+                .param("intent", "confirm")
+                .param("sideA", roster[0]).param("sideA", roster[1])
+                .param("sideB", roster[2]).param("guestsA", "0").param("guestsB", "0"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn()
+        def phaseS = mvc.perform(get("/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("admin-1")).flashAttrs(confirm.flashMap))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "Phase S renders from the flash-carried draft — NO durable write yet"
+        jdbc.queryForObject("SELECT count(*) FROM match_results", Integer.class) == 0
+        phaseS.contains("Lineups confirmed")
+        phaseS.contains('name="scoreA"') && phaseS.contains('name="scoreB"')
+
+        when: "the admin returns to lineups after typing scores, replaces a no-show and confirms again"
+        def change = mvc.perform(post(resultPath).with(JwtSupport.account("admin-1")).with(csrf())
+                .param("intent", "changeLineups").param("scoreA", "3").param("scoreB", "1")
+                .param("sideA", roster[0], roster[1]).param("sideB", roster[2]))
+                .andExpect(status().is3xxRedirection()).andReturn().flashMap.resultDraft
+        def reconfirmedFlash = mvc.perform(post(resultPath + "/lineup")
+                .with(JwtSupport.account("admin-1")).with(csrf())
+                .param("scoreA", change.scoreA()).param("scoreB", change.scoreB())
+                .param("sideA", roster[0], replacement).param("sideB", roster[2], roster[3])
+                .param("guestsA", "1e0").param("guestsB", "1.0"))
+                .andExpect(status().is3xxRedirection()).andReturn().flashMap
+        def reconfirmed = reconfirmedFlash.resultDraft
+        def scoreForm = mvc.perform(get("/teams/${teamId}/matches")
+                .with(JwtSupport.account("admin-1")).flashAttrs(reconfirmedFlash))
+                .andExpect(status().isOk()).andReturn().response.contentAsString
+        then:
+        !change.confirmed()
+        reconfirmed.confirmed()
+        [reconfirmed.scoreA(), reconfirmed.scoreB()] == ["3", "1"]
+        reconfirmed.sideA() == [roster[0], replacement]
+        ["guestsA", "guestsB"].every { field ->
+            (scoreForm =~ /<input\b(?=[^>]*\bname="${field}")(?=[^>]*\btype="hidden")(?=[^>]*\bvalue="1")[^>]*>/).find()
+        }
+
+        when: "a score outside the integer contract reaches the server"
+        def malformedScore = mvc.perform(post(resultPath)
+                .with(JwtSupport.account("admin-1")).with(csrf())
+                .param("scoreA", "2147483648").param("scoreB", "1")
+                .param("sideA", roster[0], replacement).param("sideB", roster[2], roster[3])
+                .param("guestsA", "1").param("guestsB", "1"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"))
+                .andReturn().flashMap.resultDraft
+        then: "the score and lineup remain staged rather than returning a binding error"
+        malformedScore.scoreA() == "2147483648"
+        malformedScore.sideA() == reconfirmed.sideA()
+        mvc.perform(get("/api${resultPath}").with(JwtSupport.account("admin-1")))
+                .andExpect(status().isNotFound())
+
+        when: "the save posts the COMPLETE result once"
+        mvc.perform(post(resultPath)
+                .with(JwtSupport.account("admin-1")).with(csrf()).param("back", "team")
+                .param("intent", "save")
+                .param("scoreA", "3").param("scoreB", "1")
+                .param("sideA", roster[0], replacement).param("sideB", roster[2], roster[3])
+                .param("guestsA", "1").param("guestsB", "1"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("message", "Result recorded."))
+        then: "the atomic save exposes the confirmed sides, guests and score at the result API"
+        mvc.perform(get("/api${resultPath}").with(JwtSupport.account("admin-1")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath('$.scoreA').value(3)).andExpect(jsonPath('$.scoreB').value(1))
+                .andExpect(jsonPath('$.guestsA').value(1)).andExpect(jsonPath('$.guestsB').value(1))
+                .andExpect(jsonPath('$.sideA[*].profileId').value(containsInAnyOrder(roster[0], replacement)))
+                .andExpect(jsonPath('$.sideB[*].profileId').value(containsInAnyOrder(roster[2], roster[3])))
+
+        when: "the page re-renders the recorded view"
+        def recorded = teamMatchesPage("admin-1", teamId)
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "the recorded presentation: score + the score-only edit + the two-step delete"
+        recorded.contains("Result recorded.")
+        recorded.contains('class="result-score"')
+        recorded.contains("Correct score (score-only)")
+        recorded.contains("Delete result")
+        and: "no Phase L board anymore"
+        !recorded.contains('data-result-board')
+    }
+
+    def "a failed confirm re-renders the typed draft all-or-nothing (BV-145/146)"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC Draft")
+        def (matchId, roster) = kickedOffEnded(teamId)
+
+        when: "side B is empty and a guest counter exceeds the bound"
+        def failed = mvc.perform(post("/teams/" + teamId + "/matches/" + matchId + "/result/lineup")
+                .with(JwtSupport.account("admin-1")).with(csrf()).param("back", "team")
+                .param("intent", "confirm")
+                .param("sideA", roster[0]).param("sideA", roster[1])
+                .param("guestsA", "11"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error",
+                        "Guests on side A exceed the match size — at most 10 per side."))
+                .andExpect(flash().attributeExists("resultDraft"))
+                .andReturn()
+        def page = mvc.perform(get("/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("admin-1")).flashAttrs(failed.flashMap))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "the draft re-renders Phase L (board back) with the honest per-side hints"
+        page.contains('data-result-board')
+        page.contains("Guests on side A exceed the match size")
+        page.contains("Side B is empty — assign at least one player or guest.")
+        and: "Phase S is not reachable from an unconfirmed draft"
+        !page.contains("Lineups confirmed")
+        jdbc.queryForObject("SELECT count(*) FROM match_results", Integer.class) == 0
+
+        when: "a duplicate across sides is rejected honestly"
+        mvc.perform(post("/teams/" + teamId + "/matches/" + matchId + "/result/lineup")
+                .with(JwtSupport.account("admin-1")).with(csrf())
+                .param("intent", "confirm")
+                .param("sideA", roster[0]).param("sideB", roster[0])
+                .param("guestsA", "0").param("guestsB", "1"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error",
+                        "A player appears more than once in the sides."))
+        then:
+        jdbc.queryForObject("SELECT count(*) FROM match_results", Integer.class) == 0
+    }
+
+    def "lineup confirmation preserves the draft but rejects invalid guests and duplicates within a side"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC Invalid Lineup")
+        def (matchId, roster) = kickedOffEnded(teamId)
+        String path = "/teams/${teamId}/matches/${matchId}/result/lineup"
+        def invalidSides = "The recorded sides are invalid — pick the participants from the frozen roster."
+
+        expect:
+        [
+                ["-1", [roster[0]], invalidSides],
+                ["2147483648", [roster[0]], invalidSides],
+                ["0", [roster[0], roster[0]], "A player appears more than once in the sides."]
+        ].each { guests, sideA, error ->
+            def draft = mvc.perform(post(path).with(JwtSupport.account("admin-1")).with(csrf())
+                    .param("sideA", sideA as String[]).param("sideB", roster[1])
+                    .param("guestsA", guests).param("scoreA", "2"))
+                    .andExpect(status().is3xxRedirection()).andExpect(flash().attribute("error", error))
+                    .andReturn().flashMap.resultDraft
+            assert !draft.confirmed()
+            assert draft.guestsA() == guests
+            assert draft.sideA() == sideA
+            assert draft.scoreA() == "2"
+        }
+    }
+
+    def "before the scheduled end the entry is blocked — the earliest write stays there (BV-145)"() {
+        given: "a kicked-off CONFIRMED match whose scheduled end (10:30Z) is still ahead of the fixed 10:00Z clock — the supported path"
+        def teamId = teamIdOf("admin-1", "FC NotEnded")
+        (1..9).each { addMember("admin-1", "member-" + it, teamId) }
+        def matchId = createdMatchId("admin-1", teamId,
+                '{"startsAt":"2026-09-01T12:00:00Z","durationMinutes":120}')
+        (["admin-1"] + (1..9).collect { "member-" + it }).each { account ->
+            mvc.perform(post("/api/teams/" + teamId + "/matches/" + matchId + "/ballot")
+                    .with(JwtSupport.account(account)))
+                    .andExpect(status().isCreated())
+        }
+        jdbc.update("UPDATE matches SET starts_at = ?, voting_closes_at = ? WHERE id = ?",
+                java.time.OffsetDateTime.ofInstant(java.time.Instant.parse("2026-09-01T08:30:00Z"),
+                        java.time.ZoneOffset.UTC),
+                java.time.OffsetDateTime.ofInstant(java.time.Instant.parse("2026-09-01T08:00:00Z"),
+                        java.time.ZoneOffset.UTC), UUID.fromString(matchId))
+        closeJobs.runDue()
+        def roster = (["admin-1", "member-1"]).collect { myProfileIdOf(it, teamId) }
+
+        expect: "the blocked note renders instead of the form"
+        def page = teamMatchesPage("admin-1", teamId)
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        page.contains("Results open at the scheduled end")
+        !page.contains('data-result-board')
+        !page.contains('name="scoreA"')
+        and: "an early write is still the server's honest rejection"
+        mvc.perform(post("/teams/" + teamId + "/matches/" + matchId + "/result")
+                .with(JwtSupport.account("admin-1")).with(csrf())
+                .param("scoreA", "1").param("scoreB", "0")
+                .param("sideA", roster[0]).param("sideB", roster[1]))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error",
+                        "The match has not reached its scheduled end — results open at the scheduled end."))
+        jdbc.queryForObject("SELECT count(*) FROM match_results", Integer.class) == 0
+    }
+
+    def "the recorded view: version-guarded edit keeps the typed score on conflict; two-step delete (BV-147)"() {
+        given:
+        def teamId = teamIdOf("admin-1", "FC Recorded")
+        def (matchId, roster) = kickedOffEnded(teamId)
+        mvc.perform(post("/teams/" + teamId + "/matches/" + matchId + "/result")
+                .with(JwtSupport.account("admin-1")).with(csrf())
+                .param("scoreA", "2").param("scoreB", "1")
+                .param("sideA", roster[0]).param("sideA", roster[1])
+                .param("sideB", roster[2]).param("guestsA", "0").param("guestsB", "0"))
+                .andExpect(status().is3xxRedirection())
+
+        when: "a raced edit (stale version) is posted"
+        def raced = mvc.perform(post("/teams/" + teamId + "/matches/" + matchId + "/result/edit")
+                .with(JwtSupport.account("admin-1")).with(csrf()).param("back", "team")
+                .param("scoreA", "9").param("scoreB", "9").param("version", "99"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error",
+                        "The result was modified in the meantime — reload and retry."))
+                .andExpect(flash().attributeExists("scoreDraft"))
+                .andReturn()
+        def page = mvc.perform(get("/teams/" + teamId + "/matches")
+                .with(JwtSupport.account("admin-1")).flashAttrs(raced.flashMap))
+                .andExpect(status().isOk())
+                .andReturn().response.contentAsString
+        then: "the edit form re-renders (typed score kept); the stored result is unchanged"
+        (page =~ /<input\b(?=[^>]*\bname="scoreA")(?=[^>]*\bvalue="9")[^>]*>/).find()
+        (page =~ /<input\b(?=[^>]*\bname="scoreB")(?=[^>]*\bvalue="9")[^>]*>/).find()
+        jdbc.queryForObject("SELECT score_a FROM match_results WHERE match_id = ?",
+                Integer.class, UUID.fromString(matchId)) == 2
+
+        when: "the correct-version edit succeeds"
+        mvc.perform(post("/teams/" + teamId + "/matches/" + matchId + "/result/edit")
+                .with(JwtSupport.account("admin-1")).with(csrf())
+                .param("scoreA", "4").param("scoreB", "2").param("version", "0"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("message", "Result recorded."))
+        then: "only the score changed — the sides and their contribution stay"
+        jdbc.queryForObject("SELECT score_a FROM match_results WHERE match_id = ?",
+                Integer.class, UUID.fromString(matchId)) == 4
+        jdbc.queryForObject("SELECT count(*) FROM result_sides WHERE result_id = "
+                + "(SELECT id FROM match_results WHERE match_id = ?)",
+                Integer.class, UUID.fromString(matchId)) == 3
+
+        when: "the two-step delete (the open danger details is step one; the submit step two)"
+        mvc.perform(post("/teams/" + teamId + "/matches/" + matchId + "/result/delete")
+                .with(JwtSupport.account("admin-1")).with(csrf()).param("back", "team"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("message",
+                        "Result deleted — its standings contribution is reversed."))
+        then: "the result is gone and the completed match does not offer a new one"
+        jdbc.queryForObject("SELECT count(*) FROM match_results WHERE match_id = ?",
+                Integer.class, UUID.fromString(matchId)) == 0
+        !teamMatchesPage("admin-1", teamId).andExpect(status().isOk())
+                .andReturn().response.contentAsString.contains("/matches/${matchId}/result/lineup")
     }
 }

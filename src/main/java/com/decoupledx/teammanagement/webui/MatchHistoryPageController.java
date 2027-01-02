@@ -73,7 +73,9 @@ class MatchHistoryPageController {
                 names(record.sideA()),
                 names(record.sideB()),
                 guestsText(record.guestsA()),
-                guestsText(record.guestsB()));
+                guestsText(record.guestsB()),
+                record.powerA(),
+                record.powerB());
     }
 
     /// Zero guests render NO indicator (no "+0 guests" noise).

@@ -35,6 +35,15 @@ class ReferenceProposalIntegrationSpec extends ProposalFixtures {
         [draft.sideA().size(), draft.sideB().size(), draft.bench().size()] == [5, 5, 0]
         (draft.sideA() + draft.sideB() + draft.bench()).toSet() == squad.values().toSet()
         draft.strengths()*.power().unique() == [50]
+        and: "the admin view carries the side totals, the strip and the capture instant (FEAT-004)"
+        draft.totalPowerA() == 5 * 50
+        draft.totalPowerB() == 5 * 50
+        draft.totalPowerBench() == null
+        draft.balanceScore() == 0 && draft.penaltyScore() == 0
+        draft.powerImbalance() == 0.0 && draft.pairingPenalty() == 0L
+        draft.positionImbalance() == 0 && draft.sideRotation() == 0L
+        Math.abs((draft.aWins() + draft.draw() + draft.bWins()) - 1.0d) < 1.0E-9
+        draft.generatedAt() == FREEZE.toInstant()
         capture(match) == inputs
         inputs.origin == "AUTOMATIC"
         inputs.cutoffAt == FREEZE.toInstant().toString()

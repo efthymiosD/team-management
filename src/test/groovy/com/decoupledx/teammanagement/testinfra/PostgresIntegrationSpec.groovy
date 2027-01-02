@@ -26,7 +26,15 @@ import spock.lang.Specification
 ])
 abstract class PostgresIntegrationSpec extends Specification {
 
+    /**
+     * max_connections is raised well above the default 100: the suite keeps
+     * ONE cached Spring context per property-set alive for the whole JVM and
+     * each carries its own connection pool — the extra FEAT-004 contexts
+     * (flag-off / spy-bean variants) exhausted the default budget
+     * ("too many clients already" on Flyway startup).
+     */
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine")
+            .withCommand("postgres", "-c", "max_connections=300")
 
     /**
      * Per-JVM temp upload dir: integration tests must NEVER write into the

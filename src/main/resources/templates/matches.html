@@ -106,6 +106,12 @@
           <span th:text="${row.meterRowText}">9 voted · 1 more locks the match</span>
           <span th:text="${row.meterSideText}">size resolves at close: 10 or 12</span>
         </div>
+        <!-- Proposal panel (FEAT-004): inside the committed-freeze upcoming
+             disclosure, before the action hint / roster / fill-in. The page
+             never sums — every number is server-rendered (BV-142). -->
+        <th:block th:if="${row.proposal != null}">
+          <div th:replace="~{fragments/proposal-panel :: panel(${row.proposal})}"></div>
+        </th:block>
         <div class="match-actions" th:if="${row.windowOpen}">
           <form th:if="${!row.myBallot}"
                 th:action="@{/teams/{teamId}/matches/{matchId}/vote(teamId=${row.teamId}, matchId=${row.id})}" method="post">
@@ -131,10 +137,7 @@
           <summary th:text="${row.votersCaption}">Who's in (9) — ordered by vote time</summary>
           <ul class="voter-list">
             <li class="voter" th:each="voter : ${row.voters}">
-              <span class="match-player-avatar" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8.2" r="4.2"/><path d="M12 13.6c-4.6 0-8 2.6-8 6v.9h16v-.9c0-3.4-3.4-6-8-6z"/></svg>
-              </span>
-              <span class="who" th:text="${voter.fullName}">Player</span>
+              <th:block th:replace="~{fragments/match-roster :: playerAffordance(${row}, ${voter.player})}"></th:block>
               <span class="wt-pill" th:if="${voter.waiting}"
                     th:text="#{match.waitingQueue.badge}">waiting</span>
               <span class="when">
@@ -198,37 +201,290 @@
       <th:block th:unless="${#lists.isEmpty(row.participants)}">
         <details th:replace="~{fragments/match-roster :: roster(${row})}"></details>
       </th:block>
-      <details class="adminctl" th:if="${row.isAdmin and row.kickedOff}" th:open="${resultDraft != null and resultDraft.matchId != null and resultDraft.matchId.toString() == row.id.toString()}">
+      <!-- Window-closed / legacy proposal panel: read-only, next to the
+           recorded result (approved §1.4/§1.5). -->
+      <th:block th:if="${row.proposal != null}">
+        <div th:replace="~{fragments/proposal-panel :: panel(${row.proposal})}"></div>
+      </th:block>
+      <!-- Result entry (two-phase confirmed-then-score) + the recorded
+           view — admins only, kicked-off rows. Phase L assigns exact sides
+           from the voted-in pool over the SAME native fields (the selects
+           inside the no-JS details are the keyboard truth); Phase S saves
+           the COMPLETE result atomically through the recording contract;
+           the earliest write stays at the scheduled end. -->
+      <details class="adminctl" th:if="${row.resultEntry != null}"
+               th:with="editingScore=${scoreDraft != null and row.id.equals(scoreDraft.matchId)}"
+               th:open="${editingScore or (resultDraft != null and row.id.equals(resultDraft.matchId))}">
         <summary th:text="#{match.result.legend}">Record result</summary>
-        <form th:action="@{/teams/{teamId}/matches/{matchId}/result(teamId=${row.teamId}, matchId=${row.id})}"
-              method="post" class="ct-formgrid">
-          <input type="hidden" name="back" value="team">
-          <input type="hidden" name="team" th:value="${row.teamId}">
-          <div class="field">
-            <label th:text="#{match.result.scoreA}">Score side A</label>
-            <input class="input" type="number" name="scoreA" min="0" required
-                   th:value="${resultDraft?.matchId != null and resultDraft.matchId.toString() == row.id.toString()} ? ${resultDraft?.scoreA}">
-            <label th:text="#{match.result.scoreB}">Score side B</label>
-            <input class="input" type="number" name="scoreB" min="0" required
-                   th:value="${resultDraft?.matchId != null and resultDraft.matchId.toString() == row.id.toString()} ? ${resultDraft?.scoreB}">
+        <div th:if="${row.resultEntry != null}">
+          <!-- Blocked before the scheduled end: no form; the server keeps
+               enforcing MATCH_NOT_ENDED. -->
+          <div class="statenote info" th:if="${row.resultEntry.notEndedText != null}">
+            <span class="ico" aria-hidden="true">⏳</span>
+            <span th:text="${row.resultEntry.notEndedText}">Results open at the scheduled end — …</span>
           </div>
-          <div class="field">
-            <label th:text="#{match.result.sideA}">Side A players</label>
-            <select class="input" name="sideA" multiple size="4" required>
-              <option th:each="chip : ${row.participants}" th:value="${chip.profileId}"
-                      th:text="${chip.fullName}"
-                      th:selected="${resultDraft?.sideA != null and resultDraft.sideA.contains(chip.profileId.toString())}"></option>
-            </select>
-            <label th:text="#{match.result.sideB}">Side B players</label>
-            <select class="input" name="sideB" multiple size="4" required>
-              <option th:each="chip : ${row.participants}" th:value="${chip.profileId}"
-                      th:text="${chip.fullName}"
-                      th:selected="${resultDraft?.sideB != null and resultDraft.sideB.contains(chip.profileId.toString())}"></option>
-            </select>
-            <p class="hint" th:text="#{match.result.hint}">Both sides from the frozen roster — no duplicates across sides.</p>
-          </div>
-          <button type="submit" class="btn btn-primary" th:text="#{match.result.save}">Save result</button>
-        </form>
+
+          <th:block th:if="${row.resultEntry.board != null}" th:with="board=${row.resultEntry.board}">
+            <div class="stepbar" aria-hidden="true">
+              <span class="step on"><span class="n">1</span><span th:text="#{match.result.step.lineup}">Lineups</span></span>
+              <span class="step"><span class="n">2</span><span th:text="#{match.result.step.score}">Score</span></span>
+            </div>
+            <form data-result-board th:attr="aria-label=#{match.result.legend}"
+                  th:action="@{/teams/{teamId}/matches/{matchId}/result/lineup(teamId=${row.teamId}, matchId=${row.id})}"
+                  method="post">
+              <input type="hidden" name="back" value="team">
+              <input type="hidden" name="team" th:value="${row.teamId}">
+              <input type="hidden" name="scoreA" th:value="${board.scoreA}">
+              <input type="hidden" name="scoreB" th:value="${board.scoreB}">
+              <div class="side-grid">
+                <div class="zone wide dashed" data-zone="pool">
+                  <div class="zone-head"><span th:text="#{match.result.pool}">Voted-in pool</span>
+                    <span class="zcap" th:text="#{match.result.poolLeft(${#lists.size(board.pool)})}">7 left</span></div>
+                  <div class="chips">
+                    <span class="pchip" th:each="chip : ${board.pool}"
+                          th:attr="data-chip-id=${chip.profileId}, tabindex=0, role=button">
+                      <span th:text="${chip.name}">Player</span>
+                      <button type="button" class="rep" th:aria-label="#{match.result.replace(${chip.name})}"
+                              th:title="#{match.result.replace(${chip.name})}">⤨</button>
+                    </span>
+                  </div>
+                </div>
+                <div class="zone solid" data-zone="a">
+                  <div class="zone-head"><span th:text="#{history.sideA}">Side A</span>
+                    <span class="zcap" th:text="#{match.result.named(${#lists.size(board.sideA)})}">2 named</span></div>
+                  <div class="chips">
+                    <span class="pchip" th:each="chip : ${board.sideA}"
+                          th:attr="data-chip-id=${chip.profileId}, tabindex=0, role=button">
+                      <span th:text="${chip.name}">Player</span>
+                      <button type="button" class="rep" th:aria-label="#{match.result.replace(${chip.name})}"
+                              th:title="#{match.result.replace(${chip.name})}">⤨</button>
+                    </span>
+                  </div>
+                  <div class="replace-row" hidden data-replace-row="a">
+                    <span data-replace-title
+                          th:attr="data-replace-pattern=#{match.result.replaceWith('{0}')}"></span>
+                    <th:block th:each="option : ${board.options}">
+                      <button type="button" class="btn btn-ghost btn-sm"
+                              th:attr="data-replace-teammate=${option.profileId}"
+                              th:text="#{match.result.replace.teammate(${option.name})}">Player · teammate</button>
+                    </th:block>
+                    <button type="button" class="btn btn-ghost btn-sm" data-replace-guest="a"
+                            th:text="#{match.result.replace.guest}">+ anonymous guest</button>
+                  </div>
+                  <label class="gcount"><span th:text="#{match.result.guestsOn('A')}">Guests on side A</span>
+                    <input type="number" name="guestsA" min="0" th:max="${board.guestBound}"
+                           th:value="${board.guestsA}" data-guests></label>
+                  <p class="err-hint" th:if="${board.fieldErrors['guestsA'] != null}"
+                     th:text="${board.fieldErrors['guestsA']}">Guests exceed the match size.</p>
+                  <p class="zone-empty err" th:if="${board.fieldErrors['emptyA'] != null}"
+                     th:text="${board.fieldErrors['emptyA']}">Side is empty.</p>
+                </div>
+                <div class="zone solid" data-zone="b">
+                  <div class="zone-head"><span th:text="#{history.sideB}">Side B</span>
+                    <span class="zcap" th:text="#{match.result.named(${#lists.size(board.sideB)})}">2 named</span></div>
+                  <div class="chips">
+                    <span class="pchip" th:each="chip : ${board.sideB}"
+                          th:attr="data-chip-id=${chip.profileId}, tabindex=0, role=button">
+                      <span th:text="${chip.name}">Player</span>
+                      <button type="button" class="rep" th:aria-label="#{match.result.replace(${chip.name})}"
+                              th:title="#{match.result.replace(${chip.name})}">⤨</button>
+                    </span>
+                  </div>
+                  <div class="replace-row" hidden data-replace-row="b">
+                    <span data-replace-title
+                          th:attr="data-replace-pattern=#{match.result.replaceWith('{0}')}"></span>
+                    <th:block th:each="option : ${board.options}">
+                      <button type="button" class="btn btn-ghost btn-sm"
+                              th:attr="data-replace-teammate=${option.profileId}"
+                              th:text="#{match.result.replace.teammate(${option.name})}">Player · teammate</button>
+                    </th:block>
+                    <button type="button" class="btn btn-ghost btn-sm" data-replace-guest="b"
+                            th:text="#{match.result.replace.guest}">+ anonymous guest</button>
+                  </div>
+                  <label class="gcount"><span th:text="#{match.result.guestsOn('B')}">Guests on side B</span>
+                    <input type="number" name="guestsB" min="0" th:max="${board.guestBound}"
+                           th:value="${board.guestsB}" data-guests></label>
+                  <p class="err-hint" th:if="${board.fieldErrors['guestsB'] != null}"
+                     th:text="${board.fieldErrors['guestsB']}">Guests exceed the match size.</p>
+                  <p class="zone-empty err" th:if="${board.fieldErrors['emptyB'] != null}"
+                     th:text="${board.fieldErrors['emptyB']}">Side is empty.</p>
+                  <p class="zone-empty err" th:if="${board.fieldErrors['sides'] != null}"
+                     th:text="${board.fieldErrors['sides']}">Duplicate participant.</p>
+                </div>
+              </div>
+              <div class="swap-row">
+                <button type="submit" name="intent" value="prefill" class="btn btn-ghost"
+                        th:if="${board.canPrefill}" th:text="#{match.result.prefill}">Prefill from proposal</button>
+                <button type="submit" name="intent" value="confirm" class="btn btn-primary"
+                        th:text="#{match.result.confirm}">Confirm lineups & enter score</button>
+              </div>
+              <p class="hint" th:if="${board.canPrefill}" th:text="${board.prefillNote}">Prefill copies the proposal's sides — not an acceptance.</p>
+              <p class="hint" th:text="${board.assignHint}">Click a chip, then click a side.</p>
+              <p class="hint" th:text="${board.arrowHint}">Keyboard: arrows move chips.</p>
+            <!-- The no-JS / keyboard truth: the native multi-selects the
+                 chip board writes back to — the submitted payload is
+                 identical with and without JS (BV-145). -->
+            <details class="nojs">
+              <summary th:text="#{match.result.nojs.title}">Without JavaScript / the underlying form fields</summary>
+              <div class="swap-row">
+                <div class="field">
+                  <label th:for="'selA-' + ${row.id}" th:text="#{match.result.sideA}">Side A players</label>
+                  <select class="input" th:id="'selA-' + ${row.id}" name="sideA" multiple size="6" data-side-select="a">
+                    <option th:each="option : ${board.options}" th:value="${option.profileId}"
+                            th:text="${option.name}"
+                            th:selected="${board.sideAIds.contains(option.profileId.toString())}"></option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label th:for="'selB-' + ${row.id}" th:text="#{match.result.sideB}">Side B players</label>
+                  <select class="input" th:id="'selB-' + ${row.id}" name="sideB" multiple size="6" data-side-select="b">
+                    <option th:each="option : ${board.options}" th:value="${option.profileId}"
+                            th:text="${option.name}"
+                            th:selected="${board.sideBIds.contains(option.profileId.toString())}"></option>
+                  </select>
+                </div>
+              </div>
+              <p class="hint" th:text="${board.guestLimitHint}">At most N guests per side.</p>
+            </details>
+            <!-- Hidden chip templates the JS replacement flow clones (the
+                 guest chip's label input carries NO name — draft-only
+                 decoration, never persisted). -->
+            <div hidden data-chip-templates>
+              <span class="pchip" th:each="option : ${board.options}"
+                    th:attr="data-chip-id=${option.profileId}, tabindex=0, role=button">
+                <span th:text="${option.name}">Player</span>
+                <button type="button" class="rep" th:aria-label="#{match.result.replace(${option.name})}"
+                        th:title="#{match.result.replace(${option.name})}">⤨</button>
+              </span>
+              <span class="pchip gchip" data-chip-template="guest"><span
+                  th:text="#{match.result.guest}">Guest</span><input class="glabel" type="text"
+                  th:placeholder="#{match.result.guestLabel.placeholder}"
+                  th:attr="aria-label=#{match.result.guestLabel.placeholder}"></span>
+            </div>
+            </form>
+          </th:block>
+
+          <!-- Phase S: score over the confirmed lineups. ONE form — the
+               submit posts sides + guests + score atomically; Change
+               lineups returns to Phase L with the draft (typed scores
+               included) carried. -->
+          <th:block th:if="${row.resultEntry.score != null}" th:with="score=${row.resultEntry.score}">
+            <div class="lockrow">
+              <span class="lockpill">🔒 <span th:text="#{match.result.lineupConfirmed}">Lineups confirmed</span></span>
+            </div>
+            <form th:attr="aria-label=#{match.result.save}"
+                  th:action="@{/teams/{teamId}/matches/{matchId}/result(teamId=${row.teamId}, matchId=${row.id})}"
+                  method="post">
+              <input type="hidden" name="back" value="team">
+              <input type="hidden" name="team" th:value="${row.teamId}">
+              <div class="side-grid">
+                <div class="zone solid">
+                  <div class="zone-head"><span th:text="#{history.sideA}">Side A</span>
+                    <span class="zcap"><span th:text="#{match.result.named(${#lists.size(score.sideA)})}">4 named</span><span
+                         th:if="${score.guestsA > 0}"> · <span
+                         th:text="#{match.result.guestsCount(${score.guestsA})}">1 guest</span></span></span></div>
+                  <div class="chips">
+                    <span class="pchip locked" th:each="chip : ${score.sideA}" th:text="${chip.name}">Player</span>
+                    <span class="pchip locked gchip"
+                          th:if="${score.guestsA > 0}"
+                          th:text="|#{match.result.guest} ×${score.guestsA}|">Guest ×1</span>
+                  </div>
+                </div>
+                <div class="zone solid">
+                  <div class="zone-head"><span th:text="#{history.sideB}">Side B</span>
+                    <span class="zcap"><span th:text="#{match.result.named(${#lists.size(score.sideB)})}">5 named</span><span
+                         th:if="${score.guestsB > 0}"> · <span
+                         th:text="#{match.result.guestsCount(${score.guestsB})}">1 guest</span></span></span></div>
+                  <div class="chips">
+                    <span class="pchip locked" th:each="chip : ${score.sideB}" th:text="${chip.name}">Player</span>
+                    <span class="pchip locked gchip"
+                          th:if="${score.guestsB > 0}"
+                          th:text="|#{match.result.guest} ×${score.guestsB}|">Guest ×1</span>
+                  </div>
+                </div>
+              </div>
+              <div class="score-grid">
+                <div class="field">
+                  <label th:for="'scA-' + ${row.id}" th:text="#{match.result.scoreA}">Score side A</label>
+                  <div class="score-box"><input th:id="'scA-' + ${row.id}" type="number" name="scoreA"
+                                                 min="0" th:max="${scoreMax}" required th:value="${score.scoreA}"></div>
+                </div>
+                <span class="score-sep" aria-hidden="true">:</span>
+                <div class="field">
+                  <label th:for="'scB-' + ${row.id}" th:text="#{match.result.scoreB}">Score side B</label>
+                  <div class="score-box"><input th:id="'scB-' + ${row.id}" type="number" name="scoreB"
+                                                 min="0" th:max="${scoreMax}" required th:value="${score.scoreB}"></div>
+                </div>
+              </div>
+              <!-- The confirmed sides + guest counters ride as carried
+                   fields: the complete result posts ONCE, atomically. -->
+              <input type="hidden" name="sideA" th:each="chip : ${score.sideA}" th:value="${chip.profileId}">
+              <input type="hidden" name="sideB" th:each="chip : ${score.sideB}" th:value="${chip.profileId}">
+              <input type="hidden" name="guestsA" th:value="${score.guestsA}">
+              <input type="hidden" name="guestsB" th:value="${score.guestsB}">
+              <p class="hint" th:text="${score.headcounts}">Effective headcounts: A 5 · B 5.</p>
+              <div class="swap-row">
+                <button type="submit" name="intent" value="save" class="btn btn-primary btn-lg"
+                        th:text="#{match.result.save}">Save result</button>
+                <button type="submit" name="intent" value="changeLineups" formnovalidate class="btn btn-ghost"
+                        th:text="#{match.result.changeLineups}">Change lineups</button>
+              </div>
+            </form>
+          </th:block>
+
+          <!-- Recorded view (mockup §2.4): score + actual squads + season
+               stamp/version; the score-only version-guarded edit and the
+               two-step deletion. -->
+          <th:block th:if="${row.resultEntry.recorded != null}" th:with="rec=${row.resultEntry.recorded}">
+            <div class="lockrow">
+              <span class="lockpill">✅ <span th:text="#{match.result.recorded}">Result recorded</span></span>
+            </div>
+            <div class="result-line">
+              <span class="result-score" th:text="|${rec.scoreA} : ${rec.scoreB}|">3 : 1</span>
+              <span class="muted" style="font-size:.9rem">
+                <span th:text="#{history.sideA} + ': ' + ${rec.sideAText} + ' · ' + #{history.sideB} + ': ' + ${rec.sideBText}">A: … · B: …</span><br>
+                <span th:text="${rec.metaText}">Season 1 · version 4</span>
+              </span>
+            </div>
+            <details class="adminctl" th:open="${editingScore}">
+              <summary th:text="#{match.result.correctScore}">Correct score (score-only)</summary>
+              <form class="body" th:action="@{/teams/{teamId}/matches/{matchId}/result/edit(teamId=${row.teamId}, matchId=${row.id})}"
+                    method="post">
+                <input type="hidden" name="back" value="team">
+                <input type="hidden" name="team" th:value="${row.teamId}">
+                <div class="score-grid">
+                  <div class="field">
+                    <label th:for="'ecA-' + ${row.id}" th:text="#{match.result.scoreA}">Score side A</label>
+                  <div class="score-box"><input th:id="'ecA-' + ${row.id}" type="number" name="scoreA" min="0" th:max="${scoreMax}"
+                                                  th:value="${editingScore ? scoreDraft.scoreA : rec.scoreA}"></div>
+                  </div>
+                  <span class="score-sep" aria-hidden="true">:</span>
+                  <div class="field">
+                    <label th:for="'ecB-' + ${row.id}" th:text="#{match.result.scoreB}">Score side B</label>
+                  <div class="score-box"><input th:id="'ecB-' + ${row.id}" type="number" name="scoreB" min="0" th:max="${scoreMax}"
+                                                  th:value="${editingScore ? scoreDraft.scoreB : rec.scoreB}"></div>
+                  </div>
+                </div>
+                <input type="hidden" name="version" th:value="${rec.version}">
+                <button type="submit" class="btn btn-primary" th:text="#{match.result.save}">Save score</button>
+                <p class="hint" th:text="#{match.result.correctHint}">Only the score changes — the sides stay.</p>
+              </form>
+            </details>
+            <details class="adminctl danger">
+              <summary th:text="#{match.result.delete}">Delete result</summary>
+              <div class="body">
+                <p class="hint" th:text="#{match.result.deleteWarning}">Removes the result… the open panel is the confirmation step.</p>
+                <form th:action="@{/teams/{teamId}/matches/{matchId}/result/delete(teamId=${row.teamId}, matchId=${row.id})}"
+                      method="post">
+                  <input type="hidden" name="back" value="team">
+                  <input type="hidden" name="team" th:value="${row.teamId}">
+                  <button type="submit" class="btn btn-danger" th:text="#{match.result.delete}">Delete result</button>
+                </form>
+              </div>
+            </details>
+            <p class="hint" th:text="#{match.result.deleteNoReopen}">Deletion does not reopen proposal writes.</p>
+          </th:block>
+        </div>
       </details>
     </li>
   </ul>

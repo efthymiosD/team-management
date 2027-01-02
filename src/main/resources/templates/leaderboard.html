@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${locale}" th:data-theme="${theme}">
+<head th:replace="~{fragments/navigation :: head(${teamName})}"></head>
+<body>
+<div th:replace="~{fragments/navigation :: navigation}"></div>
+<main class="container" id="main">
+  <div class="flash" th:if="${message != null}" role="status" th:text="${message}"></div>
+  <div class="flash flash-error" th:if="${error != null}" role="alert" th:text="${error}"></div>
+
+  <!-- Identity hero: the same card pattern as the history page. -->
+  <section class="card">
+    <div class="team-head">
+      <img class="team-logo team-logo-lg" th:if="${teamLogoPath != null}" th:src="${teamLogoPath}" alt="">
+      <span class="team-logo team-logo-lg" th:if="${teamLogoPath == null}" aria-hidden="true"
+            th:text="${#strings.toUpperCase(#strings.substring(teamName, 0, 1))}">A</span>
+      <div class="team-head-text">
+        <h1 th:text="#{leaderboard.heading}">Leaderboard</h1>
+        <p class="team-meta muted" th:text="#{leaderboard.subtitle}">Standings and current power for every member.</p>
+      </div>
+    </div>
+    <a class="btn btn-ghost btn-small" th:href="@{/teams/{teamId}(teamId=${teamId})}"
+       th:text="#{member.backToTeam}">← Back to team</a>
+
+    <!-- Season selector: ONE GET form — live season first, then archived;
+         the Go button is the no-JS path, auto-submit on change is JS-only
+         (app.js). No ids/PII ride the URL beyond the season id. -->
+    <form class="season-row" method="get"
+          th:action="@{/teams/{teamId}/leaderboard(teamId=${teamId})}"
+          th:attr="aria-label=#{leaderboard.seasonLabel}">
+      <div class="field">
+        <label for="seasonSel" th:text="#{leaderboard.seasonLabel}">Season</label>
+        <select class="input" id="seasonSel" name="season" data-season-select>
+          <option th:each="option : ${seasonOptions}" th:value="${option.seasonId}"
+                  th:text="${option.label}" th:selected="${option.selected}">Season 3 (live)</option>
+        </select>
+      </div>
+      <button type="submit" class="btn btn-ghost" th:text="#{leaderboard.go}">Go</button>
+      <span class="season-pill" th:if="${archived}" th:text="#{leaderboard.archivedPill}">Archived</span>
+      <p class="hint" style="margin:0 0 .3rem" th:text="#{leaderboard.archivedNote}">Archived seasons show current power.</p>
+    </form>
+  </section>
+
+  <!-- Standings: the numbers are server-rendered (the page never sums); the
+       power column carries NO links or ids. Flag OFF renders the column
+       structure with every cell an em-dash (power-blind, BV-134). -->
+  <section class="card" th:unless="${empty}">
+    <div class="table-scroll" role="region" tabindex="0"
+         th:attr="aria-label=#{leaderboard.heading}">
+      <table class="lb-table">
+        <thead><tr>
+          <th scope="col" th:text="#{leaderboard.rank}">#</th>
+          <th scope="col" th:text="#{leaderboard.player}">Player</th>
+          <th scope="col" th:text="#{leaderboard.tier}">Tier</th>
+          <th scope="col" class="num" th:text="#{leaderboard.games}">Games</th>
+          <th scope="col" class="num" th:text="#{leaderboard.record}">W-D-L</th>
+          <th scope="col" class="num" th:text="#{leaderboard.points}">Points</th>
+          <th scope="col" class="num" th:text="#{leaderboard.winRate}">Win %</th>
+          <th scope="col" class="num" th:text="#{leaderboard.power}">Power</th>
+        </tr></thead>
+        <tbody>
+          <tr th:each="row : ${rows}">
+            <td class="num" th:text="${row.rank}">1</td>
+            <td><span class="lb-name" th:text="${row.name}">Player</span></td>
+            <td><span class="tier-pill" th:if="${row.tier != '—'}" th:text="${row.tier}">Gold</span>
+                <span class="muted" th:if="${row.tier == '—'}" th:text="${row.tier}">—</span></td>
+            <td class="num" th:text="${row.games}">8</td>
+            <td class="num" th:text="${row.record}">6-1-1</td>
+            <td class="num" th:text="${row.points}">19</td>
+            <td class="num" th:text="${row.winRate}">81.3</td>
+            <td class="num" th:classappend="${row.power != null} ? 'lb-power' : 'muted'"
+                th:text="${row.power != null} ? ${row.power} : '—'">87</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="hint" th:text="#{leaderboard.full}">Full standings</p>
+  </section>
+
+  <!-- Empty state (BV-133): before the first result. -->
+  <section class="card" th:if="${empty}">
+    <div class="statenote info">
+      <span class="ico" aria-hidden="true">🏁</span>
+      <span th:text="#{leaderboard.empty}">No recorded results yet — the standings appear after the first result.</span>
+    </div>
+  </section>
+
+  <!-- Admin season-end control (relocated from the team page, OQ-4;
+       the POST route is unchanged): single submit + flash. Members never
+       see this control. -->
+  <section class="card" th:if="${isAdmin}">
+    <details class="adminctl">
+      <summary th:text="#{season.end.adminTitle}">Admin — end season</summary>
+      <form th:action="@{/teams/{teamId}/seasons/end(teamId=${teamId})}" method="post"
+            class="inline-form">
+        <button type="submit" class="btn btn-ghost" th:text="#{season.end.button}">End season</button>
+        <span class="muted" th:if="${openSeasonSequence != null}"
+              th:text="#{season.end.hint(${openSeasonSequence})}">Closes Season 1 and opens the next one.</span>
+      </form>
+    </details>
+  </section>
+</main>
+<script src="/js/app.js" defer></script>
+</body>
+</html>

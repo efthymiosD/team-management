@@ -1,0 +1,139 @@
+<div xmlns:th="http://www.thymeleaf.org" th:fragment="panel(panel)"
+     class="prop-panel" data-proposal-panel role="region"
+     th:attr="aria-label=#{match.proposal.title},
+               data-match-id=${panel.matchId}">
+
+  <p th:if="${panelAjaxError != null}" role="alert" class="flash flash-error" th:text="${panelAjaxError}"></p>
+  <p th:if="${panelAjaxMessage != null}" role="status" class="flash" th:text="${panelAjaxMessage}"></p>
+  <!-- State notes: proposals disabled, window closed (result recorded), missing. -->
+  <div class="statenote info" th:if="${!panel.proposalsEnabled}">
+    <span class="ico" aria-hidden="true">⏸️</span>
+    <span th:text="#{match.proposal.disabled.note}">Proposals are turned off for this app.</span>
+  </div>
+  <div class="statenote" th:if="${panel.windowClosed}">
+    <span class="ico" aria-hidden="true">🔒</span>
+    <span th:text="#{match.proposal.windowClosed}">Proposal window closed.</span>
+  </div>
+  <div class="statenote" th:classappend="${panel.eligible} ? 'info'" th:if="${panel.missingNote != null}">
+    <span class="ico" aria-hidden="true">ℹ️</span>
+    <span th:text="${panel.missingNote}">No proposal exists for this match yet.</span>
+  </div>
+
+  <th:block th:if="${panel.hasProposal}">
+    <div class="prop-cap">
+      <span class="badge" th:classappend="${panel.legacy} ? 'legacy'" th:if="${panel.badgeText != null}"
+            th:text="${panel.badgeText}">Auto</span>
+      <span th:if="${panel.seedLine != null}" th:text="${panel.seedLine}">Seed …</span>
+      <span th:if="${panel.seedLine == null and panel.caption != null}" th:text="${panel.caption}">Generated …</span>
+    </div>
+    <div class="side-grid">
+      <div class="zone solid">
+        <div class="zone-head">
+          <span th:text="#{history.sideA}">Side A</span>
+          <span class="zcap"><span th:text="#{match.proposal.players(${#lists.size(panel.sideA)})}">5 players</span><span
+              th:if="${panel.totalPowerA != null}"> · <span class="zone-total"
+              th:text="#{match.proposal.totalPower(${panel.totalPowerA})}">Total power 96</span></span></span>
+        </div>
+        <div class="chips">
+          <th:block th:each="chip : ${panel.sideA}">
+            <span th:replace="~{::chip(${chip}, ${panel.eligible})}"></span>
+          </th:block>
+        </div>
+      </div>
+      <div class="zone solid">
+        <div class="zone-head">
+          <span th:text="#{history.sideB}">Side B</span>
+          <span class="zcap"><span th:text="#{match.proposal.players(${#lists.size(panel.sideB)})}">5 players</span><span
+              th:if="${panel.totalPowerB != null}"> · <span class="zone-total"
+              th:text="#{match.proposal.totalPower(${panel.totalPowerB})}">Total power 95</span></span></span>
+        </div>
+        <div class="chips">
+          <th:block th:each="chip : ${panel.sideB}">
+            <span th:replace="~{::chip(${chip}, ${panel.eligible})}"></span>
+          </th:block>
+        </div>
+      </div>
+      <div class="zone wide dashed" th:if="${!#lists.isEmpty(panel.bench)}">
+        <div class="zone-head">
+          <span th:text="#{match.proposal.bench}">Bench (not proposed to a side)</span>
+          <span class="zcap"><span th:text="#{match.proposal.players(${#lists.size(panel.bench)})}">1 players</span><span
+              th:if="${panel.totalPowerBench != null}"> · <span class="zone-total"
+              th:text="#{match.proposal.totalPower(${panel.totalPowerBench})}">Total power 17</span></span></span>
+        </div>
+        <div class="chips">
+          <th:block th:each="chip : ${panel.bench}">
+            <span th:replace="~{::chip(${chip}, ${panel.eligible})}"></span>
+          </th:block>
+        </div>
+      </div>
+    </div>
+    <details class="baldetails" th:if="${!#lists.isEmpty(panel.balanceRows)}">
+      <summary th:text="#{match.proposal.balance}">Balance details</summary>
+      <dl class="balance-list">
+        <div th:each="row : ${panel.balanceRows}">
+          <dt th:text="${row.label}">Power imbalance</dt>
+          <dd th:text="${row.value}">1</dd>
+        </div>
+      </dl>
+      <p class="hint" th:text="#{match.proposal.balance.note}">Computed server-side at capture — never in the browser.</p>
+    </details>
+
+    <!-- Eligible-admin controls: swap + regenerate, each a self-contained form
+         carrying the current revision; the server round-trip re-renders. No
+         accept control anywhere — the retired proposal-completion route
+         renders nowhere. -->
+    <th:block th:if="${panel.eligible}">
+      <p class="hint" hidden data-swap-instructions th:id="|swap-instructions-${panel.matchId}|"
+         th:text="#{match.proposal.swap.chips}">Select two players, or drag one onto another, then submit Swap.</p>
+      <form class="swap-row" th:attr="aria-label=#{match.proposal.swap}"
+            th:with="draft=${proposalSwapDraft != null and panel.matchId.equals(proposalSwapDraft.matchId) ? proposalSwapDraft : null}"
+            th:action="@{/teams/{teamId}/matches/{matchId}/proposal/swap(teamId=${panel.teamId}, matchId=${panel.matchId})}"
+            method="post" data-panel-form data-swap-form>
+        <input type="hidden" name="back" value="team" th:if="${teamLocked == true}">
+        <input type="hidden" name="team" th:each="f : ${activeFilter}" th:value="${f}" th:if="${teamLocked != true}">
+        <input type="hidden" name="revision" th:value="${panel.revision}">
+        <div class="field">
+          <label th:for="'swapA-' + ${panel.matchId}" th:text="#{match.proposal.swap}">Swap</label>
+          <select class="input" th:id="'swapA-' + ${panel.matchId}" name="playerA" required>
+            <option value="">—</option>
+            <option th:each="option : ${panel.swapOptions}" th:value="${option.profileId}"
+                    th:selected="${draft != null and option.profileId.equals(draft.playerA)}"
+                    th:text="${option.name}">Player</option>
+          </select>
+        </div>
+        <div class="field">
+          <label th:for="'swapB-' + ${panel.matchId}" th:text="#{match.proposal.swap.with}">with</label>
+          <select class="input" th:id="'swapB-' + ${panel.matchId}" name="playerB" required>
+            <option value="">—</option>
+            <option th:each="option : ${panel.swapOptions}" th:value="${option.profileId}"
+                    th:selected="${draft != null and option.profileId.equals(draft.playerB)}"
+                    th:text="${option.name}">Player</option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-primary" th:text="#{match.proposal.swap}">Swap</button>
+      </form>
+      <p class="hint" th:text="#{match.proposal.swap.hint}">Swap and regenerate always re-render from the server.</p>
+      <form class="swap-row" th:attr="aria-label=#{match.proposal.regenerate}"
+            th:action="@{/teams/{teamId}/matches/{matchId}/proposal/regenerate(teamId=${panel.teamId}, matchId=${panel.matchId})}"
+            method="post" data-panel-form>
+        <input type="hidden" name="revision" th:value="${panel.revision}">
+        <button type="submit" class="btn btn-ghost" th:text="#{match.proposal.regenerate}">Regenerate (new seed)</button>
+        <span class="hint" style="margin:0" th:text="#{match.proposal.regenerate.hint}">Replaces the current proposal.</span>
+      </form>
+    </th:block>
+  </th:block>
+
+  <th:block th:if="${!panel.hasProposal and panel.eligible}">
+    <form class="swap-row" th:attr="aria-label=#{match.proposal.generate}"
+          th:action="@{/teams/{teamId}/matches/{matchId}/proposal(teamId=${panel.teamId}, matchId=${panel.matchId})}"
+          method="post" data-panel-form>
+      <button type="submit" class="btn btn-primary" th:text="#{match.proposal.generate}">Generate proposal</button>
+    </form>
+    <p class="hint" th:text="#{match.proposal.generate.hint}">Generate never replaces an existing proposal.</p>
+  </th:block>
+</div>
+<span xmlns:th="http://www.thymeleaf.org" th:fragment="chip(chip, swappable)"
+      class="pchip locked" th:attr="data-swap-player=${swappable ? chip.profileId : null}">
+  <span th:text="${chip.name}">Player</span><span class="pw"
+        th:if="${chip.power != null}" th:text="'· ' + ${chip.power}">· 21</span>
+</span>
